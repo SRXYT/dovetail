@@ -132,6 +132,9 @@ for events. `runApp(root, theme, window, rendererName, vsync)` opens an
   buttons, focus/keyboard, theme.
 - `examples/todo` — controlled `TextField` + Add, keyed todo rows with
   `Checkbox` and Delete buttons, `ScrollView` list, summary and empty state.
+  Rows are built through a `buildRow(index, item, colors)` helper because D
+  closures created directly in `foreach` bodies share one captured variable
+  (a common pitfall that would make every row act on the last index).
 - `docs/cookbook/testing.md` and `docs/cookbook/custom-widgets.md` document
   the toolkit and extension protocol with snippets mirroring the tested code.
 

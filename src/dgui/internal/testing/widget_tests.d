@@ -290,6 +290,54 @@ version (unittest)
         }
     }
 
+    private struct Task
+    {
+        string text;
+        bool done;
+    }
+
+    private final class ListHost : Component
+    {
+        Signal!(Task[]) tasks;
+
+        this()
+        {
+            tasks = new Signal!(Task[])([
+                Task("one", false), Task("two", false), Task("three", false)
+            ]);
+        }
+
+        private void setDone(size_t index, bool done)
+        {
+            auto next = tasks.value.dup;
+            if (index < next.length)
+            {
+                next[index].done = done;
+                tasks.value = next;
+            }
+        }
+
+        private Widget buildRow(size_t index, Task task)
+        {
+            return new Container(new Row([
+                new Checkbox("", task.done, (bool done) { setDone(index, done); },
+                        "done-" ~ index.to!string),
+                new Label(task.text, TextRole.body, Color(0, 0, 0, 0),
+                        "text-" ~ index.to!string),
+            ], 8, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
+                Insets.all(4), Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, "row-" ~ task.text);
+        }
+
+        override Widget build(BuildContext context)
+        {
+            Widget[] rows;
+            foreach (i, task; tasks.value)
+                rows ~= buildRow(i, task);
+            return new Align(new Column(rows, 6, MainAxisAlignment.start,
+                    CrossAxisAlignment.center, MainAxisSize.min));
+        }
+    }
+
     private Widget buildGallery(Theme theme)
     {
         return new Align(new Padding(new Container(new Column([
@@ -779,6 +827,40 @@ version (unittest)
         assert(cast(TextField) tester.focusedWidget() !is null);
         assert(tester.focusedWidget().key == "a");
         assert(tester.focusedWidget() is elementAAfter.widget);
+    }
+
+    unittest
+    {
+        // List callbacks must capture distinct indices per row (D closures in
+        // loops share the captured variable unless bound through a call).
+        auto tester = WidgetTester(testTheme(), Size(320, 220));
+        auto host = new ListHost();
+        tester.pumpWidget(host);
+        assert(host.tasks.value.length == 3);
+
+        // Toggle the middle row only.
+        tester.tapWidget((Widget w) => cast(Checkbox) w !is null && w.key == "done-1");
+        tester.pump();
+        assert(!host.tasks.value[0].done);
+        assert(host.tasks.value[1].done);
+        assert(!host.tasks.value[2].done);
+        assert((cast(Checkbox) tester.requireElement((Widget w) => cast(Checkbox) w !is null
+                && w.key == "done-1").widget).value);
+        assert(!(cast(Checkbox) tester.requireElement((Widget w) => cast(Checkbox) w !is null
+                && w.key == "done-0").widget).value);
+
+        // Toggle the first and third rows independently.
+        tester.tapWidget((Widget w) => cast(Checkbox) w !is null && w.key == "done-0");
+        tester.pump();
+        assert(host.tasks.value[0].done && host.tasks.value[1].done && !host.tasks.value[2].done);
+        tester.tapWidget((Widget w) => cast(Checkbox) w !is null && w.key == "done-2");
+        tester.pump();
+        assert(host.tasks.value[0].done && host.tasks.value[1].done && host.tasks.value[2].done);
+
+        // Toggle the middle row back off.
+        tester.tapWidget((Widget w) => cast(Checkbox) w !is null && w.key == "done-1");
+        tester.pump();
+        assert(host.tasks.value[0].done && !host.tasks.value[1].done && host.tasks.value[2].done);
     }
 
     unittest

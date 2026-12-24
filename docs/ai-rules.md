@@ -143,6 +143,12 @@ fully responsible for everything they submit.
 - Keep reconciliation stable: put a `key` on the top-level sibling widget of
   dynamic list items (not on a nested child) so elements/focus survive
   reorder/removal. Do not use changing index-based keys for row identity.
+- **D loop-closure pitfall:** closures created inside a `foreach` body all
+  share the same captured variables (including loop-body locals such as
+  `const index = i`). Never create row callbacks directly in a loop; build
+  each row in a separate function/method taking the index and item as
+  parameters (see `examples/todo` `buildRow` and the `ListHost` regression
+  test in `widget_tests.d`).
 - Built-in widgets resolve all colors/typography/radii from `Theme` tokens
   (`context.theme` in components). Do not hard-code colors in widgets; add a
   new theme token if needed.

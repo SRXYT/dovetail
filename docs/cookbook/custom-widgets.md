@@ -116,18 +116,32 @@ Component rules:
   `private Signal!int count = new Signal!int(0);` would be shared between
   instances.
 - In lists, put stable `key`s on the top-level sibling widget so reconciliation
-  matches elements by key instead of position:
+  matches elements by key instead of position, and **build each row in its own
+  function call** so callbacks capture that call's parameters. D closures
+  created inside a `foreach` body share one captured variable (all callbacks
+  would see the last index):
 
   ```d
-  new Container(
-      new Row([
-          new Checkbox("", item.done, (bool done) { setDone(index, done); }),
-          new Expanded(new Label(item.text)),
-      ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
-      Insets(12, 6, 12, 6), colors.surfaceVariant.withAlpha(0.55f),
-      Color(0, 0, 0, 0), 0, 10,
-      "todo-" ~ item.text);   // key on the top-level list item widget
+  private Widget buildRow(size_t index, TodoItem item, ColorScheme colors)
+  {
+      return new Container(
+          new Row([
+              new Checkbox("", item.done, (bool done) { setDone(index, done); }),
+              new Expanded(new Label(item.text)),
+              new Button("Delete", () { removeAt(index); }, ButtonStyle.secondary),
+          ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
+          Insets(12, 6, 12, 6), colors.surfaceVariant.withAlpha(0.55f),
+          Color(0, 0, 0, 0), 0, 10,
+          "todo-" ~ item.text);   // key on the top-level list item widget
+  }
+
+  // In build():
+  Widget[] rows;
+  foreach (i, item; items)
+      rows ~= buildRow(i, item, context.theme.colors);
   ```
+
+  Do not write `foreach (i, item; items) { const index = i; rows ~= new Checkbox(... () { setDone(index, ...); }); }` — `const index = i` is still promoted to a single shared closure slot.
 - Controlled inputs (`TextField`, `Checkbox`) call their callbacks with the
   new value; update state inside the callback so the component rebuilds with
   the new value.

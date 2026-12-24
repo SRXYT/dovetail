@@ -74,6 +74,22 @@ private final class TodoApp : Component
             items.value = current[0 .. index] ~ current[index + 1 .. $];
     }
 
+    private Widget buildRow(size_t index, TodoItem item, ColorScheme colors)
+    {
+        // Build each row in its own function call so the callbacks capture a
+        // distinct `index` parameter. Closures created directly in a loop
+        // would all share the same captured variable (D closure rule).
+        return new Container(new Row([
+            new Checkbox("", item.done, (bool done) { setDone(index, done); }),
+            new Expanded(new Label(item.text, item.done ? TextRole.caption
+                    : TextRole.body)), new Button("Delete", () {
+                removeAt(index);
+            }, ButtonStyle.secondary),
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), Insets(12,
+                6, 12, 6), colors.surfaceVariant.withAlpha(0.55f), Color(0, 0,
+                0, 0), 0, 10, "todo-" ~ item.text);
+    }
+
     override Widget build(BuildContext context)
     {
         const theme = context.theme;
@@ -88,18 +104,7 @@ private final class TodoApp : Component
 
         Widget[] rows;
         foreach (i, item; list)
-        {
-            const index = i;
-            rows ~= new Container(new Row([
-                new Checkbox("", item.done, (bool done) { setDone(index, done); }),
-                new Expanded(new Label(item.text, item.done ? TextRole.caption
-                        : TextRole.body)), new Button("Delete", () {
-                    removeAt(index);
-                }, ButtonStyle.secondary),
-            ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), Insets(12, 6,
-                    12, 6), colors.surfaceVariant.withAlpha(0.55f), Color(0, 0,
-                    0, 0), 0, 10, "todo-" ~ item.text);
-        }
+            rows ~= buildRow(i, item, colors);
 
         Widget listContent;
         if (rows.length == 0)

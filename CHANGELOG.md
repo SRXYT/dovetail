@@ -43,6 +43,11 @@ and this project adheres to
   internal offset (uninitialized D `double`), placing scroll content at
   `y = NaN` so Todo rows never painted. The internal offset now defaults to 0
   and a headless regression test covers controller-less scrolling.
+- Todo row interactions: callbacks were created inside a `foreach` body and
+  all captured the same loop index (D closure semantics), so only the last
+  row's checkbox/Delete behaved correctly. Rows are now built in a
+  `buildRow(index, item, colors)` helper; a multi-row checkbox regression test
+  was added and the pitfall is documented in the cookbook/ai-rules/AGENTS.
 
  `dgui.text` (`FontFace`, `TextStyle`,
   `ShapedText`, `PlacedGlyph`, `shapedText`/`shapeText`, `GlyphBitmap`,

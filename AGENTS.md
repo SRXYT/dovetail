@@ -50,7 +50,10 @@ third-party D packages.
   initializers are stored in the shared class `.init` and are NOT per-instance.
   Controlled inputs (`TextField`, `Checkbox`) report edits via callbacks; the
   parent state must update and rebuild. For dynamic lists, put a stable `key`
-  on the top-level sibling widget. `CustomWidget` is a layout leaf with
+  on the top-level sibling widget. Never create callbacks in a `foreach`
+  body that capture loop variables (including `const index = i`); D closures
+  share the captured variable, so build each row via a helper method taking
+  the index/item as parameters. `CustomWidget` is a layout leaf with
   measure/arrange/paint; compose interactions with built-in widgets.
 - Widget tests live in `src/dgui/internal/testing/widget_tests.d` using
   `dgui.testing.WidgetTester` (`pumpWidget`, synthetic events, queries,
