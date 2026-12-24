@@ -47,6 +47,10 @@ and this project adheres to
 
 ### Fixed (M6)
 
+- SDL wheel events now convert scroll units (one per mouse notch, fractional
+  for trackpads) to logical pixels (`48` px per unit) in `SdlPlatform`.
+  Previously deltas passed through as raw units, making `ScrollView` move only
+  about one pixel per wheel notch.
 - Cairo `drawImage` now honors `srcRect` origin (pattern matrix translated by
   `src.x/src.y`); `shapes.png` golden regenerated.
 - GPU SDF edge coverage uses the half-pixel linear formula so pixel-aligned

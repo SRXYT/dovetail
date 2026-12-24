@@ -410,14 +410,20 @@ private PlatformEvent translatePointer(SDL_Event raw)
     return event;
 }
 
+/// Logical pixels scrolled per SDL wheel unit (one conventional wheel notch).
+private enum double wheelPixelsPerUnit = 48;
+
 private PlatformEvent translateWheel(SDL_Event raw)
 {
     PlatformEvent event;
     event.kind = PlatformEventKind.wheel;
     // SDL reports positive y as "away from the user" (scroll up); dgui's
-    // WheelEvent uses positive y for scrolling down.
+    // WheelEvent uses positive y for scrolling down. SDL wheel values are
+    // scroll units (about 1 per mouse notch, fractional for trackpads), so
+    // convert them to logical pixels for the WheelEvent contract.
     event.wheel = WheelEvent(Vec2(raw.wheel.mouse_x, raw.wheel.mouse_y),
-            Vec2(raw.wheel.x, -raw.wheel.y), modifiersFrom(SDL_GetModState()));
+            Vec2(raw.wheel.x * wheelPixelsPerUnit, -raw.wheel.y * wheelPixelsPerUnit),
+            modifiersFrom(SDL_GetModState()));
     return event;
 }
 
@@ -611,8 +617,8 @@ unittest
     assert(platform.pollEvent(event));
     assert(event.kind == PlatformEventKind.wheel);
     assert(event.wheel.position.x == 10.0 && event.wheel.position.y == 20.0);
-    assert(event.wheel.delta.x == 1.5 && event.wheel.delta.y == 2.5,
-            "SDL wheel y is inverted to dgui's positive-is-down convention");
+    assert(event.wheel.delta.x == 72.0 && event.wheel.delta.y == 120.0,
+            "SDL wheel units convert to logical pixels and y is inverted to positive-is-down");
 
     assert(platform.pollEvent(event));
     assert(event.kind == PlatformEventKind.key);
