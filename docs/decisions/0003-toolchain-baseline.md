@@ -34,7 +34,7 @@ Findings from M0 on the development machine (macOS 27.3, arm64):
   HarfBuzz 15.2.0 are verified for ImportC parsing and are linked from M4.
   Install with:
   ```sh
-  brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+  brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
   ```
 - **Release builds** use `dub build -b release --compiler=ldc2`; debug builds
   use the default `dub build --compiler=ldc2`.

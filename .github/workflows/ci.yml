@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install toolchain
-        run: brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+        run: brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
 
       - name: Report versions
         run: |

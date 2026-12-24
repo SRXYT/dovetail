@@ -18,7 +18,7 @@ good documentation, and long-term maintainability.
 ## Development setup (macOS arm64)
 
 ```sh
-brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
 git clone <repository-url> dgui && cd dgui
 ./scripts/check.sh
 ```

@@ -27,7 +27,7 @@ Linux and Windows are explicitly out of scope until after the macOS MVP.
 - `dfmt` and `dscanner` for the quality gates
 
 ```sh
-brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
 ```
 
 > **Why LDC and not DMD?** Homebrew's `dmd` formula is disabled on current
