@@ -596,6 +596,22 @@ version (unittest)
 
     unittest
     {
+        // Regression: a ScrollView without a controller must start at offset 0
+        // (uninitialized double fields are NaN in D, which hid all content).
+        auto tester = WidgetTester(testTheme(), Size(200, 100));
+        tester.pumpWidget(new Align(new ScrollView(new Column([
+            new SizedBox(200, 60, "a"), new SizedBox(200, 60, "b"),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min))));
+        auto first = tester.requireElement((Widget w) => cast(SizedBox) w !is null && w.key == "a");
+        assert(first.bounds == Rect(0, 0, 200, 60));
+        tester.wheel(Vec2(100, 50), Vec2(0, 50));
+        tester.pump();
+        auto second = tester.requireElement((Widget w) => cast(SizedBox) w !is null && w.key == "b");
+        assert(second.bounds == Rect(0, 40, 200, 60), "internal scroll offset clamps to 20");
+    }
+
+    unittest
+    {
         // ProgressBar pixels: fill color up to value, track after it; Divider.
         auto theme = testTheme();
         auto tester = WidgetTester(theme, Size(200, 100));

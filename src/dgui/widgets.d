@@ -788,7 +788,7 @@ private final class ContainerElement : SingleChildElement
 private final class ScrollViewElement : SingleChildElement
 {
     private layout.Scroll _scrollNode;
-    private double _offset;
+    private double _offset = 0;
 
     this(ScrollView widget)
     {

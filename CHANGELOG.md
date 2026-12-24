@@ -39,6 +39,10 @@ and this project adheres to
 ### Fixed
 
 - Checkbox check mark orientation (was drawn as a chevron; now a proper check).
+- `ScrollView` without an explicit `ScrollController` started with a NaN
+  internal offset (uninitialized D `double`), placing scroll content at
+  `y = NaN` so Todo rows never painted. The internal offset now defaults to 0
+  and a headless regression test covers controller-less scrolling.
 
  `dgui.text` (`FontFace`, `TextStyle`,
   `ShapedText`, `PlacedGlyph`, `shapedText`/`shapeText`, `GlyphBitmap`,
