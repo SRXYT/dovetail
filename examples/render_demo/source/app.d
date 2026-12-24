@@ -5,7 +5,8 @@
  *
  * Usage:
  *   dub run --compiler=ldc2
- *   dub run --compiler=ldc2 -- --frames=60   # bounded run
+ *   dub run --compiler=ldc2 -- --frames=60
+ *   dub run --compiler=ldc2 -- --screenshot=out.png   # offscreen frame @2x
  *
  * Press Esc or close the window to exit.
  *
@@ -47,13 +48,20 @@ private string findTestFont()
 int main(string[] args)
 {
     int maxFrames;
+    string screenshotPath;
     foreach (arg; args[1 .. $])
     {
         if (arg.startsWith("--frames="))
+        {
             maxFrames = to!int(arg["--frames=".length .. $]);
+        }
+        else if (arg.startsWith("--screenshot="))
+        {
+            screenshotPath = arg["--screenshot=".length .. $];
+        }
         else if (arg == "--help" || arg == "-h")
         {
-            writeln("usage: render_demo [--frames=N]");
+            writeln("usage: render_demo [--frames=N] [--screenshot=FILE.png]");
             return 0;
         }
         else
@@ -85,7 +93,123 @@ int main(string[] args)
     ];
     ShapedText[] chipTexts;
     foreach (label; chipLabels)
-        chipTexts ~= shapeText(TextStyle.make(font, 14), label);
+        chipTexts ~= shapeText(TextStyle.make(font, 13), label);
+
+    // Content column: 38px insets inside the 680-wide card, aligned with the
+    // progress bar and the three-chip row.
+    const double contentLeft = 78;
+    const double contentWidth = 604;
+    const double chipTop = 232;
+    const double chipHeight = 92;
+    const double chipWidth = 190;
+    const double chipGap = (contentWidth - 3 * chipWidth) / 2;
+    const Color[3] accents = [
+        Color(0.49f, 0.36f, 1.0f), Color(0.13f, 0.83f, 0.93f),
+        Color(0.98f, 0.74f, 0.24f)
+    ];
+
+    void recordScene(ref DisplayList list, double t, Size logicalSize)
+    {
+        // Backdrop fills the whole logical window; the scene stays at 1:1
+        // logical scale and is centered when the window is resized larger.
+        list.fillRect(Rect(0, 0, logicalSize.width, logicalSize.height),
+                Paint.linearGradient(Vec2(0, 0), Vec2(logicalSize.width,
+                    logicalSize.height), [
+                    GradientStop(0, Color(0.07f, 0.08f, 0.13f)),
+                    GradientStop(1, Color(0.025f, 0.03f, 0.05f))
+        ]));
+        const double offsetX = logicalSize.width > width ? (logicalSize.width - width) / 2 : 0;
+        const double offsetY = logicalSize.height > height ? (logicalSize.height - height) / 2 : 0;
+        list.pushTransform(Mat2D.translation(offsetX, offsetY));
+
+        // Main card.
+        list.fillRoundedRect(Rect(40, 40, 680, 380), 28,
+                Paint.linearGradient(Vec2(40, 40), Vec2(720, 420),
+                    [
+                        GradientStop(0, Color(0.13f, 0.15f, 0.23f)),
+                        GradientStop(1, Color(0.065f, 0.075f, 0.115f))
+        ]));
+        list.strokeRoundedRect(Rect(40, 40, 680, 380), 28,
+                Paint.solid(Color(1, 1, 1, 0.10f)), 1.5);
+
+        // Header.
+        list.drawText(title, Vec2(76, 58), Paint.solid(Color.white));
+        list.drawText(subtitle, Vec2(contentLeft, 122), Paint.solid(Color(0.72f, 0.80f, 0.96f)));
+        list.drawText(caption, Vec2(contentLeft, 150), Paint.solid(Color(0.55f, 0.60f, 0.72f)));
+
+        // Animated progress bar.
+        list.fillRoundedRect(Rect(contentLeft, 186, contentWidth, 14), 7,
+                Paint.solid(Color(1, 1, 1, 0.08f)));
+        const double progress = 0.5 - 0.5 * cos(t * 1.4);
+        const double barWidth = 70 + 520 * progress;
+        list.fillRoundedRect(Rect(contentLeft, 186, barWidth, 14), 7,
+                Paint.linearGradient(Vec2(contentLeft, 186), Vec2(contentLeft + barWidth,
+                    200), [
+                    GradientStop(0, Color(0.49f, 0.36f, 1.0f)),
+                    GradientStop(1, Color(0.13f, 0.83f, 0.93f))
+        ]));
+        const double knobX = contentLeft + barWidth;
+        list.fillRoundedRect(Rect(knobX - 10, 184, 20, 20), 10,
+                Paint.solid(Color(1, 1, 1, 0.92f)));
+        list.fillRoundedRect(Rect(knobX - 6, 188, 12, 12), 6,
+                Paint.solid(Color(0.49f, 0.36f, 1.0f)));
+
+        // Feature chips: dots and labels share the chip's vertical center;
+        // the row spans the same width as the progress bar.
+        const double chipCenterY = chipTop + chipHeight / 2;
+        foreach (i; 0 .. 3)
+        {
+            const double x = contentLeft + i * (chipWidth + chipGap);
+            list.fillRoundedRect(Rect(x, chipTop, chipWidth, chipHeight), 14,
+                    Paint.solid(Color(1, 1, 1, 0.05f)));
+            list.strokeRoundedRect(Rect(x, chipTop, chipWidth, chipHeight), 14,
+                    Paint.solid(Color(1, 1, 1, 0.10f)), 1);
+
+            // 20px accent dot centered on the chip's midline.
+            list.fillRoundedRect(Rect(x + 18, chipCenterY - 10, 20, 20), 10,
+                    Paint.solid(accents[i]));
+
+            // Center the shaped text box on the same midline.
+            const double labelY = chipCenterY - chipTexts[i].height / 2;
+            list.drawText(chipTexts[i], Vec2(x + 48, labelY),
+                    Paint.solid(Color(0.92f, 0.94f, 1.0f)));
+        }
+
+        // Footer + orbiting dots.
+        list.drawText(footer, Vec2(contentLeft, 362), Paint.solid(Color(0.52f, 0.57f, 0.70f)));
+        const Vec2 orbitCenter = Vec2(652, 366);
+        foreach (i; 0 .. 5)
+        {
+            const double angle = t * 0.9 + i * (2 * PI / 5);
+            const Mat2D placement = Mat2D.translation(orbitCenter.x + 24 * cos(angle),
+                    orbitCenter.y + 24 * sin(angle));
+            list.pushTransform(placement);
+            list.fillRoundedRect(Rect(-4, -4, 8, 8), 4, Paint.solid(accents[i % 3]));
+            list.popTransform();
+        }
+        list.fillRoundedRect(Rect(orbitCenter.x - 4, orbitCenter.y - 4, 8, 8), 4,
+                Paint.solid(Color(1, 1, 1, 0.85f)));
+        list.popTransform();
+    }
+
+    if (screenshotPath.length > 0)
+    {
+        auto renderer = new CairoRenderer();
+        scope (exit)
+            renderer.close();
+        DisplayList list;
+        recordScene(list, 1.0, Size(width, height));
+        renderer.beginFrame(Size(width * 2, height * 2), 2.0);
+        renderer.draw(list);
+        renderer.endFrame();
+        if (!renderer.savePng(screenshotPath))
+        {
+            stderr.writeln("failed to write screenshot: ", screenshotPath);
+            return 1;
+        }
+        writeln("screenshot saved: ", screenshotPath);
+        return 0;
+    }
 
     auto platform = new SdlPlatform();
     platform.open(WindowSpec("dgui — M4 render demo", width, height));
@@ -118,81 +242,7 @@ int main(string[] args)
 
         const double t = cast(double)(MonoTime.currTime - start).total!"nsecs" / 1_000_000_000.0;
         list.clear();
-
-        // Backdrop fills the whole logical window; the scene stays at 1:1
-        // logical scale and is centered when the window is resized larger.
-        const Size logical = platform.logicalSize();
-        list.fillRect(Rect(0, 0, logical.width, logical.height),
-                Paint.linearGradient(Vec2(0, 0), Vec2(logical.width,
-                    logical.height), [
-                    GradientStop(0, Color(0.07f, 0.08f, 0.13f)),
-                    GradientStop(1, Color(0.025f, 0.03f, 0.05f))
-        ]));
-        const double offsetX = logical.width > width ? (logical.width - width) / 2 : 0;
-        const double offsetY = logical.height > height ? (logical.height - height) / 2 : 0;
-        list.pushTransform(Mat2D.translation(offsetX, offsetY));
-
-        // Main card.
-        list.fillRoundedRect(Rect(40, 40, 680, 380), 28,
-                Paint.linearGradient(Vec2(40, 40), Vec2(720, 420),
-                    [
-                        GradientStop(0, Color(0.13f, 0.15f, 0.23f)),
-                        GradientStop(1, Color(0.065f, 0.075f, 0.115f))
-        ]));
-        list.strokeRoundedRect(Rect(40, 40, 680, 380), 28,
-                Paint.solid(Color(1, 1, 1, 0.10f)), 1.5);
-
-        // Header.
-        list.drawText(title, Vec2(76, 58), Paint.solid(Color.white));
-        list.drawText(subtitle, Vec2(78, 122), Paint.solid(Color(0.72f, 0.80f, 0.96f)));
-        list.drawText(caption, Vec2(78, 150), Paint.solid(Color(0.55f, 0.60f, 0.72f)));
-
-        // Animated progress bar.
-        list.fillRoundedRect(Rect(78, 186, 604, 14), 7, Paint.solid(Color(1, 1, 1, 0.08f)));
-        const double progress = 0.5 - 0.5 * cos(t * 1.4);
-        const double barWidth = 70 + 520 * progress;
-        list.fillRoundedRect(Rect(78, 186, barWidth, 14), 7,
-                Paint.linearGradient(Vec2(78, 186), Vec2(78 + barWidth, 200),
-                    [
-                        GradientStop(0, Color(0.49f, 0.36f, 1.0f)),
-                        GradientStop(1, Color(0.13f, 0.83f, 0.93f))
-        ]));
-        const double knobX = 78 + barWidth;
-        list.fillRoundedRect(Rect(knobX - 10, 184, 20, 20), 10,
-                Paint.solid(Color(1, 1, 1, 0.92f)));
-        list.fillRoundedRect(Rect(knobX - 6, 188, 12, 12), 6,
-                Paint.solid(Color(0.49f, 0.36f, 1.0f)));
-
-        // Feature chips.
-        const Color[3] accents = [
-            Color(0.49f, 0.36f, 1.0f), Color(0.13f, 0.83f, 0.93f),
-            Color(0.98f, 0.74f, 0.24f)
-        ];
-        foreach (i; 0 .. 3)
-        {
-            const double x = 78 + i * 202;
-            list.fillRoundedRect(Rect(x, 232, 190, 92), 14, Paint.solid(Color(1, 1, 1, 0.05f)));
-            list.strokeRoundedRect(Rect(x, 232, 190, 92), 14,
-                    Paint.solid(Color(1, 1, 1, 0.10f)), 1);
-            list.fillRoundedRect(Rect(x + 18, 268, 22, 22), 11, Paint.solid(accents[i]));
-            list.drawText(chipTexts[i], Vec2(x + 50, 268), Paint.solid(Color(0.92f, 0.94f, 1.0f)));
-        }
-
-        // Footer + orbiting dots.
-        list.drawText(footer, Vec2(78, 362), Paint.solid(Color(0.52f, 0.57f, 0.70f)));
-        const Vec2 orbitCenter = Vec2(652, 366);
-        foreach (i; 0 .. 5)
-        {
-            const double angle = t * 0.9 + i * (2 * PI / 5);
-            const Mat2D placement = Mat2D.translation(orbitCenter.x + 24 * cos(angle),
-                    orbitCenter.y + 24 * sin(angle));
-            list.pushTransform(placement);
-            list.fillRoundedRect(Rect(-4, -4, 8, 8), 4, Paint.solid(accents[i % 3]));
-            list.popTransform();
-        }
-        list.fillRoundedRect(Rect(orbitCenter.x - 4, orbitCenter.y - 4, 8, 8), 4,
-                Paint.solid(Color(1, 1, 1, 0.85f)));
-        list.popTransform();
+        recordScene(list, t, platform.logicalSize());
 
         renderer.beginFrame(platform.pixelSize, platform.devicePixelRatio);
         renderer.draw(list);

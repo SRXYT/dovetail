@@ -66,6 +66,10 @@ and this project adheres to
   pixel size (logical size * DPR), blitted with an inverse-DPR scale and
   physical-pixel-grid snapping instead of stretching logical-size glyph
   bitmaps by the frame's DPR transform. `text_hidpi.png` golden updated.
+- `render_demo` alignment: chip row now spans the same content width as the
+  progress bar, dots and labels share the chip midline, labels fit inside
+  their chips, the scene centers on resize, and `--screenshot=FILE.png`
+  renders an offscreen 2x frame.
 
 ### Changed
 
