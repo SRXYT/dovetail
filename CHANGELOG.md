@@ -83,6 +83,12 @@ and this project adheres to
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
 
+### Fixed (post-M6)
+
+- Popup/dropdown menu items now share one uniform width, and `DropdownButton`
+  sizes itself from the widest option/placeholder so selecting a different
+  label does not resize the control.
+
 ### Fixed (M6)
 
 - SDL wheel events now convert scroll units (one per mouse notch, fractional

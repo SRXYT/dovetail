@@ -635,9 +635,18 @@ final class PopupMenu
     private static Widget buildContent(UiRuntime runtime, PopupMenuItem[] items, MenuHolder holder)
     {
         const colors = runtime.theme.colors;
+        auto style = runtime.theme.textStyle(TextRole.label);
+        double itemWidth = 72;
+        foreach (item; items)
+        {
+            const shaped = shapeText(style, item.label, double.infinity);
+            const double width = shaped.width + 32;
+            if (width > itemWidth)
+                itemWidth = width;
+        }
         Widget[] buttons;
         foreach (item; items)
-            buttons ~= buildItem(item, holder);
+            buttons ~= new SizedBox(buildItem(item, holder), itemWidth, 0);
         return new Container(new Column(buttons, 4, MainAxisAlignment.start,
                 CrossAxisAlignment.start, MainAxisSize.min), Insets.all(6),
                 colors.surface, colors.outline.withAlpha(0.8f), 1, 10);
@@ -750,9 +759,20 @@ private final class DropdownButtonNode : LayoutNode
     @trusted override Size measure(Constraints constraints)
     {
         const w = cast(DropdownButton) _owner.widget;
+        auto style = _theme.textStyle(TextRole.label);
         const string display = w.value.length > 0 ? w.value : w.placeholder;
-        shaped = shapeText(_theme.textStyle(TextRole.label), display, double.infinity);
-        const double width = shaped.width + 52 > 140 ? shaped.width + 52 : 140;
+        shaped = shapeText(style, display, double.infinity);
+        double widest = shaped.width;
+        const placeholder = shapeText(style, w.placeholder, double.infinity);
+        if (placeholder.width > widest)
+            widest = placeholder.width;
+        foreach (option; w.options)
+        {
+            const optionShaped = shapeText(style, option, double.infinity);
+            if (optionShaped.width > widest)
+                widest = optionShaped.width;
+        }
+        const double width = widest + 52 > 140 ? widest + 52 : 140;
         const double height = _theme.controlHeight;
         return constraints.constrain(Size(width, height));
     }

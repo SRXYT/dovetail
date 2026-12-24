@@ -1831,6 +1831,14 @@ version (unittest)
             tester.pump();
             assert(handle.isOpen && runtime.overlayCount == 1);
             assert(handle.bounds.x == 120 && handle.bounds.y == 80);
+            const auto menuButtons = tester.findAll((Widget w) => cast(Button) w !is null);
+            assert(menuButtons.length == 3);
+            foreach (button; menuButtons)
+            {
+                assert(button.bounds.width == menuButtons[0].bounds.width,
+                        "popup menu items share one width");
+                assert(button.bounds.x == menuButtons[0].bounds.x);
+            }
             tester.tapWidget((Widget w) => cast(Button) w !is null
                     && (cast(Button) w).label == "Disabled");
             tester.pump();
@@ -1861,11 +1869,19 @@ version (unittest)
             assert(dropTester.runtime.overlayCount == 1);
             const auto menu = dropTester.runtime.topOverlay();
             assert(menu.bounds.y >= dropBounds.y + dropBounds.height);
+            const auto dropItems = dropTester.findAll((Widget w) => cast(Button) w !is null);
+            assert(dropItems.length == 3);
+            foreach (itemButton; dropItems)
+                assert(itemButton.bounds.width == dropItems[0].bounds.width,
+                        "dropdown menu items share one width");
             dropTester.tapWidget((Widget w) => cast(Button) w !is null
                     && (cast(Button) w).label == "Green");
             dropTester.pump();
             assert(dropHost.color.value == "Green");
             assert(dropTester.runtime.overlayCount == 0);
+            const auto greenBounds = dropTester.boundsOf((Widget w) => cast(DropdownButton) w !is null);
+            assert(greenBounds.width == dropBounds.width,
+                    "dropdown button keeps a stable width across option labels");
             assert(dropTester.findElement((Widget w) => cast(Label) w !is null
                     && (cast(Label) w).text == "Selected: Green") !is null);
             assert(cast(DropdownButton) dropTester.focusedWidget() !is null);
