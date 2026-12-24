@@ -99,6 +99,7 @@ final class App
         _renderer = renderer;
         runtime = new UiRuntime(root, theme, platform.logicalSize());
         runtime.renderer = renderer;
+        runtime._platform = platform;
         runtime.setClipboardBackend(() => _platform.clipboardText(), (string text) {
             _platform.setClipboardText(text);
         });
@@ -124,7 +125,8 @@ final class App
                 final switch (event.kind)
                 {
                 case PlatformEventKind.quit:
-                    running = false;
+                    if (runtime.requestClose())
+                        running = false;
                     break;
                 case PlatformEventKind.resized:
                     runtime.setViewportSize(event.logicalSize);
@@ -145,11 +147,19 @@ final class App
                     if (event.focus.phase == FocusPhase.lost)
                         runtime.focus.clearFocus();
                     break;
+                case PlatformEventKind.fileDrop:
+                    runtime.dispatchFileDrop(event.drop.path);
+                    break;
+                case PlatformEventKind.systemThemeChanged:
+                    runtime.dispatchSystemTheme(event.systemTheme);
+                    break;
                 }
+                if (runtime.closeRequested)
+                    running = false;
                 if (!running)
                     break;
             }
-            if (!running)
+            if (!running || runtime.closeRequested)
                 break;
             if (runtime.cursorShape != _lastCursor)
             {

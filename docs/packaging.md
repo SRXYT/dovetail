@@ -1,0 +1,58 @@
+# Packaging a dgui application
+
+## Project scaffold
+
+Copy `templates/basic-app/` next to your checkout, adjust the relative `dgui`
+path in `dub.json` (or use a published package once available), then build:
+
+```sh
+dub build -b release --compiler=ldc2
+```
+
+`scripts/fetch-wgpu.sh` and `scripts/build-stb.sh` must have been run once for
+the dgui checkout (`scripts/check.sh` runs them).
+
+## `.app` bundle (macOS)
+
+```
+MyApp.app/
+  Contents/
+    Info.plist
+    MacOS/MyApp          # release executable (+ any dylibs it needs)
+    Resources/           # fonts, icons, images, data files
+```
+
+- Create `Contents/MacOS` and `Contents/Resources`; copy the built binary.
+- Add an `Info.plist` with `CFBundleExecutable`, `CFBundleIdentifier`,
+  `CFBundleName`, `CFBundleIconFile`, `CFBundlePackageType=APPL`,
+  `NSHighResolutionCapable=true`.
+- `resourcePath("assets/logo.png")` searches `DGUI_RESOURCE_DIR`, the
+  executable directory, `../Resources` (the app bundle layout), and then the
+  current directory. Copy app assets into `Contents/Resources`.
+- Fonts: `FontBook.system()` loads macOS system Arial/Menlo faces without
+  bundling; ship custom fonts in `Resources/fonts` and load with
+  `FontFace.load(resourcePath("fonts/MyFont.ttf"))`.
+- The fetch/build scripts install `libwgpu_native.dylib` and `libdgui_stb.a`
+  into the Homebrew prefix; when distributing a `--backend=wgpu` bundle,
+  copy required dylibs into `Contents/Frameworks` and adjust the rpath or use
+  `install_name_tool`, or ship with `--backend=cairo` (still linked to
+  `libdgui_stb.a` statically and SDL3/Cairo from Homebrew).
+- Code signing/notarization is outside dgui; use `codesign` as usual.
+
+## Window, lifecycle, and files
+
+- `WindowSpec` supports `minWidth/minHeight/maxWidth/maxHeight` and
+  `fullscreen`.
+- From a component: `context.runtime.setWindowTitle`,
+  `setWindowSize`, `setWindowMinimumSize`, `setWindowMaximumSize`,
+  `setWindowFullscreen`.
+- Closing: set `runtime.onCloseRequest = () { return canClose; };` to prompt
+  about unsaved changes; `runtime.onFileDrop` receives Finder drops;
+  `runtime.openFileDialog` / `saveFileDialog` call the native SDL dialogs.
+- Global shortcuts: `new Shortcut(Key.s, Modifiers(false, false, false, true),
+  action, "save")` or `runtime.registerShortcut` / `unregisterShortcut`.
+- `runtime.systemTheme()` and `onSystemThemeChanged` expose OS appearance.
+
+## Screenshot
+
+![Showcase on wgpu](screenshots/showcase-wgpu.png)

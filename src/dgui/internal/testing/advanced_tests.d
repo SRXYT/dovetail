@@ -11,9 +11,11 @@ version (unittest)
 {
     import dgui;
     import dgui.image : Image;
+    import dgui.render.cairo : CairoRenderer;
     import dgui.internal.testing.scenes : testTheme;
     import dgui.testing : WidgetTester;
     import std.algorithm : endsWith, startsWith;
+    import std.file : exists;
     import std.format : format;
     import std.string : toUpper;
 
@@ -1600,7 +1602,19 @@ version (unittest)
                 spec.anchor = Rect(290, 190, 10, 10);
                 auto handle = runtime.showOverlay(new SizedBox(40, 30, "ov"), spec);
                 apiTester.pump();
-                assert(handle.bounds.x == 260 && handle.bounds.y == 170);
+                assert(handle.bounds.x == 260 && handle.bounds.y == 160,
+                        "belowAnchor flips above when it would overflow the viewport");
+                handle.close();
+                apiTester.pump();
+            }
+            {
+                // aboveAnchor flips below when there is no room above.
+                OverlaySpec spec;
+                spec.placement = OverlayPlacement.aboveAnchor;
+                spec.anchor = Rect(60, 10, 40, 20);
+                auto handle = runtime.showOverlay(new SizedBox(40, 30, "ov"), spec);
+                apiTester.pump();
+                assert(handle.bounds.y == 30, "aboveAnchor flips below when clipped at the top");
                 handle.close();
                 apiTester.pump();
             }
@@ -2290,5 +2304,329 @@ version (unittest)
             tester.pump();
             assert(host.outer.offset == latchedOuter + 60 && host.inner.offset == latchedInner,
                     "pointer down releases the latch for the new gesture");
+        }
+
+        private final class FontShortcutHost : Component
+        {
+            int saves;
+            bool showQuit;
+            Signal!string text;
+
+            this()
+            {
+                text = new Signal!string("");
+            }
+
+            override Widget build(BuildContext context)
+            {
+                Widget[] items = [
+                    new Shortcut(Key.s, Modifiers(false, false, false, true), () {
+                        saves++;
+                    }, "save"),
+                    new SizedBox(new Label("Typography", TextRole.heading), 240, 0,
+                            "heading-wrap"),
+                    new TextField(text.value, "Type", null, "shortcut-field"),
+                ];
+                if (showQuit)
+                    items ~= new Shortcut(Key.q, Modifiers(false, false, false, true), () {
+                        context.runtime.quit();
+                    }, "quit");
+                return new Column(items, 8, MainAxisAlignment.start,
+                        CrossAxisAlignment.stretch, MainAxisSize.min);
+            }
+        }
+
+        unittest
+        {
+            // FontBook themes/weights, global shortcuts, close handler, window
+            // controls, dialogs, system theme, drop dispatch and resources.
+            auto font = FontFace.load("tests/fonts/DejaVuSans.ttf");
+            auto book = new FontBook();
+            book.register("demo", FontWeight.regular, FontStyle.normal, font);
+            book.register("demo", FontWeight.bold, FontStyle.normal, font);
+            auto theme = Theme.dark(book, "demo");
+            assert(theme.textStyle(TextRole.heading, FontWeight.bold).weight == FontWeight.bold);
+            assert(theme.fontBook is book);
+
+            auto tester = WidgetTester(theme, Size(320, 220));
+            auto host = new FontShortcutHost();
+            tester.pumpWidget(host);
+            assert(tester.runtime.systemTheme() == SystemTheme.unknown);
+            tester.pressKey(Key.s, Modifiers(false, false, false, true));
+            assert(host.saves == 1, "global shortcut fires without focus");
+            tester.tapWidget((Widget w) => w.key == "shortcut-field");
+            tester.pump();
+            tester.pressKey(Key.s, Modifiers(false, false, false, true));
+            assert(host.saves == 2, "global shortcut runs before focused widget");
+            tester.pressKey(Key.q, Modifiers(false, false, false, true));
+            assert(!tester.runtime.closeRequested, "unregistered shortcut ignored");
+            host.showQuit = true;
+            host.text.value = "refresh";
+            tester.pump();
+            tester.pressKey(Key.q, Modifiers(false, false, false, true));
+            assert(tester.runtime.closeRequested);
+            tester.runtime.dispose();
+            tester.close();
+
+            // Close confirmation handler.
+            auto closeTester = WidgetTester(testTheme(), Size(240, 160));
+            closeTester.pumpWidget(new SizedBox(10, 10, "root"));
+            auto runtime = closeTester.runtime;
+            bool allow = false;
+            runtime.onCloseRequest = () => allow;
+            assert(!runtime.requestClose() && !runtime.closeRequested);
+            allow = true;
+            assert(runtime.requestClose() && runtime.closeRequested);
+
+            // Platform window controls, dialogs, system theme, file drops.
+            auto platform = new HeadlessPlatform();
+            platform.open(WindowSpec("initial", 300, 200));
+            runtime._platform = platform;
+            runtime.setWindowTitle("New Title");
+            runtime.setWindowFullscreen(true);
+            runtime.setWindowSize(Size(420, 260));
+            runtime.setWindowMinimumSize(Size(200, 150));
+            runtime.setWindowMaximumSize(Size(900, 700));
+            assert(platform.windowTitle == "New Title" && platform.fullscreen);
+            assert(platform.logicalSize == Size(420, 260));
+            assert(platform.minimumWindowSize == Size(200, 150));
+            assert(platform.maximumWindowSize == Size(900, 700));
+            platform.setSystemTheme(SystemTheme.dark);
+            assert(runtime.systemTheme == SystemTheme.dark);
+            SystemTheme observedTheme;
+            runtime.onSystemThemeChanged = (SystemTheme value) {
+                observedTheme = value;
+            };
+            runtime.dispatchSystemTheme(SystemTheme.light);
+            assert(observedTheme == SystemTheme.light);
+            string dropped;
+            runtime.onFileDrop = (string path) { dropped = path; };
+            runtime.dispatchFileDrop("/tmp/file.txt");
+            assert(dropped == "/tmp/file.txt");
+
+            platform.queueOpenDialogResult(["/tmp/a.png", "/tmp/b.png"]);
+            string[] opened;
+            runtime.openFileDialog("Open", "", ["png"], true, (string[] paths) {
+                opened = paths;
+            });
+            assert(opened == ["/tmp/a.png", "/tmp/b.png"]);
+            assert(platform.lastOpenDialogTitle == "Open");
+            assert(platform.lastOpenDialogAllowMultiple);
+            runtime.openFileDialog("Open", "", [], false, (string[] paths) {
+                opened = paths;
+            });
+            assert(opened.length == 0, "queued cancel returns empty list");
+            platform.queueSaveDialogResult("/tmp/out.png");
+            string saved;
+            runtime.saveFileDialog("Save", "", ["png"], (string path) {
+                saved = path;
+            });
+            assert(saved == "/tmp/out.png" && platform.lastSaveDialogTitle == "Save");
+            runtime.saveFileDialog("Save", "", [], (string path) { saved = path; });
+            assert(saved.length == 0);
+            closeTester.close();
+
+            // Resource path resolution (existing asset + absolute pass-through).
+            assert(resourcePath("/tmp/file") == "/tmp/file");
+            assert(exists(resourcePath("tests/fonts/DejaVuSans.ttf")));
+        }
+
+        private final class NewControlsHost : Component
+        {
+            Signal!bool expanded;
+            Signal!double spin;
+            int taps;
+
+            this()
+            {
+                expanded = new Signal!bool(false);
+                spin = new Signal!double(2);
+            }
+
+            override Widget build(BuildContext context)
+            {
+                return new SizedBox(new Column([
+                    new Row([
+                        new Icon(IconName.check, 20, Color(0, 0, 0, 0),
+                                "icon-check"),
+                        new Icon(IconName.search, 24, Color(0, 0, 0, 0), "icon-search"),
+
+
+
+                ], 8, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
+                    new ListTile("Title", "Subtitle", "L", "R", false, () {
+                        taps++;
+                    }, "tile"), new ExpansionTile("Section", new Label("Expanded body",
+                            TextRole.body, Color(0, 0, 0, 0), "expanded-body"),
+                            expanded.value, (bool v) { expanded.value = v; }, "Hint", "expansion"),
+                    new SpinBox(spin.value, 0, 5, 1, 0, (double v) {
+                        spin.value = v;
+                    }, "spin"),], 8, MainAxisAlignment.start,
+                    CrossAxisAlignment.stretch, MainAxisSize.min), 300, 260, "new-controls-frame");
+            }
+        }
+
+        unittest
+        {
+            // Icon, ListTile, ExpansionTile and SpinBox interactions.
+            auto tester = WidgetTester(testTheme(), Size(360, 320));
+            auto host = new NewControlsHost();
+            tester.pumpWidget(host);
+            assert(tester.boundsOf((Widget w) => w.key == "icon-check").width == 20);
+            assert(tester.boundsOf((Widget w) => w.key == "icon-search").width == 24);
+            const auto tile = tester.boundsOf((Widget w) => w.key == "tile");
+            assert(tile.height >= 48);
+            tester.tapWidget((Widget w) => w.key == "tile");
+            tester.pump();
+            assert(host.taps == 1);
+            assert(cast(ListTile) tester.focusedWidget() !is null);
+            tester.pressKey(Key.enter);
+            tester.pump();
+            assert(host.taps == 2);
+            assert(tester.findElement((Widget w) => w.key == "expanded-body") is null);
+            tester.tapWidget((Widget w) => w.key == "expansion-header");
+            tester.pump();
+            assert(host.expanded.value);
+            assert(tester.findElement((Widget w) => w.key == "expanded-body") !is null);
+            tester.tapWidget((Widget w) => w.key == "expansion-header");
+            tester.pump();
+            assert(!host.expanded.value);
+
+            auto spin = tester.boundsOf((Widget w) => w.key == "spin");
+            tester.tapWidget((Widget w) => w.key == "spin"); // middle does nothing
+            tester.pump();
+            tester.tap(Vec2(spin.x + spin.width - 10, spin.y + spin.height / 2));
+            tester.pump();
+            assert(host.spin.value == 3);
+            // Focus the SpinBox by tapping near the center, then use arrow keys.
+            tester.tap(Vec2(spin.x + spin.width / 2, spin.y + spin.height / 2));
+            tester.pump();
+            assert(cast(SpinBox) tester.focusedWidget() !is null);
+            tester.pressKey(Key.up);
+            tester.pump();
+            assert(host.spin.value == 4);
+            tester.pressKey(Key.down);
+            tester.pressKey(Key.down);
+            tester.pump();
+            assert(host.spin.value == 2);
+            tester.pressKey(Key.home);
+            tester.pump();
+            assert(host.spin.value == 0);
+            tester.pressKey(Key.end);
+            tester.pump();
+            assert(host.spin.value == 5);
+            tester.tap(Vec2(spin.x + 10, spin.y + spin.height / 2));
+            tester.pump();
+            assert(host.spin.value == 4);
+        }
+
+        unittest
+        {
+            // TextField undo/redo, context menu, TextArea soft wrap + context menu.
+            auto tester = WidgetTester(testTheme(), Size(360, 260));
+            auto host = new FieldHost("hello");
+            tester.pumpWidget(host);
+            tester.tapWidget((Widget w) => w.key == "field");
+            tester.pump();
+            const Modifiers meta = Modifiers(false, false, false, true);
+            const Modifiers redoMods = Modifiers(true, false, false, true);
+            tester.pressKey(Key.a, meta);
+            tester.typeText("Z");
+            tester.pump();
+            assert(host.value.value == "Z");
+            tester.pressKey(Key.z, meta);
+            tester.pump();
+            assert(host.value.value == "hello", "undo restores previous text");
+            tester.pressKey(Key.z, redoMods);
+            tester.pump();
+            assert(host.value.value == "Z", "shift+z redoes");
+            tester.pressKey(Key.z, meta);
+            tester.pressKey(Key.y, meta);
+            tester.pump();
+            assert(host.value.value == "Z", "ctrl/cmd+y redoes");
+            // Context menu on right click; Select all + Copy buttons.
+            const auto fieldBounds = tester.boundsOf((Widget w) => w.key == "field");
+            tester.pointerDown(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
+            tester.pointerUp(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
+            tester.pump();
+            assert(tester.runtime.overlayCount == 1);
+            assert(tester.findElement((Widget w) => cast(Button) w !is null
+                    && (cast(Button) w).label == "Select all") !is null);
+            tester.tapWidget((Widget w) => cast(Button) w !is null
+                    && (cast(Button) w).label == "Select all");
+            tester.pump();
+            assert(tester.runtime.overlayCount == 0);
+            tester.typeText("Q");
+            tester.pump();
+            assert(host.value.value == "Q", "select all from context menu");
+            tester.pointerDown(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
+            tester.pointerUp(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
+            tester.pump();
+            tester.tapWidget((Widget w) => cast(Button) w !is null && (cast(Button) w).label
+                    == "Undo");
+            tester.pump();
+            assert(host.value.value == "Z", "undo from context menu");
+
+            // TextArea soft wrap: long text wraps to multiple visual lines.
+            auto areaTester = WidgetTester(testTheme(), Size(360, 300));
+            auto areaHost = new AreaHost("aaaa bbbb cccc dddd eeee ffff gggg hhhh");
+            areaTester.pumpWidget(areaHost);
+            auto areaNode = areaTester.boundsOf((Widget w) => w.key == "area");
+            assert(areaNode.height > 80, "wrapped text grows the area height");
+            areaTester.tapWidget((Widget w) => w.key == "area");
+            areaTester.pump();
+            areaTester.pressKey(Key.down);
+            areaTester.pressKey(Key.down);
+            areaTester.pressKey(Key.down);
+            areaTester.pressKey(Key.down);
+            areaTester.pressKey(Key.down);
+            areaTester.typeText("X");
+            areaTester.pump();
+            assert(areaHost.value.value != "aaaa bbbb cccc dddd eeee ffff gggg hhhh",
+                    "typing inserts on a wrapped visual line");
+            areaTester.pointerDown(Vec2(areaNode.x + 40, areaNode.y + 30), PointerButton.right);
+            areaTester.pointerUp(Vec2(areaNode.x + 40, areaNode.y + 30), PointerButton.right);
+            areaTester.pump();
+            assert(areaTester.runtime.overlayCount == 1);
+            areaTester.tapWidget((Widget w) => cast(Button) w !is null
+                    && (cast(Button) w).label == "Undo");
+            areaTester.pump();
+            assert(areaTester.runtime.overlayCount == 0);
+            assert(areaHost.value.value == "aaaa bbbb cccc dddd eeee ffff gggg hhhh",
+                    "context menu undo reverts the wrapped edit");
+        }
+
+        unittest
+        {
+            // CairoRenderer image add/remove lifecycle and runtime dialog fallbacks.
+            auto cairo = new CairoRenderer();
+            scope (exit)
+                cairo.close();
+            const uint id = cairo.addImage(2, 2, [
+                255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255
+            ]);
+            cairo.removeImage(id);
+            cairo.removeImage(id);
+            cairo.removeImage(12_345);
+
+            auto tester = WidgetTester(testTheme(), Size(200, 140));
+            scope (exit)
+                tester.close();
+            tester.pumpWidget(new SizedBox(10, 10, "root"));
+            auto runtime = tester.runtime;
+            runtime.setWindowTitle("ignored");
+            runtime.setWindowFullscreen(true);
+            runtime.setWindowSize(Size(10, 10));
+            runtime.setWindowMinimumSize(Size(1, 1));
+            runtime.setWindowMaximumSize(Size(2, 2));
+            string[] opened = ["x"];
+            runtime.openFileDialog("Open", "", [], false, (string[] paths) {
+                opened = paths;
+            });
+            assert(opened.length == 0);
+            string saved = "x";
+            runtime.saveFileDialog("Save", "", [], (string path) { saved = path; });
+            assert(saved.length == 0);
+            assert(runtime.systemTheme == SystemTheme.unknown);
         }
     }

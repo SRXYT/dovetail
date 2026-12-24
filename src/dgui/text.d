@@ -21,6 +21,7 @@ module dgui.text;
 import dgui.geometry : Size;
 import dgui.internal.c.freetype;
 import dgui.internal.c.harfbuzz;
+import std.file : exists;
 import std.format : format;
 import std.string : indexOf, toStringz;
 import std.utf : decode;
@@ -52,20 +53,51 @@ struct GlyphBitmap
     ubyte[] coverage;
 }
 
-/// TextStyle selects the font face and size (in logical pixels) for shaping.
+/// Font weight requested from a {@link FontBook}.
+enum FontWeight
+{
+    /// Normal text weight.
+    regular,
+    /// Slightly heavier than regular.
+    medium,
+    /// Demibold / semibold emphasis.
+    semibold,
+    /// Bold emphasis.
+    bold,
+}
+
+/// Font slant requested from a {@link FontBook}.
+enum FontStyle
+{
+    /// Upright glyphs.
+    normal,
+    /// Italic glyphs.
+    italic,
+}
+
+/**
+ * TextStyle selects the font face, size (in logical pixels), weight, and
+ * slant for shaping. `font` is already resolved to a concrete face; `weight`
+ * and `style` describe the requested variant for custom layout/caching.
+ */
 struct TextStyle
 {
     /// Face used to shape and rasterize the text. Must not be null.
     FontFace font;
     /// Font size in logical pixels. Must be positive.
     double size = 16;
+    /// Requested weight variant (informational after `font` resolution).
+    FontWeight weight = FontWeight.regular;
+    /// Requested slant variant (informational after `font` resolution).
+    FontStyle style = FontStyle.normal;
 
     /// Creates a text style for `font` at `size` logical pixels.
-    static TextStyle make(FontFace font, double size = 16)
+    static TextStyle make(FontFace font, double size = 16,
+            FontWeight weight = FontWeight.regular, FontStyle style = FontStyle.normal)
     {
         assert(font !is null, "dgui.text: TextStyle requires a font");
         assert(size > 0, "dgui.text: TextStyle size must be positive");
-        return TextStyle(font, size);
+        return TextStyle(font, size, weight, style);
     }
 }
 
@@ -150,9 +182,15 @@ final class FontFace
      */
     static FontFace load(string path)
     {
+        return load(path, 0);
+    }
+
+    /// Loads face `faceIndex` from a font file or collection.
+    static FontFace load(string path, int faceIndex)
+    {
         ensureFreeType();
         FT_Face face;
-        const auto error = FT_New_Face(_freeTypeLibrary, toStringz(path), 0, &face);
+        const auto error = FT_New_Face(_freeTypeLibrary, toStringz(path), faceIndex, &face);
         if (error != 0)
             throw new TextException(format("failed to load font '%s' (FreeType error %d)",
                     path, error));
@@ -163,7 +201,7 @@ final class FontFace
             FT_Done_Face(face);
             throw new TextException(format("HarfBuzz failed to read font '%s'", path));
         }
-        auto hbFace = hb_face_create(blob, 0);
+        auto hbFace = hb_face_create(blob, faceIndex);
         if (hbFace is null)
         {
             hb_blob_destroy(blob);
@@ -281,6 +319,156 @@ final class FontFace
     {
         return _id;
     }
+}
+
+/**
+ * Registry of font faces by family name, weight, and slant. `resolve` picks
+ * the closest available weight/style and falls back to any registered face
+ * when the requested family is missing. `system()` loads ordinary macOS
+ * system font files when present.
+ */
+final class FontBook
+{
+    private FontFace[string] _faces;
+    private string[] _order;
+
+    /// Registers `face` for `family` / `weight` / `style`, replacing any
+    /// previous entry for that triple.
+    void register(string family, FontWeight weight, FontStyle style, FontFace face)
+    {
+        assert(family.length > 0, "dgui.text: FontBook family name must not be empty");
+        assert(face !is null, "dgui.text: FontBook.register requires a face");
+        const name = keyFor(family, weight, style);
+        if (name !in _faces)
+            _order ~= name;
+        _faces[name] = face;
+    }
+
+    /// True when at least one face is registered for `family`.
+    bool hasFamily(string family) const @safe
+    {
+        foreach (name; _order)
+            if (name.length > family.length && name[0 .. family.length] == family
+                    && name[family.length] == '|')
+                return true;
+        return false;
+    }
+
+    private static string keyFor(string family, FontWeight weight, FontStyle style) @safe
+    {
+        return format("%s|%d|%d", family, cast(int) weight, cast(int) style);
+    }
+
+    /**
+     * Resolves the closest face for `family`, `weight`, and `style`. Preference
+     * order: exact match, same style with nearest weight, same weight with
+     * requested style, nearest weight with any style, then the first face.
+     */
+    FontFace resolve(string family, FontWeight weight = FontWeight.regular,
+            FontStyle style = FontStyle.normal) @safe
+    {
+        auto exact = keyFor(family, weight, style) in _faces;
+        if (exact !is null)
+            return *exact;
+        const int requestedWeight = cast(int) weight;
+        // Same style, nearest weight.
+        int bestDistance = int.max;
+        FontFace best;
+        foreach (candidate; [
+            FontWeight.regular, FontWeight.medium, FontWeight.semibold,
+            FontWeight.bold
+        ])
+        {
+            const key = keyFor(family, candidate, style);
+            if (key !in _faces)
+                continue;
+            const int distance = cast(int) candidate > requestedWeight ? cast(int) candidate - requestedWeight
+                : requestedWeight - cast(int) candidate;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = _faces[key];
+            }
+        }
+        if (best !is null)
+            return best;
+        // Same weight with the other style.
+        auto otherStyle = keyFor(family, weight, style == FontStyle.normal
+                ? FontStyle.italic : FontStyle.normal) in _faces;
+        if (otherStyle !is null)
+            return *otherStyle;
+        // Any face of the family.
+        foreach (candidate; [
+            FontWeight.regular, FontWeight.medium, FontWeight.semibold,
+            FontWeight.bold
+        ])
+            foreach (candidateStyle; [FontStyle.normal, FontStyle.italic])
+            {
+                auto face = keyFor(family, candidate, candidateStyle) in _faces;
+                if (face !is null)
+                    return *face;
+            }
+        if (_order.length > 0)
+            return _faces[_order[0]];
+        throw new TextException(format("font family '%s' is not registered", family));
+    }
+
+    /**
+     * Builds a font book with ordinary macOS system faces when present:
+     * family `"system"` (Arial regular/bold/italic/bold-italic) and `"Menlo"`
+     * (face 0). Missing files are skipped; check `hasFamily` before resolving.
+     */
+    static FontBook system() @trusted
+    {
+        auto book = new FontBook();
+        void add(string family, FontWeight weight, FontStyle style, string path, int index = 0)
+        {
+            if (exists(path))
+                book.register(family, weight, style, FontFace.load(path, index));
+        }
+
+        enum aria = "/System/Library/Fonts/Supplemental/";
+        add("system", FontWeight.regular, FontStyle.normal, aria ~ "Arial.ttf");
+        add("system", FontWeight.bold, FontStyle.normal, aria ~ "Arial Bold.ttf");
+        add("system", FontWeight.regular, FontStyle.italic, aria ~ "Arial Italic.ttf");
+        add("system", FontWeight.bold, FontStyle.italic, aria ~ "Arial Bold Italic.ttf");
+        add("Menlo", FontWeight.regular, FontStyle.normal, "/System/Library/Fonts/Menlo.ttc", 0);
+        return book;
+    }
+}
+
+unittest
+{
+    // FontBook weight/style resolution and fallback.
+    auto font = FontFace.load("tests/fonts/DejaVuSans.ttf");
+    auto book = new FontBook();
+    book.register("demo", FontWeight.regular, FontStyle.normal, font);
+    assert(book.hasFamily("demo"));
+    assert(!book.hasFamily("missing"));
+    assert(book.resolve("demo") is font);
+    assert(book.resolve("demo", FontWeight.bold, FontStyle.italic) is font,
+            "falls back to the only registered face");
+    assert(TextStyle.make(font, 14, FontWeight.bold, FontStyle.italic).weight == FontWeight.bold);
+    // System book is best-effort; macOS test machines have Arial installed.
+    auto systemBook = FontBook.system();
+    if (systemBook.hasFamily("system"))
+    {
+        const auto regular = systemBook.resolve("system");
+        const auto bold = systemBook.resolve("system", FontWeight.bold);
+        const auto italic = systemBook.resolve("system", FontWeight.regular, FontStyle.italic);
+        assert(regular !is null && bold !is null && italic !is null);
+        assert(systemBook.resolve("missing-family") is regular);
+    }
+    bool threw;
+    try
+    {
+        auto emptyBook = new FontBook();
+        const auto missing = emptyBook.resolve("nope");
+        assert(missing is null);
+    }
+    catch (TextException)
+        threw = true;
+    assert(threw);
 }
 
 /**

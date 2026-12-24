@@ -16,6 +16,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | **Complete** |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | **Complete** |
 | **Post-M6** | Extended widgets/views, overlays, virtual lists, pickers, rich text editing, demo dashboard | **Complete** |
+| **Post-M6 app essentials** | FontBook/weights, global shortcuts, window/close controls, system theme, native file dialogs/drop, resources, undo/redo, soft wrap, image cleanup, atlas reset, packaging template | **Complete** |
 
 ## M0 — Foundation
 
@@ -301,10 +302,25 @@ debug overlay, and both backends run the examples; `./scripts/check.sh` and
       pressed visuals for new and existing controls.
 - [x] **Demo & tests**: rebuilt full `examples/showcase` dashboard on Cairo
       and wgpu; deterministic `advanced_tests.d` tests for every new widget/
-      API; lint clean; `./scripts/check.sh` passes; coverage 91.5%.
+      API; lint clean; `./scripts/check.sh` passes; coverage 90.1%.
 - [x] **Docs**: ADR 0008, `docs/cookbook/widgets-and-overlays.md`, README,
       architecture, AGENTS, ai-rules, CHANGELOG.
 
 Remaining follow-ups: screen-reader semantics/accessibility, full IME
 composition, variable-extent virtualization, animated page transitions,
 popup date/time pickers, drag-and-drop.
+
+
+## Post-M6 app essentials — Complete
+
+- [x] FontBook/system weights/styles + theme resolution + Label/Button variants.
+- [x] Global Shortcut widget and runtime shortcut registry; close handler/quit.
+- [x] Window title/fullscreen/size/min/max; WindowSpec bounds/fullscreen;
+      systemTheme + change event; native open/save dialogs; file drop.
+- [x] resourcePath + `templates/basic-app` + `docs/packaging.md` + screenshot.
+- [x] TextField/TextArea undo/redo, right-click edit menu, TextArea soft wrap.
+- [x] Renderer.removeImage, ImageView cleanup, GPU glyph atlas reset/flip.
+- [x] Icon, ListTile, ExpansionTile, SpinBox.
+- Remaining follow-ups: native OS menu bar, accessibility semantics, full IME
+  composition, per-glyph font fallback/emoji, implicit/transition animations,
+  SVG icons, multi-window.

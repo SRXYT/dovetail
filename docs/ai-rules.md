@@ -218,6 +218,17 @@ fully responsible for everything they submit.
 - **Numeric initialization**: local `double` variables also default to NaN;
   initialize layout accumulators (`double x = 0;`) — NaN coordinates broke
   Wrap/Grid until initialized.
+- **App essentials**: `FontBook.resolve` is @safe; `FontBook.system()` is
+  trusted/best-effort (skips missing files). `Shortcut` must unregister on
+  unmount and re-register when key/modifiers change; runtime shortcuts run
+  before focused-widget keys. `Platform` implementations must implement
+  window methods/dialogs/theme/drop; `App` owns close confirmation and
+  `closeRequested`. `ImageView` must remove its image handle on unmount or
+  replacement. `TextArea` visual lines (soft wrap) drive caret, selection,
+  hit-testing and Up/Down/Home/End; `EditSnapshot` stacks are pushed only on
+  user edits and cleared when the parent replaces text. `SpinBox` keeps a
+  local value mirror for multiple events per frame. `SdlPlatform` dialogs
+  allocate filter/path strings with C `malloc` and free in the callback.
 - **No loop closures**: build per-item callbacks in helper methods taking the
   item/index as parameters (demo uses `tagChip(i, ...)`, `buildPage(i, ...)`,
   `virtualRow(i, ...)`).

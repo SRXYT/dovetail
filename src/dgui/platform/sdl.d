@@ -17,7 +17,9 @@ import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers
 import dgui.geometry : Size, Vec2;
 import dgui.internal.c.sdl;
 import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind,
-    PlatformException, WindowSpec;
+    PlatformException, SystemTheme, WindowSpec;
+import core.stdc.stdlib : free, malloc;
+import core.stdc.string : memcpy;
 import std.string : fromStringz, toStringz;
 
 /**
@@ -36,6 +38,7 @@ final class SdlPlatform : Platform
     private Size _pixel;
     private double _dpr = 1.0;
     private SDL_Cursor*[CursorShape.max + 1] _cursors;
+    private SdlDialogRequest[] _dialogRequests;
 
     /// Creates a closed SDL platform. Call {@link open} to create the window.
     this()
@@ -102,6 +105,14 @@ final class SdlPlatform : Platform
 
         _open = true;
         updateMetrics();
+        if (spec.minWidth > 0 || spec.minHeight > 0)
+            SDL_SetWindowMinimumSize(_window, cast(int)(spec.minWidth + 0.5),
+                    cast(int)(spec.minHeight + 0.5));
+        if (spec.maxWidth > 0 || spec.maxHeight > 0)
+            SDL_SetWindowMaximumSize(_window, cast(int)(spec.maxWidth + 0.5),
+                    cast(int)(spec.maxHeight + 0.5));
+        if (spec.fullscreen)
+            SDL_SetWindowFullscreen(_window, true);
         // Best effort: enables committed text input (SDL_EVENT_TEXT_INPUT),
         // including IME composition results, while the window has focus.
         SDL_StartTextInput(_window);
@@ -205,6 +216,18 @@ final class SdlPlatform : Platform
                 }
                 return true;
 
+            case SDL_EVENT_DROP_FILE:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.fileDrop;
+                event.drop.path = raw.drop.data is null ? "" : fromStringz(raw.drop.data).idup;
+                return true;
+
+            case SDL_EVENT_SYSTEM_THEME_CHANGED:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.systemThemeChanged;
+                event.systemTheme = systemTheme();
+                return true;
+
             default:
                 break;
             }
@@ -259,6 +282,148 @@ final class SdlPlatform : Platform
         SDL_SetCursor(_cursors[index]);
     }
 
+    /// Updates the window title while open.
+    @trusted void setWindowTitle(string title)
+    {
+        if (!_open || _window is null)
+            return;
+        SDL_SetWindowTitle(_window, toStringz(title));
+    }
+
+    /// Enters or leaves fullscreen mode while open.
+    @trusted void setFullscreen(bool fullscreen)
+    {
+        if (!_open || _window is null)
+            return;
+        SDL_SetWindowFullscreen(_window, fullscreen);
+    }
+
+    /// Resizes the window to `size` logical pixels while open.
+    @trusted void setWindowSize(Size size)
+    {
+        if (!_open || _window is null || !(size.width > 0) || !(size.height > 0))
+            return;
+        SDL_SetWindowSize(_window, cast(int)(size.width + 0.5), cast(int)(size.height + 0.5));
+        updateMetrics();
+    }
+
+    /// Sets the minimum window size in logical pixels.
+    @trusted void setWindowMinimumSize(Size size)
+    {
+        if (!_open || _window is null)
+            return;
+        SDL_SetWindowMinimumSize(_window, cast(int)(size.width + 0.5), cast(int)(size.height + 0.5));
+    }
+
+    /// Sets the maximum window size in logical pixels.
+    @trusted void setWindowMaximumSize(Size size)
+    {
+        if (!_open || _window is null)
+            return;
+        SDL_SetWindowMaximumSize(_window, cast(int)(size.width + 0.5), cast(int)(size.height + 0.5));
+    }
+
+    /// Current macOS appearance mapped to {@link SystemTheme}.
+    @trusted SystemTheme systemTheme() const
+    {
+        final switch (SDL_GetSystemTheme())
+        {
+        case SDL_SYSTEM_THEME_UNKNOWN:
+            return SystemTheme.unknown;
+        case SDL_SYSTEM_THEME_LIGHT:
+            return SystemTheme.light;
+        case SDL_SYSTEM_THEME_DARK:
+            return SystemTheme.dark;
+        }
+    }
+
+    /// Opens a native file-open dialog through SDL3.
+    @trusted void openFileDialog(string title, string defaultLocation,
+            string[] extensions, bool allowMultiple, void delegate(string[]) onResult)
+    {
+        if (!_open || _window is null)
+        {
+            if (onResult !is null)
+                onResult([]);
+            return;
+        }
+        auto request = new SdlDialogRequest(this, onResult);
+        SDL_DialogFileFilter* filters = null;
+        int filterCount = 0;
+        char* location = null;
+        if (extensions.length > 0)
+        {
+            auto name = allocCString("Files");
+            auto pattern = allocCString(buildFilterPattern(extensions));
+            if (name !is null && pattern !is null)
+            {
+                request.allocations ~= name;
+                request.allocations ~= pattern;
+                SDL_DialogFileFilter filter;
+                filter.name = name;
+                filter.pattern = pattern;
+                request.filters = [filter];
+                filters = request.filters.ptr;
+                filterCount = 1;
+            }
+        }
+        if (defaultLocation.length > 0)
+        {
+            location = allocCString(defaultLocation);
+            if (location !is null)
+                request.allocations ~= location;
+        }
+        _dialogRequests ~= request;
+        SDL_ShowOpenFileDialog(&sdlDialogCallback, cast(void*) request,
+                _window, filters, filterCount, location, allowMultiple);
+        cast(void) title;
+    }
+
+    /// Opens a native save dialog through SDL3.
+    @trusted void saveFileDialog(string title, string defaultLocation,
+            string[] extensions, void delegate(string) onResult)
+    {
+        if (!_open || _window is null)
+        {
+            if (onResult !is null)
+                onResult("");
+            return;
+        }
+        auto request = new SdlDialogRequest(this, (string[] paths) {
+            if (onResult !is null)
+                onResult(paths.length > 0 ? paths[0] : "");
+        });
+        SDL_DialogFileFilter* filters = null;
+        int filterCount = 0;
+        char* location = null;
+        if (extensions.length > 0)
+        {
+            auto name = allocCString("Files");
+            auto pattern = allocCString(buildFilterPattern(extensions));
+            if (name !is null && pattern !is null)
+            {
+                request.allocations ~= name;
+                request.allocations ~= pattern;
+                SDL_DialogFileFilter filter;
+                filter.name = name;
+                filter.pattern = pattern;
+                request.filters = [filter];
+                filters = request.filters.ptr;
+                filterCount = 1;
+            }
+        }
+        if (defaultLocation.length > 0)
+        {
+            location = allocCString(defaultLocation);
+            if (location !is null)
+                request.allocations ~= location;
+        }
+        _dialogRequests ~= request;
+        SDL_ShowSaveFileDialog(&sdlDialogCallback, cast(void*) request,
+                _window, filters, filterCount, location);
+        cast(void) title;
+    }
+
     /**
      * Internal: the underlying SDL window pointer, for renderer backends and
      * platform tests. Not part of the public API.
@@ -277,6 +442,83 @@ final class SdlPlatform : Platform
         _pixel = Size(pixelW, pixelH);
         _dpr = logicalW > 0 ? cast(double) pixelW / logicalW : 1.0;
     }
+}
+
+private final class SdlDialogRequest
+{
+    SdlPlatform platform;
+    void delegate(string[]) callback;
+    char*[] allocations;
+    SDL_DialogFileFilter[] filters;
+
+    this(SdlPlatform platform, void delegate(string[]) callback)
+    {
+        this.platform = platform;
+        this.callback = callback;
+    }
+
+    ~this()
+    {
+        foreach (ptr; allocations)
+            if (ptr !is null)
+                free(ptr);
+    }
+}
+
+private char* allocCString(string value)
+{
+    auto ptr = cast(char*) malloc(value.length + 1);
+    if (ptr is null)
+        return null;
+    if (value.length > 0)
+        memcpy(ptr, value.ptr, value.length);
+    ptr[value.length] = 0;
+    return ptr;
+}
+
+private string buildFilterPattern(string[] extensions)
+{
+    string pattern;
+    foreach (i, extension; extensions)
+    {
+        if (extension.length == 0)
+            continue;
+        if (pattern.length > 0)
+            pattern ~= ";";
+        string cleaned = extension[0] == '.' ? extension[1 .. $] : extension;
+        pattern ~= cleaned;
+    }
+    return pattern;
+}
+
+private extern (C) void sdlDialogCallback(void* userdata, const(char*)* filelist, int filter)
+{
+    cast(void) filter;
+    if (userdata is null)
+        return;
+    auto request = cast(SdlDialogRequest) userdata;
+    string[] paths;
+    if (filelist !is null)
+    {
+        for (ulong i = 0; filelist[i]!is null; i++)
+            paths ~= fromStringz(filelist[i]).idup;
+    }
+    auto platform = request.platform;
+    auto callback = request.callback;
+    if (platform !is null)
+    {
+        foreach (i, entry; platform._dialogRequests)
+        {
+            if (entry is request)
+            {
+                platform._dialogRequests = platform._dialogRequests[0 .. i]
+                    ~ platform._dialogRequests[i + 1 .. $];
+                break;
+            }
+        }
+    }
+    if (callback !is null)
+        callback(paths);
 }
 
 private string sdlError()

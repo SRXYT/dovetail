@@ -73,6 +73,12 @@ private void logEvent(const PlatformEvent event)
         writeln(event.focus.phase == FocusPhase.gained
                 ? "focus: gained" : "focus: lost");
         break;
+    case PlatformEventKind.fileDrop:
+        writeln("fileDrop: ", event.drop.path);
+        break;
+    case PlatformEventKind.systemThemeChanged:
+        writeln("systemTheme: ", event.systemTheme);
+        break;
     }
 }
 

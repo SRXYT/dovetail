@@ -11,7 +11,9 @@ performance, fast iteration, and an ergonomic, testable API.
 > date/time pickers, form validation, layout helpers (Wrap/Grid/ConstrainedBox/
 > AspectRatio/SizedBox wrapper), Cairo reference renderer, wgpu-native GPU
 > backend (Metal first), FreeType/HarfBuzz text, animations, PNG/JPEG/BMP
-> decoding via stb_image, and a debug overlay/inspector. The API remains
+> decoding via stb_image, debug overlay/inspector, system font books/weights,
+> global shortcuts, window controls, native file dialogs/drop, resources,
+> undo/redo and soft-wrapped text, and packaging templates. The API remains
 > pre-1.0; accessibility and deep IME composition are tracked follow-ups. See
 > [docs/roadmap.md](docs/roadmap.md).
 
@@ -73,7 +75,7 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, pickers, testing, app, animation, image |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, pickers, resources, testing, app, animation, image |
 | `src/dgui/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
 | `third_party/wgpu-native/` | Vendored wgpu-native headers/licenses (dylib fetched by script) |
 | `scripts/fetch-wgpu.sh`, `scripts/build-stb.sh` | Pinned GPU library fetch + stb_image shim build |
@@ -85,6 +87,8 @@ Esc) to exit.
 | `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
 | `tests/fonts/`          | DejaVu Sans test-only font + license             |
 | `bench/`                | Layout and render microbenchmarks                |
+| `templates/basic-app/`  | Starter application template (shortcuts, dialogs, resources) |
+| `docs/screenshots/`     | Captured showcase screenshots                    |
 | `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
 | `examples/hello/`       | M0 hello-window spike                            |
 | `docs/architecture.md`  | Module map, data flow, and design rules          |
@@ -117,6 +121,7 @@ the same gates on macOS with LDC.
 - [Cookbook: custom widgets & renderer backends](docs/cookbook/custom-widgets.md)
 - [Cookbook: animations, images, debug and the GPU backend](docs/cookbook/animations-and-debugging.md)
 - [Cookbook: extended widgets, overlays, lists, and pickers](docs/cookbook/widgets-and-overlays.md)
+- [Packaging an app & app template](docs/packaging.md)
 - [Third-party licenses](THIRD_PARTY_LICENSES.md)
 - [Changelog](CHANGELOG.md)
 

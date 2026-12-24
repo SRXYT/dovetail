@@ -58,6 +58,10 @@ interface Renderer
      */
     uint addImage(int width, int height, const(ubyte)[] rgba);
 
+    /// Releases an image handle returned by {@link addImage}. Unknown handles
+    /// are ignored and calling twice is safe.
+    void removeImage(uint imageId);
+
     /// Releases backend resources. Idempotent; called before the platform closes.
     void close();
 }
@@ -109,6 +113,11 @@ unittest
             cast(void) rgba;
             return nextImageId++;
         }
+
+        void removeImage(uint imageId)
+        {
+            cast(void) imageId;
+        }
     }
 
     Renderer renderer = new FakeRenderer();
@@ -121,6 +130,8 @@ unittest
 
     const imageId = renderer.addImage(1, 1, cast(const(ubyte)[])[1, 2, 3, 4]);
     assert(imageId == 1);
+    renderer.removeImage(imageId);
+    renderer.removeImage(999);
     auto fake = cast(FakeRenderer) renderer;
     assert(fake.begins == 1 && fake.draws == 1 && fake.ends == 1);
     assert(fake.lastPixelSize == Size(200, 100));

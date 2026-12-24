@@ -105,7 +105,7 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.render.renderer`          | `Renderer` interface, `RenderException`          | Done (M1/M4) |
 | `dgui.internal.testing.architecture` | Import-scanning layering tests (unittest only) | Done (M1) |
 | `dgui.layout`                   | Layout protocol, flex/stack/padding/align/scroll/expanded + `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio`/wrapper `SizedBox`, `TextMeasurer`/`TextBlock` | Done (M2/post-M6) |
-| `dgui.text`                     | `FontFace`, `TextStyle`, `ShapedText`, `shapeText`, `GlyphBitmap`, wrapping | Done (M4) |
+| `dgui.text`                     | `FontFace` (`load(path, faceIndex)`), `TextStyle` weights/styles, `FontBook`, `ShapedText`, `shapeText`, `GlyphBitmap`, wrapping | Done (M4/post-M6) |
 | `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
 | `dgui.internal.testing.golden`  | Golden PNG comparison helper (library, used by tests + `dgui.testing`) | Done (M4/M5) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
@@ -121,6 +121,7 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Scrollbar`, `ListView`, `GridView`, `Table`, `SplitPane`, `TabBar`, `PageView`, `FormController`/`Form`, `TextArea` | Done (post-M6) |
 | `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `ContextMenuRegion` | Done (post-M6) |
 | `dgui.pickers`                  | `CalendarDate`/`TimeValue`, date math, `DatePicker`, `TimePicker` | Done (post-M6) |
+| `dgui.resources`                | `resourcePath` search (env, exe dir, `../Resources`, cwd) | Done (post-M6) |
 | `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
 | `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
 | `dgui.internal.testing.advanced_tests` | Post-M6 widget/overlay/picker/list/layout/editing tests (unittest only) | Done (post-M6) |
@@ -295,7 +296,7 @@ M4 implementation (`dgui.text`):
   - `dgui.events`: letter keys mapped for Cmd/Ctrl shortcuts (text still via
     text input).
   - Tests: `advanced_tests.d` covers every new public widget/API; coverage
-    remains above the 90% gate (91.5% at the time of writing).
+    remains above the 90% gate (90.1% at the time of writing).
   - Demo: `examples/showcase` rebuilt as a full dashboard on both backends;
     cookbook `docs/cookbook/widgets-and-overlays.md`; ADR 0008.
 

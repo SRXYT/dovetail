@@ -169,5 +169,24 @@ version (unittest)
         gpu.draw(mixed);
         gpu.endFrame();
         assert(gpu.hasFrame);
+
+        // Image removal (idempotent) and glyph atlas reset with re-rendering.
+        const uint imageId = gpu.addImage(2, 2, [
+            255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255
+        ]);
+        gpu.removeImage(imageId);
+        gpu.removeImage(imageId);
+        gpu.removeImage(999_999);
+        auto textList = buildTextScene();
+        gpu.beginFrame(Size(260, 124), 1.0);
+        gpu.draw(textList);
+        gpu.endFrame();
+        assert(gpu.atlasResetCount == 0);
+        gpu.resetGlyphAtlas();
+        assert(gpu.atlasResetCount == 1);
+        gpu.beginFrame(Size(260, 124), 1.0);
+        gpu.draw(textList);
+        gpu.endFrame();
+        expectGolden("text", gpu);
     }
 }

@@ -12,19 +12,21 @@ import dgui.animation : AnimationController;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerButton,
     PointerEvent, PointerPhase, WheelEvent;
-import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
+import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
 import dgui.image : Image;
 import layout = dgui.layout;
-import dgui.layout : Axis, LayoutNode;
+import dgui.layout : Axis, CrossAxisAlignment, LayoutNode, MainAxisAlignment, MainAxisSize;
 import dgui.platform : CursorShape;
 import dgui.reactive : Signal;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
-import dgui.ui : BuildContext, Component, Element, RenderElement, UiRuntime, Widget;
-import dgui.widgets : Column, Container, Expanded, Label, Row, ScrollController, SizedBox;
+import dgui.ui : BuildContext, Component, Element, OverlayHandle,
+    RenderElement, UiRuntime, Widget;
+import dgui.widgets : Column, Container, EditSnapshot, Expanded, Label, Padding,
+    Row, ScrollController, showEditContextMenu, SizedBox;
 import std.format : format;
-import std.math : sin;
+import std.math : PI, sin;
 import std.string : indexOf;
 
 // ---------------------------------------------------------------------------
@@ -1181,11 +1183,27 @@ private final class ImageViewElement : RenderElement
         return _layoutNode;
     }
 
+    private void releaseHandle()
+    {
+        if (_uploaded && runtime !is null && runtime.renderer !is null)
+            runtime.renderer.removeImage(_handle);
+        _uploaded = false;
+        _handle = 0;
+        _source = null;
+    }
+
+    override void unmount()
+    {
+        releaseHandle();
+        super.unmount();
+    }
+
     private void ensureUploaded()
     {
         auto w = cast(ImageView) widget;
         if (_uploaded && _source.ptr is w.image.rgba.ptr && _source.length == w.image.rgba.length)
             return;
+        releaseHandle();
         if (runtime.renderer is null)
             throw new Exception("dgui.controls: ImageView requires a renderer on the runtime");
         _handle = runtime.renderer.addImage(w.image.width, w.image.height, w.image.rgba);
@@ -3008,6 +3026,93 @@ private final class PageViewElement : RenderElement
 }
 
 // ---------------------------------------------------------------------------
+// Shortcut
+// ---------------------------------------------------------------------------
+
+/**
+ * Declarative global keyboard shortcut. Mounting registers with the runtime
+ * and unmounting unregisters; key and modifiers changes re-register.
+ */
+final class Shortcut : Widget
+{
+    /// Key that triggers the shortcut.
+    Key shortcutKey;
+    /// Exact modifier state required for the shortcut.
+    Modifiers modifiers;
+    /// Action invoked on key press/repeat.
+    void delegate() onPressed;
+
+    /// Creates a shortcut.
+    this(Key shortcutKey, Modifiers modifiers, void delegate() onPressed, string key = "")
+    {
+        assert(onPressed !is null, "dgui.controls: Shortcut requires an action");
+        super(key);
+        this.shortcutKey = shortcutKey;
+        this.modifiers = modifiers;
+        this.onPressed = onPressed;
+    }
+
+    /// Creates the shortcut element.
+    override Element createElement()
+    {
+        return new ShortcutElement(this);
+    }
+}
+
+private final class ShortcutElement : Element
+{
+    private int _token = -1;
+
+    this(Shortcut widget)
+    {
+        super(widget);
+    }
+
+    private void register()
+    {
+        auto w = cast(Shortcut) widget;
+        _token = runtime.registerShortcut(w.shortcutKey, w.modifiers, () {
+            auto current = cast(Shortcut) widget;
+            if (current.onPressed !is null)
+                current.onPressed();
+        });
+    }
+
+    private void unregister()
+    {
+        if (_token >= 0 && runtime !is null)
+            runtime.unregisterShortcut(_token);
+        _token = -1;
+    }
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        register();
+    }
+
+    override void update(Widget newWidget)
+    {
+        const auto oldShortcut = cast(Shortcut) widget;
+        const auto nextShortcut = cast(Shortcut) newWidget;
+        const bool changed = oldShortcut.shortcutKey != nextShortcut.shortcutKey
+            || oldShortcut.modifiers != nextShortcut.modifiers;
+        super.update(newWidget);
+        if (changed)
+        {
+            unregister();
+            register();
+        }
+    }
+
+    override void unmount()
+    {
+        unregister();
+        super.unmount();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Form validation
 // ---------------------------------------------------------------------------
 
@@ -3369,6 +3474,87 @@ private @trusted size_t taDisplayIndexForX(Theme theme, string line, double x)
     return best;
 }
 
+private struct TextVisualLine
+{
+    size_t start;
+    size_t end;
+}
+
+private @trusted void taAppendWrappedLine(string text, size_t start, size_t end,
+        Theme theme, double maxWidth, ref TextVisualLine[] result)
+{
+    if (start >= end)
+    {
+        result ~= TextVisualLine(start, start);
+        return;
+    }
+    auto style = theme.textStyle(TextRole.body);
+    const double limit = maxWidth > 1 ? maxWidth : 1;
+    size_t current = start;
+    while (current < end)
+    {
+        const double remaining = shapeText(style, text[current .. end], double.infinity).width;
+        if (remaining <= limit)
+        {
+            result ~= TextVisualLine(current, end);
+            return;
+        }
+        size_t fit = current;
+        size_t lastBreak = 0;
+        size_t i = current;
+        while (i < end)
+        {
+            const size_t next = taNext(text, i);
+            const double width = shapeText(style, text[current .. next], double.infinity).width;
+            if (width > limit && next > current + 1)
+                break;
+            fit = next;
+            if (text[i] == ' ')
+                lastBreak = next;
+            if (width > limit)
+                break;
+            i = next;
+        }
+        size_t cut = fit;
+        if (cut == current)
+            cut = taNext(text, current);
+        else if (lastBreak > current && lastBreak < cut)
+            cut = lastBreak;
+        result ~= TextVisualLine(current, cut);
+        current = cut;
+    }
+}
+
+private @trusted TextVisualLine[] taVisualLines(string text, Theme theme, double maxWidth)
+{
+    TextVisualLine[] result;
+    size_t lineStart = 0;
+    while (true)
+    {
+        const size_t lineEnd = taLineEnd(text, lineStart);
+        taAppendWrappedLine(text, lineStart, lineEnd, theme, maxWidth, result);
+        if (lineEnd >= text.length)
+            break;
+        lineStart = lineEnd + 1;
+    }
+    if (result.length == 0)
+        result ~= TextVisualLine(0, 0);
+    return result;
+}
+
+private size_t taVisualLineIndex(const(TextVisualLine)[] lines, size_t offset)
+{
+    if (lines.length == 0)
+        return 0;
+    foreach (i, line; lines)
+        if (offset >= line.start && offset <= line.end)
+            return i;
+    size_t last = 0;
+    foreach (i; 0 .. lines.length)
+        last = i;
+    return last;
+}
+
 private string taError(TextArea w)
 {
     if (w.errorText.length > 0)
@@ -3412,7 +3598,7 @@ private final class TextAreaNode : LayoutNode
     private TextAreaElement _owner;
     private Theme _theme;
     ShapedText[] lineShaped;
-    string[] lines;
+    TextVisualLine[] visualLines;
     string error = "";
     ShapedText helperShaped;
     double lineHeight;
@@ -3430,13 +3616,14 @@ private final class TextAreaNode : LayoutNode
         auto w = cast(TextArea) _owner.widget;
         auto style = _theme.textStyle(TextRole.body);
         lineHeight = style.font.lineHeight(style.size);
-        lines = taSplitLines(w.value);
-        lineShaped = new ShapedText[lines.length];
-        foreach (i, line; lines)
-            lineShaped[i] = shapeText(style, line, double.infinity);
+        const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 260;
+        const double contentWidth = width - 24 > 1 ? width - 24 : 1;
+        visualLines = taVisualLines(w.value, _theme, contentWidth);
+        lineShaped = new ShapedText[visualLines.length];
+        foreach (i, line; visualLines)
+            lineShaped[i] = shapeText(style, w.value[line.start .. line.end], double.infinity);
         error = taError(w);
         const string caption = error.length > 0 ? error : w.helperText;
-        const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 260;
         captionHeight = 0;
         helperShaped = ShapedText.init;
         if (caption.length > 0)
@@ -3445,7 +3632,7 @@ private final class TextAreaNode : LayoutNode
             helperShaped = shapeText(captionStyle, caption, width > 8 ? width - 8 : width);
             captionHeight = helperShaped.height + 4;
         }
-        const double content = cast(double) lines.length * lineHeight + 24;
+        const double content = cast(double) visualLines.length * lineHeight + 24;
         boxHeight = content < w.minHeight ? w.minHeight : (content > w.maxHeight
                 ? w.maxHeight : content);
         return constraints.constrain(Size(width, boxHeight + captionHeight));
@@ -3465,6 +3652,9 @@ private final class TextAreaElement : RenderElement
     private bool _dragging;
     private double _scroll = 0;
     private string _text = "";
+    private EditSnapshot[] _undo;
+    private EditSnapshot[] _redo;
+    private OverlayHandle _editMenu;
 
     this(TextArea widget)
     {
@@ -3482,14 +3672,33 @@ private final class TextAreaElement : RenderElement
         _text = (cast(TextArea) widget).value;
         _cursor = _text.length;
         _anchor = _cursor;
+        _undo = null;
+        _redo = null;
+        _editMenu = null;
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        _text = (cast(TextArea) widget).value;
+        const string nextText = (cast(TextArea) widget).value;
+        if (nextText != _text)
+        {
+            _undo = null;
+            _redo = null;
+        }
+        _text = nextText;
         _cursor = taClamp(_text, _cursor);
         _anchor = taClamp(_text, _anchor);
+    }
+
+    override void unmount()
+    {
+        if (_editMenu !is null)
+        {
+            _editMenu.close();
+            _editMenu = null;
+        }
+        super.unmount();
     }
 
     override LayoutNode buildLayout()
@@ -3520,12 +3729,79 @@ private final class TextAreaElement : RenderElement
         auto w = cast(TextArea) widget;
         if (w.formatter !is null)
             proposed = w.formatter(proposed);
+        if (proposed != _text)
+        {
+            _undo ~= EditSnapshot(_text, _cursor, _anchor);
+            if (_undo.length > 100)
+                _undo = _undo[1 .. $];
+            _redo = null;
+        }
         _text = proposed;
         _cursor = taClamp(proposed, cursor);
         _anchor = taClamp(proposed, anchor);
         if (w.onChanged !is null)
             w.onChanged(proposed);
         requestPump();
+    }
+
+    private void applySnapshot(EditSnapshot snapshot)
+    {
+        _text = snapshot.text;
+        _cursor = taClamp(_text, snapshot.cursor);
+        _anchor = taClamp(_text, snapshot.anchor);
+        auto w = cast(TextArea) widget;
+        if (w.onChanged !is null)
+            w.onChanged(_text);
+        requestPump();
+    }
+
+    private bool undoEdit()
+    {
+        if (!editingAllowed() || _undo.length == 0)
+            return false;
+        _redo ~= EditSnapshot(_text, _cursor, _anchor);
+        auto snapshot = _undo[$ - 1];
+        _undo = _undo[0 .. $ - 1];
+        applySnapshot(snapshot);
+        return true;
+    }
+
+    private bool redoEdit()
+    {
+        if (!editingAllowed() || _redo.length == 0)
+            return false;
+        _undo ~= EditSnapshot(_text, _cursor, _anchor);
+        auto snapshot = _redo[$ - 1];
+        _redo = _redo[0 .. $ - 1];
+        applySnapshot(snapshot);
+        return true;
+    }
+
+    private void selectAll()
+    {
+        _anchor = 0;
+        _cursor = _text.length;
+        requestPump();
+    }
+
+    private void showContextMenu(Vec2 position)
+    {
+        const string[] labels = [
+            "Undo", "Redo", "Cut", "Copy", "Paste", "Select all"
+        ];
+        bool[] enabled = [
+            _undo.length > 0, _redo.length > 0, editingAllowed() && hasSelection(),
+            hasSelection(), editingAllowed() && runtime.clipboardText().length > 0,
+            _text.length > 0
+        ];
+        void delegate()[] actions = [
+            () { undoEdit(); }, () { redoEdit(); }, () { cutSelection(); }, () {
+                copySelection();
+            }, () { pasteClipboard(); }, () { selectAll(); }
+        ];
+        if (_editMenu !is null && _editMenu.isOpen)
+            _editMenu.close();
+        _editMenu = showEditContextMenu(runtime, position, labels.dup, enabled, actions);
     }
 
     private void copySelection()
@@ -3601,12 +3877,7 @@ private final class TextAreaElement : RenderElement
     override void onFocusChanged(bool focused)
     {
         _focused = focused;
-        if (focused)
-        {
-            _cursor = _text.length;
-            _anchor = _cursor;
-        }
-        else
+        if (!focused)
             _dragging = false;
         requestPump();
     }
@@ -3629,24 +3900,34 @@ private final class TextAreaElement : RenderElement
             return;
         const double padY = 10;
         const double localY = position.y - (bounds.y + padY) + _scroll;
-        const string[] lines = taSplitLines(_text);
+        const double viewWidth = bounds.width - 24 > 1 ? bounds.width - 24 : 1;
+        const auto lines = taVisualLines(_text, runtime.theme, viewWidth);
         ptrdiff_t lineIndex = node.lineHeight > 0 ? cast(ptrdiff_t)(localY / node.lineHeight) : 0;
         if (lineIndex < 0)
             lineIndex = 0;
         if (lineIndex >= cast(ptrdiff_t) lines.length)
             lineIndex = cast(ptrdiff_t) lines.length - 1;
-        const size_t lineStart = taLineStart(_text, cast(size_t) lineIndex);
+        const auto line = lines[cast(size_t) lineIndex];
         const double localX = position.x - (bounds.x + 12);
         const size_t column = taDisplayIndexForX(runtime.theme,
-                lines[cast(size_t) lineIndex], localX);
-        _cursor = taClamp(_text, lineStart + column);
+                _text[line.start .. line.end], localX);
+        _cursor = taClamp(_text, line.start + column);
         if (!extendSelection)
             _anchor = _cursor;
     }
 
     override bool onPointerDown(PointerEvent ev)
     {
-        if (!bounds.contains(ev.position) || ev.button != PointerButton.left)
+        if (!bounds.contains(ev.position))
+            return false;
+        if (ev.button == PointerButton.right)
+        {
+            runtime.focus.requestFocus(this);
+            showContextMenu(ev.position);
+            requestPump();
+            return true;
+        }
+        if (ev.button != PointerButton.left)
             return false;
         runtime.focus.requestFocus(this);
         updateCursorFromPointer(ev.position, ev.modifiers.shift);
@@ -3657,15 +3938,16 @@ private final class TextAreaElement : RenderElement
         }
         else if (ev.clickCount == 2)
         {
-            const size_t line = taLineIndex(_text, _cursor);
-            const size_t lineStart = taLineStart(_text, line);
-            const size_t lineEnd = taLineEnd(_text, lineStart);
-            const string lineText = _text[lineStart .. lineEnd];
-            const size_t local = _cursor >= lineStart ? _cursor - lineStart : 0;
+            const double viewWidth = bounds.width - 24 > 1 ? bounds.width - 24 : 1;
+            const auto lines = taVisualLines(_text, runtime.theme, viewWidth);
+            const size_t lineIndex = taVisualLineIndex(lines, _cursor);
+            const auto line = lines[lineIndex];
+            const string lineText = _text[line.start .. line.end];
+            const size_t local = _cursor >= line.start ? _cursor - line.start : 0;
             size_t cs, ce;
             wordRangeAtControls(lineText, local, cs, ce);
-            _anchor = lineStart + cs;
-            _cursor = lineStart + ce;
+            _anchor = line.start + cs;
+            _cursor = line.start + ce;
         }
         _dragging = true;
         requestPump();
@@ -3698,22 +3980,27 @@ private final class TextAreaElement : RenderElement
         return true;
     }
 
+    private TextVisualLine[] currentVisualLines()
+    {
+        const double viewWidth = bounds.width - 24 > 1 ? bounds.width - 24 : 1;
+        return taVisualLines(_text, runtime.theme, viewWidth);
+    }
+
     private void moveVertical(int delta, bool extend)
     {
-        const size_t line = taLineIndex(_text, _cursor);
-        const size_t start = taLineStart(_text, line);
-        const size_t column = _cursor >= start ? _cursor - start : 0;
-        ptrdiff_t targetLine = cast(ptrdiff_t) line + delta;
-        if (targetLine < 0)
-            targetLine = 0;
-        const size_t lineCount = taSplitLines(_text).length;
-        if (targetLine >= cast(ptrdiff_t) lineCount)
-            targetLine = cast(ptrdiff_t) lineCount - 1;
-        const size_t targetStart = taLineStart(_text, cast(size_t) targetLine);
-        const size_t targetEnd = taLineEnd(_text, targetStart);
-        const size_t available = targetEnd > targetStart ? targetEnd - targetStart : 0;
-        const size_t target = targetStart + (column < available ? column : available);
-        _cursor = taClamp(_text, target);
+        const auto lines = currentVisualLines();
+        const size_t lineIndex = taVisualLineIndex(lines, _cursor);
+        const auto line = lines[lineIndex];
+        const size_t column = _cursor >= line.start ? _cursor - line.start : 0;
+        ptrdiff_t targetIndex = cast(ptrdiff_t) lineIndex + delta;
+        if (targetIndex < 0)
+            targetIndex = 0;
+        if (targetIndex >= cast(ptrdiff_t) lines.length)
+            targetIndex = cast(ptrdiff_t) lines.length - 1;
+        const auto target = lines[cast(size_t) targetIndex];
+        const size_t available = target.end > target.start ? target.end - target.start : 0;
+        const size_t targetOffset = target.start + (column < available ? column : available);
+        _cursor = taClamp(_text, targetOffset);
         if (!extend)
             _anchor = _cursor;
         requestPump();
@@ -3721,10 +4008,10 @@ private final class TextAreaElement : RenderElement
 
     private void moveLineEdge(bool toEnd, bool extend)
     {
-        const size_t line = taLineIndex(_text, _cursor);
-        const size_t start = taLineStart(_text, line);
-        const size_t end = taLineEnd(_text, start);
-        _cursor = toEnd ? end : start;
+        const auto lines = currentVisualLines();
+        const size_t lineIndex = taVisualLineIndex(lines, _cursor);
+        const auto line = lines[lineIndex];
+        _cursor = toEnd ? line.end : line.start;
         if (!extend)
             _anchor = _cursor;
         requestPump();
@@ -3752,6 +4039,15 @@ private final class TextAreaElement : RenderElement
                 return true;
             case Key.v:
                 pasteClipboard();
+                return true;
+            case Key.z:
+                if (ev.modifiers.shift)
+                    redoEdit();
+                else
+                    undoEdit();
+                return true;
+            case Key.y:
+                redoEdit();
                 return true;
             default:
                 break;
@@ -3839,14 +4135,15 @@ private final class TextAreaElement : RenderElement
     {
         const double padY = 10;
         const double viewHeight = node.boxHeight - 2 * padY;
-        const size_t line = taLineIndex(_text, _cursor);
+        const auto lines = currentVisualLines();
+        const size_t line = taVisualLineIndex(lines, _cursor);
         const double caretTop = cast(double) line * node.lineHeight;
         const double caretBottom = caretTop + node.lineHeight;
         if (caretTop - _scroll < 0)
             _scroll = caretTop;
         if (caretBottom - _scroll > viewHeight)
             _scroll = caretBottom - viewHeight;
-        const double total = cast(double) taSplitLines(_text).length * node.lineHeight;
+        const double total = cast(double) lines.length * node.lineHeight;
         const double maxScroll = total > viewHeight ? total - viewHeight : 0;
         if (_scroll > maxScroll)
             _scroll = maxScroll;
@@ -3878,7 +4175,7 @@ private final class TextAreaElement : RenderElement
             return;
         ensureCaretVisible(node);
         list.pushClipRect(inner);
-        const string[] lines = taSplitLines(_text);
+        const auto lines = node.visualLines;
         if (_text.length == 0)
         {
             auto style = theme.textStyle(TextRole.body);
@@ -3895,14 +4192,13 @@ private final class TextAreaElement : RenderElement
                 selectionRange(selStart, selEnd);
                 foreach (i, line; lines)
                 {
-                    const size_t lineStart = taLineStart(_text, i);
-                    const size_t lineEnd = lineStart + line.length;
-                    const size_t a = selStart > lineStart ? selStart : lineStart;
-                    const size_t b = selEnd < lineEnd ? selEnd : lineEnd;
+                    const string lineText = _text[line.start .. line.end];
+                    const size_t a = selStart > line.start ? selStart : line.start;
+                    const size_t b = selEnd < line.end ? selEnd : line.end;
                     if (a < b)
                     {
-                        const double x1 = taPrefixWidth(theme, line, a - lineStart);
-                        const double x2 = taPrefixWidth(theme, line, b - lineStart);
+                        const double x1 = taPrefixWidth(theme, lineText, a - line.start);
+                        const double x2 = taPrefixWidth(theme, lineText, b - line.start);
                         const double y = inner.y + cast(double) i * node.lineHeight - _scroll;
                         list.fillRect(Rect(inner.x + x1, y, x2 - x1,
                                 node.lineHeight), Paint.solid(colors.primary.withAlpha(0.32f)));
@@ -3911,6 +4207,7 @@ private final class TextAreaElement : RenderElement
             }
             foreach (i, line; lines)
             {
+                cast(void) line;
                 const double y = inner.y + cast(double) i * node.lineHeight - _scroll;
                 if (i < node.lineShaped.length && !node.lineShaped[i].empty)
                     list.drawText(node.lineShaped[i], Vec2(inner.x, y),
@@ -3919,13 +4216,13 @@ private final class TextAreaElement : RenderElement
         }
         if (_focused)
         {
-            const size_t line = taLineIndex(_text, _cursor);
-            const size_t lineStart = taLineStart(_text, line);
-            const size_t lineEnd = taLineEnd(_text, lineStart);
-            const string lineText = _text[lineStart .. lineEnd];
-            const size_t col = _cursor >= lineStart && _cursor <= lineEnd ? _cursor - lineStart : 0;
+            const size_t lineIndex = taVisualLineIndex(lines, _cursor);
+            const auto line = lines[lineIndex];
+            const string lineText = _text[line.start .. line.end];
+            const size_t col = _cursor >= line.start && _cursor <= line.end ? _cursor - line.start
+                : 0;
             const double x = inner.x + taPrefixWidth(theme, lineText, col);
-            const double y = inner.y + cast(double) line * node.lineHeight - _scroll;
+            const double y = inner.y + cast(double) lineIndex * node.lineHeight - _scroll;
             list.fillRect(Rect(x, y, 1.5, node.lineHeight), Paint.solid(colors.primary));
         }
         list.popClip();
@@ -3937,4 +4234,628 @@ private final class TextAreaElement : RenderElement
         }
     }
 
+}
+
+// ---------------------------------------------------------------------------
+// Icon, ListTile, ExpansionTile, SpinBox
+// ---------------------------------------------------------------------------
+
+/// Built-in vector icons drawn with display-list primitives.
+enum IconName
+{
+    /// Close / dismiss cross.
+    close,
+    /// Check mark.
+    check,
+    /// Plus sign.
+    add,
+    /// Minus sign.
+    remove,
+    /// Three-line menu.
+    menu,
+    /// Magnifier.
+    search,
+    /// Downward chevron.
+    chevronDown,
+    /// Rightward chevron.
+    chevronRight,
+    /// Information circle.
+    info,
+    /// Warning circle.
+    warning,
+    /// Folder.
+    folder,
+    /// Document.
+    file,
+}
+
+/// Theme-colored vector icon.
+final class Icon : Widget
+{
+    /// Which icon glyph to draw.
+    IconName icon;
+    /// Square size in logical pixels.
+    double size;
+    /// Optional explicit color; transparent uses `onSurface`.
+    Color color;
+
+    /// Creates an icon.
+    this(IconName icon, double size = 20, Color color = Color(0, 0, 0, 0), string key = "")
+    {
+        assert(size > 0, "dgui.controls: Icon.size must be positive");
+        super(key);
+        this.icon = icon;
+        this.size = size;
+        this.color = color;
+    }
+
+    /// Creates the icon element.
+    override Element createElement()
+    {
+        return new IconElement(this);
+    }
+}
+
+private final class IconElement : RenderElement
+{
+    this(Icon widget)
+    {
+        super(widget);
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new IconLayoutNode(cast(Icon) widget);
+        return _layoutNode;
+    }
+
+    private void bar(ref DisplayList list, double cx, double cy, double angle,
+            double length, double thickness, Color color)
+    {
+        list.pushTransform(Mat2D.translation(cx, cy) * Mat2D.rotation(angle));
+        list.fillRoundedRect(Rect(-thickness / 2, -length / 2, thickness,
+                length), thickness / 2, Paint.solid(color));
+        list.popTransform();
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        const w = cast(Icon) widget;
+        const Color color = w.color.a > 0 ? w.color : theme.colors.onSurface;
+        const Rect rect = bounds;
+        const double cx = rect.x + rect.width / 2;
+        const double cy = rect.y + rect.height / 2;
+        const double s = rect.width < rect.height ? rect.width : rect.height;
+        const double unit = s / 20.0;
+        final switch (w.icon)
+        {
+        case IconName.close:
+            bar(list, cx, cy, PI / 4, 14 * unit, 2.2 * unit, color);
+            bar(list, cx, cy, -PI / 4, 14 * unit, 2.2 * unit, color);
+            break;
+        case IconName.check:
+            bar(list, cx - 2.5 * unit, cy + 3.5 * unit, -PI / 4, 7 * unit, 2.2 * unit, color);
+            bar(list, cx + 3 * unit, cy, PI / 4, 12 * unit, 2.2 * unit, color);
+            break;
+        case IconName.add:
+            bar(list, cx, cy, 0, 13 * unit, 2.2 * unit, color);
+            bar(list, cx, cy, PI / 2, 13 * unit, 2.2 * unit, color);
+            break;
+        case IconName.remove:
+            bar(list, cx, cy, 0, 13 * unit, 2.2 * unit, color);
+            break;
+        case IconName.menu:
+            bar(list, cx, cy - 5 * unit, PI / 2, 12 * unit, 2 * unit, color);
+            bar(list, cx, cy, PI / 2, 12 * unit, 2 * unit, color);
+            bar(list, cx, cy + 5 * unit, PI / 2, 12 * unit, 2 * unit, color);
+            break;
+        case IconName.search:
+            list.strokeRoundedRect(Rect(cx - 8 * unit,
+                    cy - 8 * unit, 12 * unit, 12 * unit), 6 * unit, Paint.solid(color), 2 * unit);
+            bar(list, cx + 4 * unit, cy + 4 * unit, -PI / 4, 6 * unit, 2.2 * unit, color);
+            break;
+        case IconName.chevronDown:
+            bar(list, cx - 3 * unit, cy - 1 * unit, -PI / 4, 7 * unit, 2 * unit, color);
+            bar(list, cx + 3 * unit, cy - 1 * unit, PI / 4, 7 * unit, 2 * unit, color);
+            break;
+        case IconName.chevronRight:
+            bar(list, cx - 1 * unit, cy - 3 * unit, PI / 4,
+                    7 * unit, 2 * unit, color);
+            bar(list, cx - 1 * unit, cy + 3 * unit, -PI / 4, 7 * unit, 2 * unit, color);
+            break;
+        case IconName.info:
+        case IconName.warning:
+            list.strokeRoundedRect(Rect(cx - 8 * unit, cy - 8 * unit, 16 * unit,
+                    16 * unit), 8 * unit, Paint.solid(color), 1.8 * unit);
+            list.fillRoundedRect(Rect(cx - 1 * unit, cy - 4 * unit, 2 * unit,
+                    6 * unit), 1 * unit, Paint.solid(color));
+            list.fillRoundedRect(Rect(cx - 1.2 * unit, cy + 3.5 * unit, 2.4 * unit,
+                    2.4 * unit), 1.2 * unit, Paint.solid(color));
+            break;
+        case IconName.folder:
+            list.fillRoundedRect(Rect(cx - 8 * unit,
+                    cy - 6 * unit, 16 * unit, 12 * unit), 2.5 * unit, Paint.solid(color));
+            list.fillRoundedRect(Rect(cx - 8 * unit, cy - 8 * unit, 7 * unit,
+                    4 * unit), 1.5 * unit, Paint.solid(color));
+            break;
+        case IconName.file:
+            list.strokeRoundedRect(Rect(cx - 6 * unit,
+                    cy - 8 * unit, 12 * unit, 16 * unit), 2 * unit, Paint.solid(color), 1.8 * unit);
+            bar(list, cx, cy - 2 * unit, PI / 2, 7 * unit, 1.5 * unit, color);
+            bar(list, cx, cy + 2 * unit, PI / 2, 7 * unit, 1.5 * unit, color);
+            break;
+        }
+    }
+}
+
+private final class IconLayoutNode : LayoutNode
+{
+    private Icon _widget;
+
+    this(Icon widget)
+    {
+        _widget = widget;
+    }
+
+    override Size measure(Constraints constraints)
+    {
+        return constraints.constrain(Size(_widget.size, _widget.size));
+    }
+
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+    }
+}
+
+/// Selectable single-line/two-line list row with optional leading/trailing text.
+final class ListTile : Widget
+{
+    /// Primary text.
+    string title;
+    /// Optional secondary caption.
+    string subtitle;
+    /// Optional leading glyph text (for example an icon character).
+    string leading;
+    /// Optional trailing text.
+    string trailing;
+    /// Highlights the row as selected.
+    bool selected;
+    /// Click callback; null renders a non-interactive row.
+    void delegate() onTap;
+
+    /// Creates a list tile.
+    this(string title, string subtitle = "", string leading = "",
+            string trailing = "", bool selected = false, void delegate() onTap = null,
+            string key = "")
+    {
+        super(key);
+        this.title = title;
+        this.subtitle = subtitle;
+        this.leading = leading;
+        this.trailing = trailing;
+        this.selected = selected;
+        this.onTap = onTap;
+    }
+
+    /// Creates the list tile element.
+    override Element createElement()
+    {
+        return new ListTileElement(this);
+    }
+}
+
+private final class ListTileNode : LayoutNode
+{
+    private ListTileElement _owner;
+    private Theme _theme;
+    ShapedText titleShaped;
+    ShapedText subtitleShaped;
+    ShapedText leadingShaped;
+    ShapedText trailingShaped;
+    double contentHeight = 28;
+
+    this(ListTileElement owner, Theme theme)
+    {
+        _owner = owner;
+        _theme = theme;
+    }
+
+    @trusted override Size measure(Constraints constraints)
+    {
+        const w = cast(ListTile) _owner.widget;
+        titleShaped = shapeText(_theme.textStyle(TextRole.body), w.title, double.infinity);
+        subtitleShaped = w.subtitle.length > 0 ? shapeText(_theme.textStyle(TextRole.caption),
+                w.subtitle, double.infinity) : ShapedText.init;
+        leadingShaped = w.leading.length > 0 ? shapeText(_theme.textStyle(TextRole.label),
+                w.leading, double.infinity) : ShapedText.init;
+        trailingShaped = w.trailing.length > 0 ? shapeText(_theme.textStyle(TextRole.caption),
+                w.trailing, double.infinity) : ShapedText.init;
+        contentHeight = titleShaped.height + (subtitleShaped.empty ? 0 : subtitleShaped.height + 2);
+        double width = 24;
+        if (!leadingShaped.empty)
+            width += leadingShaped.width + 12;
+        width += titleShaped.width;
+        if (subtitleShaped.width > titleShaped.width)
+            width = 24 + (leadingShaped.empty ? 0 : leadingShaped.width + 12) + subtitleShaped
+                .width;
+        if (!trailingShaped.empty)
+            width += trailingShaped.width + 12;
+        double height = contentHeight + 20;
+        if (height < 48)
+            height = 48;
+        return constraints.constrain(Size(width, height));
+    }
+
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+    }
+}
+
+private final class ListTileElement : RenderElement
+{
+    private bool _focused;
+
+    this(ListTile widget)
+    {
+        super(widget);
+    }
+
+    @property override bool canFocus() const
+    {
+        return (cast(ListTile) widget).onTap !is null;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new ListTileNode(this, runtime.theme);
+        return _layoutNode;
+    }
+
+    override void onFocusChanged(bool focused)
+    {
+        _focused = focused;
+        requestPump();
+    }
+
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        requestPump();
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        const w = cast(ListTile) widget;
+        return w.onTap !is null && bounds.contains(point) ? CursorShape.hand : CursorShape.arrow;
+    }
+
+    override bool onPointerDown(PointerEvent ev)
+    {
+        auto w = cast(ListTile) widget;
+        if (w.onTap is null || !bounds.contains(ev.position) || ev.button != PointerButton.left)
+            return false;
+        w.onTap();
+        requestPump();
+        return true;
+    }
+
+    override bool onPointerUp(PointerEvent ev)
+    {
+        return bounds.contains(ev.position);
+    }
+
+    override bool onKeyDown(KeyEvent ev)
+    {
+        if (ev.action == KeyAction.release)
+            return false;
+        auto w = cast(ListTile) widget;
+        if ((ev.key == Key.enter || ev.key == Key.space) && w.onTap !is null)
+        {
+            w.onTap();
+            return true;
+        }
+        return false;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        auto node = cast(ListTileNode) _layoutNode;
+        if (node is null)
+            return;
+        const w = cast(ListTile) widget;
+        const colors = theme.colors;
+        const Rect rect = bounds;
+        Color background = Color(0, 0, 0, 0);
+        if (w.selected)
+            background = colors.primary.withAlpha(0.16f);
+        else if (w.onTap !is null && hovered)
+            background = colors.surfaceVariant.withAlpha(0.6f);
+        if (background.a > 0)
+            list.fillRoundedRect(rect, theme.radius, Paint.solid(background));
+        if (_focused && w.onTap !is null)
+            list.strokeRoundedRect(rect, theme.radius, Paint.solid(colors.primary), 2);
+        double x = rect.x + 12;
+        if (!node.leadingShaped.empty)
+        {
+            list.drawText(node.leadingShaped, Vec2(x,
+                    rect.y + (rect.height - node.leadingShaped.height) / 2),
+                    Paint.solid(colors.onSurfaceVariant));
+            x += node.leadingShaped.width + 12;
+        }
+        const double contentTop = rect.y + (rect.height - node.contentHeight) / 2;
+        list.drawText(node.titleShaped, Vec2(x, contentTop), Paint.solid(colors.onSurface));
+        if (!node.subtitleShaped.empty)
+            list.drawText(node.subtitleShaped, Vec2(x,
+                    contentTop + node.titleShaped.height + 2), Paint.solid(colors.onSurfaceVariant));
+        if (!node.trailingShaped.empty)
+            list.drawText(node.trailingShaped,
+                    Vec2(rect.x + rect.width - 12 - node.trailingShaped.width,
+                        rect.y + (rect.height - node.trailingShaped.height) / 2),
+                    Paint.solid(colors.onSurfaceVariant));
+    }
+}
+
+/// Controlled collapsible section built from a ListTile header and child body.
+final class ExpansionTile : Component
+{
+    /// Header title.
+    string title;
+    /// Optional header subtitle.
+    string subtitle;
+    /// Body shown while expanded.
+    Widget child;
+    /// Whether the section is expanded.
+    bool expanded;
+    /// Called with the proposed new expanded state when the header is clicked.
+    void delegate(bool) onChanged;
+
+    /// Creates an expansion tile.
+    this(string title, Widget child, bool expanded = false,
+            void delegate(bool) onChanged = null, string subtitle = "", string key = "")
+    {
+        assert(child !is null, "dgui.controls: ExpansionTile requires a child");
+        super(key);
+        this.title = title;
+        this.subtitle = subtitle;
+        this.child = child;
+        this.expanded = expanded;
+        this.onChanged = onChanged;
+    }
+
+    override Widget build(BuildContext context)
+    {
+        void delegate() toggle = null;
+        if (onChanged !is null)
+        {
+            const bool next = !expanded;
+            toggle = () { onChanged(next); };
+        }
+        Widget[] items = [
+            new ListTile(title, subtitle, "", expanded ? "-" : "+", false,
+                    toggle, "expansion-header")
+        ];
+        if (expanded)
+            items ~= new Padding(child, Insets(12, 4, 12, 10));
+        return new Column(items, 0, MainAxisAlignment.start,
+                CrossAxisAlignment.stretch, MainAxisSize.min);
+    }
+}
+
+/// Numeric spin box with decrement/increment hit zones and arrow-key editing.
+final class SpinBox : Widget
+{
+    /// Current value.
+    double value;
+    /// Minimum allowed value.
+    double minValue;
+    /// Maximum allowed value.
+    double maxValue;
+    /// Increment for buttons/keys.
+    double step;
+    /// Decimal places displayed.
+    int decimals;
+    /// Called with the clamped proposed value.
+    void delegate(double) onChanged;
+
+    /// Creates a numeric spinner.
+    this(double value = 0, double minValue = 0, double maxValue = 100, double step = 1,
+            int decimals = 0, void delegate(double) onChanged = null, string key = "")
+    {
+        assert(maxValue > minValue, "dgui.controls: SpinBox requires maxValue > minValue");
+        assert(step > 0, "dgui.controls: SpinBox.step must be positive");
+        assert(decimals >= 0 && decimals <= 6, "dgui.controls: SpinBox.decimals must be in 0..6");
+        super(key);
+        this.value = value;
+        this.minValue = minValue;
+        this.maxValue = maxValue;
+        this.step = step;
+        this.decimals = decimals;
+        this.onChanged = onChanged;
+    }
+
+    /// Creates the spin box element.
+    override Element createElement()
+    {
+        return new SpinBoxElement(this);
+    }
+}
+
+private final class SpinBoxNode : LayoutNode
+{
+    private Theme _theme;
+
+    this(Theme theme)
+    {
+        _theme = theme;
+    }
+
+    override Size measure(Constraints constraints)
+    {
+        const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 132;
+        return constraints.constrain(Size(width < 110 ? 110 : width, _theme.controlHeight));
+    }
+
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+    }
+}
+
+private final class SpinBoxElement : RenderElement
+{
+    private bool _focused;
+    private double _value = 0;
+
+    this(SpinBox widget)
+    {
+        super(widget);
+    }
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        _value = (cast(SpinBox) widget).value;
+    }
+
+    override void update(Widget newWidget)
+    {
+        super.update(newWidget);
+        _value = (cast(SpinBox) widget).value;
+    }
+
+    @property override bool canFocus() const
+    {
+        return (cast(SpinBox) widget).onChanged !is null;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new SpinBoxNode(runtime.theme);
+        return _layoutNode;
+    }
+
+    private bool onDecrement(Vec2 point)
+    {
+        return point.x < bounds.x + 34;
+    }
+
+    private bool onIncrement(Vec2 point)
+    {
+        return point.x >= bounds.x + bounds.width - 34;
+    }
+
+    private void emit(double next)
+    {
+        auto w = cast(SpinBox) widget;
+        if (next < w.minValue)
+            next = w.minValue;
+        if (next > w.maxValue)
+            next = w.maxValue;
+        if (next == _value)
+            return;
+        _value = next;
+        if (w.onChanged !is null)
+            w.onChanged(next);
+        requestPump();
+    }
+
+    override void onFocusChanged(bool focused)
+    {
+        _focused = focused;
+        requestPump();
+    }
+
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        requestPump();
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        const w = cast(SpinBox) widget;
+        return w.onChanged !is null && bounds.contains(point) ? CursorShape.hand : CursorShape
+            .arrow;
+    }
+
+    override bool onPointerDown(PointerEvent ev)
+    {
+        auto w = cast(SpinBox) widget;
+        if (w.onChanged is null || !bounds.contains(ev.position) || ev.button != PointerButton.left)
+            return false;
+        if (onDecrement(ev.position))
+            emit(_value - w.step);
+        else if (onIncrement(ev.position))
+            emit(_value + w.step);
+        requestPump();
+        return true;
+    }
+
+    override bool onPointerUp(PointerEvent ev)
+    {
+        return bounds.contains(ev.position);
+    }
+
+    override bool onKeyDown(KeyEvent ev)
+    {
+        if (ev.action == KeyAction.release)
+            return false;
+        auto w = cast(SpinBox) widget;
+        if (w.onChanged is null)
+            return false;
+        switch (ev.key)
+        {
+        case Key.up:
+        case Key.right:
+            emit(_value + w.step);
+            return true;
+        case Key.down:
+        case Key.left:
+            emit(_value - w.step);
+            return true;
+        case Key.home:
+            emit(w.minValue);
+            return true;
+        case Key.end:
+            emit(w.maxValue);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        auto node = cast(SpinBoxNode) _layoutNode;
+        if (node is null)
+            return;
+        const w = cast(SpinBox) widget;
+        const colors = theme.colors;
+        const Rect rect = bounds;
+        const bool enabled = w.onChanged !is null;
+        const double radius = theme.radius;
+        list.fillRoundedRect(rect, radius, Paint.solid(enabled
+                ? colors.surfaceVariant : colors.surfaceVariant.withAlpha(0.5f)));
+        list.strokeRoundedRect(rect, radius, Paint.solid(_focused ? colors.primary
+                : (hovered && enabled ? colors.primary.withAlpha(0.7f) : colors.outline)),
+                _focused ? 2 : 1);
+        const double box = w.decimals > 0 ? 58 : 44;
+        void centered(string text, Rect r, Color color)
+        {
+            auto style = theme.textStyle(TextRole.label);
+            const shaped = shapeText(style, text, double.infinity);
+            list.drawText(shaped, Vec2(r.x + (r.width - shaped.width) / 2,
+                    r.y + (r.height - shaped.height) / 2), Paint.solid(color));
+        }
+
+        centered("-", Rect(rect.x, rect.y, 34, rect.height), enabled
+                ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f));
+        centered("+", Rect(rect.x + rect.width - 34, rect.y, 34, rect.height),
+                enabled ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f));
+        centered(format("%.*f", w.decimals, _value), Rect(rect.x + 34, rect.y,
+                rect.width - 68, rect.height), colors.onSurface);
+        cast(void) box;
+    }
 }

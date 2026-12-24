@@ -8,7 +8,7 @@
 module dgui.theme;
 
 import dgui.color : Color;
-import dgui.text : FontFace, TextStyle;
+import dgui.text : FontBook, FontFace, FontStyle, FontWeight, TextStyle;
 
 @safe:
 
@@ -103,8 +103,13 @@ struct Theme
 {
     /// Semantic colors.
     ColorScheme colors;
-    /// Font face used for all text roles. Must not be null.
+    /// Font face used for all text roles when no font book is configured.
+    /// Must not be null.
     FontFace font;
+    /// Optional font book used by `textStyle(role, weight, style)`.
+    FontBook fontBook;
+    /// Family name resolved from `fontBook` when it is set.
+    string fontFamily;
     /// Font size for `TextRole.title`.
     double titleSize = 32;
     /// Font size for `TextRole.heading`.
@@ -132,6 +137,16 @@ struct Theme
         return theme;
     }
 
+    /// Dark theme resolving weight/style variants from `book` family `family`.
+    static Theme dark(FontBook book, string family)
+    {
+        assert(book !is null, "dgui.theme: Theme.dark requires a font book");
+        auto theme = dark(book.resolve(family));
+        theme.fontBook = book;
+        theme.fontFamily = family;
+        return theme;
+    }
+
     /// Light theme with the given `font`.
     static Theme light(FontFace font)
     {
@@ -139,6 +154,16 @@ struct Theme
         Theme theme;
         theme.colors = ColorScheme.light();
         theme.font = font;
+        return theme;
+    }
+
+    /// Light theme resolving weight/style variants from `book` family `family`.
+    static Theme light(FontBook book, string family)
+    {
+        assert(book !is null, "dgui.theme: Theme.light requires a font book");
+        auto theme = light(book.resolve(family));
+        theme.fontBook = book;
+        theme.fontFamily = family;
         return theme;
     }
 
@@ -160,14 +185,17 @@ struct Theme
         }
     }
 
-    /// Text style for `role`.
-    TextStyle textStyle(TextRole role)
+    /// Text style for `role` at the requested `weight` and `style`.
+    TextStyle textStyle(TextRole role, FontWeight weight = FontWeight.regular,
+            FontStyle style = FontStyle.normal)
     {
         assert(font !is null, "dgui.theme: Theme has no font");
-        TextStyle style;
-        style.font = font;
-        style.size = fontSize(role);
-        return style;
+        TextStyle result;
+        result.font = fontBook !is null ? fontBook.resolve(fontFamily, weight, style) : font;
+        result.size = fontSize(role);
+        result.weight = weight;
+        result.style = style;
+        return result;
     }
 }
 

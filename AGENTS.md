@@ -64,6 +64,14 @@ third-party D packages.
   `runtime.describeTree()`, examples accept `--debug` and `--backend=wgpu`.
 - D numeric fields and locals default to NaN, not 0: initialize doubles
   explicitly (`_progress = 0`, `double x = 0;`) including layout accumulators.
+- App essentials: `FontBook.system()` / `Theme.dark(book, family)` for
+  weights; global `Shortcut` widgets; `runtime.onCloseRequest` for close
+  confirmation; `runtime.openFileDialog`/`saveFileDialog`/`onFileDrop`;
+  `resourcePath` for bundled assets; `Renderer.removeImage` and
+  `GpuRenderer.resetGlyphAtlas` for long-running apps. Template:
+  `templates/basic-app`, docs: `docs/packaging.md`. Native OS menus,
+  accessibility, full IME, per-glyph fallback and implicit animations are
+  still follow-ups.
 - New widget surface (`dgui.controls`, `dgui.overlays`, `dgui.pickers`):
   controlled inputs report via callbacks; overlay widgets (`Dialog`,
   `AlertDialog`, `Drawer`, `Toast`) are declarative zero-layout elements that

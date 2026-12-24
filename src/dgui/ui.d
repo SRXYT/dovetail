@@ -16,11 +16,11 @@ module dgui.ui;
 import core.time : MonoTime;
 import dgui.animation : AnimationController;
 import dgui.color : Color, Paint;
-import dgui.events : Key, KeyAction, KeyEvent, PointerEvent, PointerPhase,
-    TextInputEvent, WheelEvent;
+import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
+    PointerPhase, TextInputEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
-import dgui.platform : CursorShape;
+import dgui.platform : CursorShape, Platform, SystemTheme;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
 import dgui.render.displaylist : DisplayList;
 import dgui.render.renderer : Renderer;
@@ -829,6 +829,31 @@ final class UiRuntime
     private Vec2 _lastPointer = Vec2(0, 0);
     private Element _wheelTarget;
     private MonoTime _wheelLastTime;
+    private struct ShortcutEntry
+    {
+        int id;
+        Key key;
+        Modifiers modifiers;
+        void delegate() action;
+    }
+
+    private ShortcutEntry[] _shortcuts;
+    private int _nextShortcutId = 1;
+    private bool _closeRequested;
+    package(dgui) Platform _platform;
+
+    /**
+     * Called when the user or window manager requests closing the window.
+     * Return true to allow closing, or false to keep the app open (for
+     * example after prompting about unsaved changes).
+     */
+    bool delegate() onCloseRequest;
+
+    /// Called when the operating system appearance changes.
+    void delegate(SystemTheme theme) onSystemThemeChanged;
+
+    /// Called when a file is dropped on the window (file:// path).
+    void delegate(string path) onFileDrop;
     package(dgui) bool _needsPump = true;
     package(dgui) ulong _componentBuilds;
     package(dgui) Renderer renderer;
@@ -917,6 +942,137 @@ final class UiRuntime
      * Set to 0 to disable latching.
      */
     double wheelLockDuration = 0.35;
+
+    /// True after {@link requestClose} was accepted or {@link quit} was called.
+    @property bool closeRequested() const
+    {
+        return _closeRequested;
+    }
+
+    /// Requests application close through {@link onCloseRequest}.
+    bool requestClose()
+    {
+        if (onCloseRequest !is null && !onCloseRequest())
+            return false;
+        _closeRequested = true;
+        markNeedsPump();
+        return true;
+    }
+
+    /// Unconditionally requests the application loop to exit.
+    void quit()
+    {
+        _closeRequested = true;
+        markNeedsPump();
+    }
+
+    /**
+     * Registers a global shortcut for `key` with exact `modifiers`. Returns a
+     * token for {@link unregisterShortcut}; shortcuts run before focused
+     * widget key handling and even when nothing is focused.
+     */
+    int registerShortcut(Key key, Modifiers modifiers, void delegate() action)
+    {
+        assert(action !is null, "dgui.ui: registerShortcut requires an action");
+        const int id = _nextShortcutId++;
+        _shortcuts ~= ShortcutEntry(id, key, modifiers, action);
+        return id;
+    }
+
+    /// Removes a shortcut previously returned by {@link registerShortcut}.
+    void unregisterShortcut(int token)
+    {
+        foreach (i, entry; _shortcuts)
+        {
+            if (entry.id == token)
+            {
+                _shortcuts = _shortcuts[0 .. i] ~ _shortcuts[i + 1 .. $];
+                return;
+            }
+        }
+    }
+
+    private static bool sameModifiers(Modifiers a, Modifiers b) @safe
+    {
+        return a.shift == b.shift && a.ctrl == b.ctrl && a.alt == b.alt && a.meta == b.meta;
+    }
+
+    /// Updates the window title through the attached platform.
+    void setWindowTitle(string title)
+    {
+        if (_platform !is null)
+            _platform.setWindowTitle(title);
+    }
+
+    /// Enters or leaves fullscreen through the attached platform.
+    void setWindowFullscreen(bool fullscreen)
+    {
+        if (_platform !is null)
+            _platform.setFullscreen(fullscreen);
+    }
+
+    /// Resizes the window (logical pixels) through the attached platform.
+    void setWindowSize(Size size)
+    {
+        if (_platform !is null)
+            _platform.setWindowSize(size);
+    }
+
+    /// Sets the minimum window size (logical pixels).
+    void setWindowMinimumSize(Size size)
+    {
+        if (_platform !is null)
+            _platform.setWindowMinimumSize(size);
+    }
+
+    /// Sets the maximum window size (logical pixels).
+    void setWindowMaximumSize(Size size)
+    {
+        if (_platform !is null)
+            _platform.setWindowMaximumSize(size);
+    }
+
+    /// Current operating-system appearance, or `SystemTheme.unknown`.
+    SystemTheme systemTheme() const
+    {
+        return _platform !is null ? _platform.systemTheme() : SystemTheme.unknown;
+    }
+
+    /// Opens a native file-open dialog through the attached platform.
+    void openFileDialog(string title, string defaultLocation, string[] extensions,
+            bool allowMultiple, void delegate(string[]) onResult)
+    {
+        if (_platform !is null)
+            _platform.openFileDialog(title, defaultLocation, extensions, allowMultiple, onResult);
+        else if (onResult !is null)
+            onResult([]);
+    }
+
+    /// Opens a native save dialog through the attached platform.
+    void saveFileDialog(string title, string defaultLocation, string[] extensions,
+            void delegate(string) onResult)
+    {
+        if (_platform !is null)
+            _platform.saveFileDialog(title, defaultLocation, extensions, onResult);
+        else if (onResult !is null)
+            onResult("");
+    }
+
+    /// Delivers a dropped file path to {@link onFileDrop}.
+    void dispatchFileDrop(string path)
+    {
+        if (onFileDrop !is null)
+            onFileDrop(path);
+        markNeedsPump();
+    }
+
+    /// Delivers a system appearance change to {@link onSystemThemeChanged}.
+    void dispatchSystemTheme(SystemTheme theme)
+    {
+        if (onSystemThemeChanged !is null)
+            onSystemThemeChanged(theme);
+        markNeedsPump();
+    }
 
     /// Number of currently shown overlays.
     @property size_t overlayCount() const
@@ -1174,6 +1330,9 @@ final class UiRuntime
         _wheelTarget = null;
         _hoverChain = null;
         _animations = null;
+        _shortcuts = null;
+        _platform = null;
+        _closeRequested = false;
         _cursorShape = CursorShape.arrow;
         _needsPump = false;
     }
@@ -1218,7 +1377,8 @@ final class UiRuntime
                 countElements(root), _componentBuilds, _displayList.length);
         auto style = theme.textStyle(TextRole.caption);
         const shaped = shapeText(style, summary, 2000);
-        const box = Rect(8, 8, shaped.width + 16, shaped.height + 10);
+        const double boxHeight = shaped.height + 10;
+        const box = Rect(8, viewportSize.height - boxHeight - 12, shaped.width + 16, boxHeight);
         _displayList.fillRoundedRect(box, 6, Paint.solid(Color(0, 0, 0, 0.68f)));
         _displayList.strokeRoundedRect(box, 6, Paint.solid(Color(1, 1, 1, 0.18f)), 1);
         _displayList.drawText(shaped, Vec2(box.x + 8, box.y + 5),
@@ -1292,12 +1452,24 @@ final class UiRuntime
                     y = spec.anchor.y + spec.offsetY;
                     break;
                 case OverlayPlacement.belowAnchor:
-                    x = spec.anchor.x + spec.offsetX;
-                    y = spec.anchor.y + spec.anchor.height + spec.offsetY;
+                    {
+                        x = spec.anchor.x + spec.offsetX;
+                        const double below = spec.anchor.y + spec.anchor.height + spec.offsetY;
+                        const double above = spec.anchor.y - size.height - spec.offsetY;
+                        y = below;
+                        if (below + size.height > viewH && above >= 0)
+                            y = above;
+                    }
                     break;
                 case OverlayPlacement.aboveAnchor:
-                    x = spec.anchor.x + spec.offsetX;
-                    y = spec.anchor.y - size.height - spec.offsetY;
+                    {
+                        x = spec.anchor.x + spec.offsetX;
+                        const double above = spec.anchor.y - size.height - spec.offsetY;
+                        const double below = spec.anchor.y + spec.anchor.height + spec.offsetY;
+                        y = above;
+                        if (above < 0 && below + size.height <= viewH)
+                            y = below;
+                    }
                     break;
                 case OverlayPlacement.leftFullHeight:
                 case OverlayPlacement.rightFullHeight:
@@ -1480,6 +1652,18 @@ final class UiRuntime
     /// Dispatches a key event. Tab / Shift+Tab performs focus traversal.
     void dispatchKey(KeyEvent ev)
     {
+        if (ev.action != KeyAction.release)
+        {
+            foreach (entry; _shortcuts)
+            {
+                if (entry.key == ev.key && sameModifiers(entry.modifiers, ev.modifiers))
+                {
+                    entry.action();
+                    markNeedsPump();
+                    return;
+                }
+            }
+        }
         if (ev.action != KeyAction.release && ev.key == Key.tab)
         {
             focus.focusNextIn(focusRoots(), ev.modifiers.shift);

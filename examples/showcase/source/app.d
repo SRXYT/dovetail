@@ -185,6 +185,9 @@ private final class ShowcaseApp : Component
     private Signal!double _manualProgress;
     private Signal!double _volume;
     private Signal!double _split;
+    private Signal!double _spin;
+    private Signal!bool _advancedOpen;
+    private Signal!int _tileTaps;
     private AnimationController _pulse;
     private ScrollController _mainScroll;
     private ScrollController _sideScroll;
@@ -222,6 +225,9 @@ private final class ShowcaseApp : Component
         _manualProgress = new Signal!double(0.35);
         _volume = new Signal!double(40);
         _split = new Signal!double(0.45);
+        _spin = new Signal!double(40);
+        _advancedOpen = new Signal!bool(false);
+        _tileTaps = new Signal!int(0);
         _mainScroll = new ScrollController();
         _sideScroll = new ScrollController();
         _listScroll = new ScrollController();
@@ -301,12 +307,58 @@ private final class ShowcaseApp : Component
         _toastVisible.value = true;
     }
 
+    private Label boldLabel(string text, TextRole role)
+    {
+        auto label = new Label(text, role);
+        label.weight = FontWeight.bold;
+        return label;
+    }
+
+    private Widget essentialsCard(const Theme theme)
+    {
+        const colors = theme.colors;
+        const bool open = _advancedOpen.value;
+        const double spin = _spin.value;
+        const int tileTaps = _tileTaps.value;
+        return card(theme, "Essential kit",
+                "Icons, list tiles, expansion sections, spin boxes, system fonts (bold headings) and undo/redo.",
+                new Column([
+                    new Row([
+                        new Icon(IconName.search, 20, colors.onSurfaceVariant),
+                        new Icon(IconName.check, 20, colors.primary),
+                        new Icon(IconName.folder, 20, colors.onSurfaceVariant),
+                        new Icon(IconName.file, 20, colors.onSurfaceVariant),
+                        new Icon(IconName.info, 20, colors.onSurfaceVariant),
+                        new Icon(IconName.warning, 20, colors.error),
+                        new Label(format("ListTile taps: %d", tileTaps), TextRole.caption),
+
+
+
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min), new SizedBox(0, 10),
+            new ListTile("Recent document", "Edited just now", "L", ">", true, () {
+                _tileTaps.value = _tileTaps.value + 1;
+            }, "essentials-tile"), new ExpansionTile("Advanced settings",
+                    new Row([
+                        new Label("Opacity", TextRole.label), new SizedBox(8, 0),
+                        new Expanded(new SpinBox(spin, 0, 100, 5, 0, (double v) {
+                                _spin.value = v;
+                            }, "essentials-spin")),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), open, (bool v) {
+            _advancedOpen.value = v;
+        }, "Keyboard-adjustable numeric field", "essentials-expansion"), new SizedBox(0, 8),
+            new Label("Right-click text fields for Cut/Copy/Paste/Undo/Redo; Ctrl/Cmd+Z and Shift+Z also work.",
+                    TextRole.caption),], 0, MainAxisAlignment.start,
+            CrossAxisAlignment.stretch, MainAxisSize.min));
+    }
+
     private Widget card(const Theme theme, string title, string caption, Widget body)
     {
         const colors = theme.colors;
+        auto heading = new Label(title, TextRole.heading);
+        heading.weight = FontWeight.bold;
         return new Card(new Column([
-            new Label(title, TextRole.heading), new SizedBox(0, 4),
-            new Label(caption, TextRole.caption), new SizedBox(0, 12), body,
+            heading, new SizedBox(0, 4), new Label(caption, TextRole.caption),
+            new SizedBox(0, 12), body,
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min),
             Insets.all(16), 16, colors.surface, colors.outline.withAlpha(0.7f));
     }
@@ -400,7 +452,7 @@ private final class ShowcaseApp : Component
             new SizedBox(12, 0),
             new Expanded(new Column([
                 new Row([
-                    new Label("dgui showcase", TextRole.heading),
+                    boldLabel("dgui showcase", TextRole.heading),
                     new Padding(new Badge("M7", colors.primary,
                             colors.onPrimary, "version-badge"), Insets(8, 6, 0, 0)),
 
@@ -729,7 +781,8 @@ private final class ShowcaseApp : Component
             Axis.horizontal, null, "chip-scroll"));
 
         return new Column([
-            paletteCard, imageCard, listCard, tableCard, contextCard, scrollHint,
+            essentialsCard(theme), paletteCard, imageCard, listCard, tableCard,
+            contextCard, scrollHint,
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
     }
 
@@ -835,7 +888,12 @@ int main(string[] args)
     }
     auto font = FontFace.load(fontPath);
     auto image = loadImage(imagePath);
-    auto theme = startLight ? Theme.light(font) : Theme.dark(font);
+    auto book = FontBook.system();
+    Theme theme;
+    if (book.hasFamily("system"))
+        theme = startLight ? Theme.light(book, "system") : Theme.dark(book, "system");
+    else
+        theme = startLight ? Theme.light(font) : Theme.dark(font);
     runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug), theme,
             WindowSpec("dgui — widget showcase", 1160, 820), backend, true, showDebug);
     return 0;

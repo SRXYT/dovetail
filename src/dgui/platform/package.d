@@ -47,6 +47,24 @@ enum CursorShape
     notAllowed,
 }
 
+/// Operating-system appearance preference reported by `Platform.systemTheme`.
+enum SystemTheme
+{
+    /// The platform could not determine an appearance.
+    unknown,
+    /// Light appearance.
+    light,
+    /// Dark appearance.
+    dark,
+}
+
+/// Payload for a file dropped on the window.
+struct DropEvent
+{
+    /// Dropped file path (UTF-8).
+    string path;
+}
+
 /// Description of the window to open.
 struct WindowSpec
 {
@@ -63,6 +81,16 @@ struct WindowSpec
     /// Whether to request a Metal-capable window (macOS). Required by the
     /// wgpu GPU backend window presentation; harmless for Cairo.
     bool metal = false;
+    /// Minimum logical window width (0 disables the constraint).
+    double minWidth = 0;
+    /// Minimum logical window height (0 disables the constraint).
+    double minHeight = 0;
+    /// Maximum logical window width (0 disables the constraint).
+    double maxWidth = 0;
+    /// Maximum logical window height (0 disables the constraint).
+    double maxHeight = 0;
+    /// Whether to open the window in fullscreen mode.
+    bool fullscreen = false;
 }
 
 /// Error raised by platform operations, such as a failed window creation.
@@ -92,6 +120,10 @@ enum PlatformEventKind
     textInput,
     /// Window gained or lost keyboard focus.
     focus,
+    /// A file was dropped on the window.
+    fileDrop,
+    /// The operating system appearance changed.
+    systemThemeChanged,
 }
 
 /**
@@ -108,6 +140,8 @@ enum PlatformEventKind
  * | `key`       | `key`                                               |
  * | `textInput` | `textInput`                                         |
  * | `focus`     | `focus`                                             |
+ * | `fileDrop`  | `drop`                                              |
+ * | `systemThemeChanged` | `systemTheme`                              |
  */
 struct PlatformEvent
 {
@@ -123,6 +157,10 @@ struct PlatformEvent
     TextInputEvent textInput;
     /// Focus payload.
     FocusEvent focus;
+    /// Dropped-file payload.
+    DropEvent drop;
+    /// New operating-system appearance for `systemThemeChanged`.
+    SystemTheme systemTheme;
     /// New logical window size for `resized`.
     Size logicalSize;
     /// New physical drawable size for `resized`.
@@ -186,6 +224,39 @@ interface Platform
 
     /// Changes the mouse cursor shape while the window is open.
     void setCursor(CursorShape shape);
+
+    /// Updates the window title.
+    void setWindowTitle(string title);
+
+    /// Enters or leaves fullscreen mode.
+    void setFullscreen(bool fullscreen);
+
+    /// Resizes the window to `size` logical pixels.
+    void setWindowSize(Size size);
+
+    /// Sets the minimum window size in logical pixels (0 disables an axis).
+    void setWindowMinimumSize(Size size);
+
+    /// Sets the maximum window size in logical pixels (0 disables an axis).
+    void setWindowMaximumSize(Size size);
+
+    /// Current operating-system appearance (best effort).
+    SystemTheme systemTheme() const;
+
+    /**
+     * Opens a native file-open dialog. `extensions` are file extensions
+     * without dots (for example `["png", "jpg"]`); empty allows all files.
+     * `onResult` receives selected paths (empty on cancel or error).
+     */
+    void openFileDialog(string title, string defaultLocation, string[] extensions,
+            bool allowMultiple, void delegate(string[]) onResult);
+
+    /**
+     * Opens a native save dialog. `onResult` receives the chosen path or an
+     * empty string on cancel/error.
+     */
+    void saveFileDialog(string title, string defaultLocation, string[] extensions,
+            void delegate(string) onResult);
 }
 
 /**
@@ -265,6 +336,16 @@ final class HeadlessPlatform : Platform
     private PlatformEvent[] _queue;
     private string _clipboard;
     private CursorShape _cursor = CursorShape.arrow;
+    private string _title = "";
+    private bool _fullscreen;
+    private Size _minimumSize = Size(0, 0);
+    private Size _maximumSize = Size(0, 0);
+    private SystemTheme _systemTheme = SystemTheme.light;
+    private string[][] _openDialogResults;
+    private string[] _saveDialogResults;
+    private string _lastOpenDialogTitle = "";
+    private string _lastSaveDialogTitle = "";
+    private bool _lastOpenAllowMultiple;
 
     /**
      * Creates a headless platform that opens with the given initial device
@@ -291,6 +372,10 @@ final class HeadlessPlatform : Platform
         _dpr = _initialDpr;
         _pixel = Size(spec.width * _dpr, spec.height * _dpr);
         _queue = null;
+        _title = spec.title;
+        _fullscreen = spec.fullscreen;
+        _minimumSize = Size(spec.minWidth, spec.minHeight);
+        _maximumSize = Size(spec.maxWidth, spec.maxHeight);
     }
 
     /// Closes the virtual window and drops queued events. Idempotent.
@@ -305,6 +390,12 @@ final class HeadlessPlatform : Platform
         _queue = null;
         _clipboard = null;
         _cursor = CursorShape.arrow;
+        _title = "";
+        _fullscreen = false;
+        _minimumSize = Size(0, 0);
+        _maximumSize = Size(0, 0);
+        _openDialogResults = null;
+        _saveDialogResults = null;
     }
 
     /// True while open.
@@ -369,6 +460,154 @@ final class HeadlessPlatform : Platform
     {
         if (_open)
             _cursor = shape;
+    }
+
+    /// Records the window title while open.
+    void setWindowTitle(string title)
+    {
+        if (_open)
+            _title = title;
+    }
+
+    /// Records fullscreen state while open.
+    void setFullscreen(bool fullscreen)
+    {
+        if (_open)
+            _fullscreen = fullscreen;
+    }
+
+    /// Updates the virtual window size and queues a `resized` event.
+    void setWindowSize(Size size)
+    {
+        if (!_open || !(size.width > 0) || !(size.height > 0))
+            return;
+        _logical = size;
+        _pixel = Size(size.width * _dpr, size.height * _dpr);
+        PlatformEvent event;
+        event.kind = PlatformEventKind.resized;
+        event.logicalSize = _logical;
+        event.pixelSize = _pixel;
+        event.devicePixelRatio = _dpr;
+        _queue ~= event;
+    }
+
+    /// Records the minimum window size constraint.
+    void setWindowMinimumSize(Size size)
+    {
+        if (_open)
+            _minimumSize = size;
+    }
+
+    /// Records the maximum window size constraint.
+    void setWindowMaximumSize(Size size)
+    {
+        if (_open)
+            _maximumSize = size;
+    }
+
+    /// Returns the simulated system appearance.
+    SystemTheme systemTheme() const
+    {
+        return _systemTheme;
+    }
+
+    /// Test support: sets the simulated system appearance.
+    void setSystemTheme(SystemTheme theme)
+    {
+        _systemTheme = theme;
+        PlatformEvent event;
+        event.kind = PlatformEventKind.systemThemeChanged;
+        event.systemTheme = theme;
+        _queue ~= event;
+    }
+
+    /// Test support: queues a file-open dialog result for the next dialog.
+    void queueOpenDialogResult(string[] paths)
+    {
+        _openDialogResults ~= paths.dup;
+    }
+
+    /// Test support: queues a save dialog path for the next dialog.
+    void queueSaveDialogResult(string path)
+    {
+        _saveDialogResults ~= path;
+    }
+
+    /// Test support: path of the last SDL file drop event queued.
+    string lastOpenDialogTitle() const
+    {
+        return _lastOpenDialogTitle;
+    }
+
+    /// Test support: title passed to the last save dialog.
+    string lastSaveDialogTitle() const
+    {
+        return _lastSaveDialogTitle;
+    }
+
+    /// Test support: whether the last open dialog allowed multiple files.
+    bool lastOpenDialogAllowMultiple() const
+    {
+        return _lastOpenAllowMultiple;
+    }
+
+    /// Resolves the next queued open-dialog result (or cancel) to `onResult`.
+    @trusted void openFileDialog(string title, string defaultLocation,
+            string[] extensions, bool allowMultiple, void delegate(string[]) onResult)
+    {
+        cast(void) defaultLocation;
+        cast(void) extensions;
+        _lastOpenDialogTitle = title;
+        _lastOpenAllowMultiple = allowMultiple;
+        string[] result;
+        if (_openDialogResults.length > 0)
+        {
+            result = _openDialogResults[0];
+            _openDialogResults = _openDialogResults[1 .. $];
+        }
+        if (onResult !is null)
+            onResult(result);
+    }
+
+    /// Resolves the next queued save-dialog result (or cancel) to `onResult`.
+    @trusted void saveFileDialog(string title, string defaultLocation,
+            string[] extensions, void delegate(string) onResult)
+    {
+        cast(void) defaultLocation;
+        cast(void) extensions;
+        _lastSaveDialogTitle = title;
+        string result = "";
+        if (_saveDialogResults.length > 0)
+        {
+            result = _saveDialogResults[0];
+            _saveDialogResults = _saveDialogResults[1 .. $];
+        }
+        if (onResult !is null)
+            onResult(result);
+    }
+
+    /// Test support: window title last set while open.
+    string windowTitle() const
+    {
+        return _title;
+    }
+
+    /// Test support: fullscreen state while open.
+    bool fullscreen() const
+    {
+        return _fullscreen;
+    }
+
+    /// Test support: minimum window size constraint.
+    Size minimumWindowSize() const
+    {
+        return _minimumSize;
+    }
+
+    /// Test support: maximum window size constraint.
+    Size maximumWindowSize() const
+    {
+        return _maximumSize;
     }
 
     /// Test support: appends a translated event to the queue. Requires open.
@@ -585,4 +824,53 @@ unittest
     assert(platform.devicePixelRatio == 2.0, "reopen restores the initial DPR");
     assert(platform.pixelSize == Size(20, 40));
     platform.close();
+}
+
+unittest
+{
+    // HeadlessPlatform: window controls, dialogs, system theme, drop events.
+    auto platform = new HeadlessPlatform();
+    platform.open(WindowSpec("T", 320, 200, true, true, false, 120, 90, 800, 600, true));
+    assert(platform.windowTitle == "T" && platform.fullscreen);
+    platform.setWindowTitle("Renamed");
+    assert(platform.windowTitle == "Renamed");
+    platform.setFullscreen(false);
+    assert(!platform.fullscreen);
+    platform.setWindowMinimumSize(Size(100, 80));
+    platform.setWindowMaximumSize(Size(900, 700));
+    assert(platform.minimumWindowSize == Size(100, 80));
+    assert(platform.maximumWindowSize == Size(900, 700));
+    platform.setWindowSize(Size(400, 240));
+    assert(platform.logicalSize == Size(400, 240));
+    PlatformEvent event;
+    assert(platform.pollEvent(event) && event.kind == PlatformEventKind.resized);
+    platform.setSystemTheme(SystemTheme.dark);
+    assert(platform.systemTheme == SystemTheme.dark);
+    assert(platform.pollEvent(event) && event.kind == PlatformEventKind.systemThemeChanged
+            && event.systemTheme == SystemTheme.dark);
+    platform.openFileDialog("Open", "", ["png"], true, (string[] paths) {});
+    assert(platform.lastOpenDialogTitle == "Open");
+    assert(platform.lastOpenDialogAllowMultiple);
+    platform.queueOpenDialogResult(["/a", "/b"]);
+    string[] opened;
+    platform.openFileDialog("Open", "", ["png"], true, (string[] paths) {
+        opened = paths;
+    });
+    assert(opened == ["/a", "/b"]);
+    platform.queueSaveDialogResult("/out.txt");
+    string saved;
+    platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
+    assert(saved == "/out.txt" && platform.lastSaveDialogTitle == "Save");
+    platform.close();
+    platform.setWindowTitle("ignored");
+    platform.setFullscreen(true);
+    platform.setWindowSize(Size(10, 10));
+    platform.setWindowMinimumSize(Size(1, 1));
+    platform.setWindowMaximumSize(Size(2, 2));
+    platform.openFileDialog("Open", "", [], false, (string[] paths) {
+        opened = paths;
+    });
+    assert(opened.length == 0);
+    platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
+    assert(saved.length == 0);
 }

@@ -25,6 +25,7 @@ public import dgui.testing;
 public import dgui.app;
 public import dgui.animation;
 public import dgui.image;
+public import dgui.resources;
 public import dgui.controls;
 public import dgui.overlays;
 public import dgui.pickers;

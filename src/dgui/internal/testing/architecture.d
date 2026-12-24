@@ -235,8 +235,8 @@ version (unittest)
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
                 "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
                 "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
-                "dgui.controls", "dgui.overlays", "dgui.pickers", "dgui.platform",
-                "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.controls", "dgui.overlays", "dgui.pickers", "dgui.resources",
+                "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -256,6 +256,8 @@ version (unittest)
             return ["dgui.reactive"];
         case "dgui.image":
             return ["dgui.geometry"];
+        case "dgui.resources":
+            return [];
         case "dgui.controls":
             return [
                 "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",

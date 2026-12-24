@@ -1,0 +1,12 @@
+{
+	"name": "myapp",
+	"description": "A dgui desktop application.",
+	"authors": ["Your Name"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../path/to/dgui" }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}

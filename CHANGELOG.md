@@ -10,6 +10,21 @@ and this project adheres to
 
 ### Added
 
+- **App essentials (post-M6):** `FontWeight`/`FontStyle`, `FontBook`
+  (nearest weight/style fallback, `FontBook.system()`), `Theme.dark/light(book,
+  family)` + `textStyle(role, weight, style)`, `Label`/`Button` weight/style;
+  global `Shortcut` widget + `UiRuntime.registerShortcut`/`unregisterShortcut`;
+  window controls (`setWindowTitle/Fullscreen/Size/MinimumSize/MaximumSize`),
+  `WindowSpec` min/max/fullscreen, `onCloseRequest`/`requestClose`/`quit`;
+  `Platform.systemTheme`/open/save dialogs, `fileDrop`/`systemThemeChanged`
+  events, runtime `openFileDialog`/`saveFileDialog`/`onFileDrop`/
+  `onSystemThemeChanged`; `dgui.resources.resourcePath`; app template
+  `templates/basic-app` + `docs/packaging.md`; TextField/TextArea undo/redo,
+  right-click edit menu, TextArea word-aware soft wrapping; `Renderer
+  .removeImage` + `ImageView` handle cleanup; GPU `resetGlyphAtlas`/
+  `atlasResetCount`; overlay auto-flip placement; `Icon`, `ListTile`,
+  `ExpansionTile`, `SpinBox`; docs/screenshots/showcase-wgpu.png; ADR 0009.
+
 - **Extended widgets, views, overlays, and runtime polish (post-M6):**
   - `dgui.controls`: `Slider`, `Switch`, generic `Radio!T`/`RadioGroup!T`,
     `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`/`ImageFit` (lazy upload via
@@ -41,7 +56,7 @@ and this project adheres to
     wired by `App` and `WidgetTester`.
   - Tests in `advanced_tests.d` cover every new control/view/API (selection,
     editing, virtualization build counts, overlays, validation, pickers,
-    layout geometry, hover/cursor); coverage 91.5%.
+    layout geometry, hover/cursor); coverage gate passes.
   - `examples/showcase` rebuilt as a complete interactive dashboard (overlays,
     drawer, toasts, tooltips, context menu, dropdown, tabs/pages, split pane,
     image preview, virtualized list + scrollbar, table, validated form,
@@ -84,6 +99,10 @@ and this project adheres to
   `--debug`, `--light` flags.
 
 ### Fixed (post-M6)
+
+- Debug overlay moved to the bottom-left so it no longer covers the header.
+- Text fields no longer reset the caret/selection when focus returns from an
+  overlay menu; `SpinBox` mirrors its value for multiple key events per frame.
 
 - Popup/dropdown menu items now share one uniform width, and `DropdownButton`
   sizes itself from the widest option/placeholder so selecting a different

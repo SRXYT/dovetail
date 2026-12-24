@@ -19,9 +19,10 @@ import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
 import dgui.platform : CursorShape;
 import dgui.reactive : Subscription;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : ShapedText, shapeText;
+import dgui.text : FontStyle, FontWeight, ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
-import dgui.ui : Element, RenderElement, UiRuntime, Widget;
+import dgui.ui : Element, OverlayHandle, OverlayPlacement, OverlaySpec,
+    RenderElement, UiRuntime, Widget;
 import std.math : PI;
 
 import layout = dgui.layout;
@@ -562,6 +563,10 @@ final class Label : Widget
     /// Optional explicit text color. The default fully transparent color
     /// means "use the role's theme color".
     Color color;
+    /// Requested weight variant resolved through the theme's font book.
+    FontWeight weight;
+    /// Requested slant variant resolved through the theme's font book.
+    FontStyle fontStyle;
 
     /// Creates a label with `text`.
     this(string text, TextRole role = TextRole.body, Color color = Color(0, 0, 0, 0), string key = "")
@@ -570,6 +575,8 @@ final class Label : Widget
         this.text = text;
         this.role = role;
         this.color = color;
+        weight = FontWeight.regular;
+        fontStyle = FontStyle.normal;
     }
 
     /// Creates the label element.
@@ -591,6 +598,10 @@ final class Button : Widget
     void delegate() onClick;
     /// Visual style variant.
     ButtonStyle style;
+    /// Requested label weight resolved through the theme's font book.
+    FontWeight weight;
+    /// Requested label slant resolved through the theme's font book.
+    FontStyle fontStyle;
 
     /// Creates a button labeled `label`.
     this(string label, void delegate() onClick = null,
@@ -600,6 +611,8 @@ final class Button : Widget
         this.label = label;
         this.onClick = onClick;
         this.style = style;
+        weight = FontWeight.regular;
+        fontStyle = FontStyle.normal;
     }
 
     /// Creates the button element.
@@ -1367,7 +1380,7 @@ private final class LabelNode : layout.LayoutNode
     {
         const w = cast(Label) _owner.widget;
         const double maxWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 1;
-        shaped = shapeText(_theme.textStyle(w.role), w.text, maxWidth);
+        shaped = shapeText(_theme.textStyle(w.role, w.weight, w.fontStyle), w.text, maxWidth);
         return constraints.constrain(Size(shaped.width, shaped.height));
     }
 
@@ -1417,7 +1430,8 @@ private final class ButtonNode : layout.LayoutNode
     override Size measure(Constraints constraints)
     {
         const w = cast(Button) _owner.widget;
-        shaped = shapeText(_theme.textStyle(TextRole.label), w.label, double.infinity);
+        shaped = shapeText(_theme.textStyle(TextRole.label, w.weight,
+                w.fontStyle), w.label, double.infinity);
         double width = shaped.width + 32;
         double height = shaped.height + 20;
         if (height < _theme.controlHeight)
@@ -1865,6 +1879,68 @@ private final class ProgressBarElement : RenderElement
     }
 }
 
+/// Internal text-edit undo snapshot.
+package(dgui) struct EditSnapshot
+{
+    string text;
+    size_t cursor;
+    size_t anchor;
+}
+
+private final class EditMenuHolder
+{
+    OverlayHandle handle;
+}
+
+private Widget editMenuItem(int index, string label, bool enabled,
+        void delegate()[] actions, EditMenuHolder holder, double width)
+{
+    void delegate() callback = null;
+    if (enabled && actions[index]!is null)
+    {
+        callback = () {
+            if (holder.handle !is null && holder.handle.isOpen)
+                holder.handle.close();
+            actions[index]();
+        };
+    }
+    return new SizedBox(new Button(label, callback, ButtonStyle.secondary), width, 0);
+}
+
+// Internal shared edit context menu builder.
+package(dgui) OverlayHandle showEditContextMenu(UiRuntime runtime, Vec2 position,
+        string[] labels, bool[] enabled, void delegate()[] actions)
+{
+    const colors = runtime.theme.colors;
+    auto style = runtime.theme.textStyle(TextRole.label);
+    double itemWidth = 72;
+    foreach (label; labels)
+    {
+        const shaped = shapeText(style, label, double.infinity);
+        const double width = shaped.width + 32;
+        if (width > itemWidth)
+            itemWidth = width;
+    }
+    auto holder = new EditMenuHolder();
+    Widget[] items;
+    foreach (i, label; labels)
+        items ~= editMenuItem(cast(int) i, label, enabled[i], actions, holder, itemWidth);
+    auto content = new Container(new Column(items, 2, MainAxisAlignment.start,
+            CrossAxisAlignment.start, MainAxisSize.min), Insets.all(6),
+            colors.surface, colors.outline.withAlpha(0.8f), 1, 10);
+    OverlaySpec spec;
+    spec.modal = true;
+    spec.dimBarrier = false;
+    spec.dismissOnBarrier = true;
+    spec.dismissOnEscape = true;
+    spec.placement = OverlayPlacement.atAnchor;
+    spec.anchor = Rect(position.x, position.y, 0, 0);
+    spec.focusFirst = false;
+    auto handle = runtime.showOverlay(content, spec);
+    holder.handle = handle;
+    return handle;
+}
+
 private final class TextFieldNode : layout.LayoutNode
 {
     private TextFieldElement _owner;
@@ -2058,6 +2134,9 @@ private final class TextFieldElement : RenderElement
     private bool _dragging;
     private double _scroll = 0;
     private string _text = "";
+    private EditSnapshot[] _undo;
+    private EditSnapshot[] _redo;
+    private OverlayHandle _editMenu;
 
     this(TextField widget)
     {
@@ -2075,14 +2154,33 @@ private final class TextFieldElement : RenderElement
         _text = (cast(TextField) widget).value;
         _cursor = _text.length;
         _anchor = _cursor;
+        _undo = null;
+        _redo = null;
+        _editMenu = null;
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        _text = (cast(TextField) widget).value;
+        const string nextText = (cast(TextField) widget).value;
+        if (nextText != _text)
+        {
+            _undo = null;
+            _redo = null;
+        }
+        _text = nextText;
         _cursor = clampCodepoint(_text, _cursor);
         _anchor = clampCodepoint(_text, _anchor);
+    }
+
+    override void unmount()
+    {
+        if (_editMenu !is null)
+        {
+            _editMenu.close();
+            _editMenu = null;
+        }
+        super.unmount();
     }
 
     override LayoutNode buildLayout()
@@ -2114,12 +2212,79 @@ private final class TextFieldElement : RenderElement
     {
         auto w = cast(TextField) widget;
         proposed = formatted(proposed);
+        if (proposed != _text)
+        {
+            _undo ~= EditSnapshot(_text, _cursor, _anchor);
+            if (_undo.length > 100)
+                _undo = _undo[1 .. $];
+            _redo = null;
+        }
         _text = proposed;
         _cursor = clampCodepoint(proposed, cursor);
         _anchor = clampCodepoint(proposed, anchor);
         if (w.onChanged !is null)
             w.onChanged(proposed);
         requestPump();
+    }
+
+    private void applySnapshot(EditSnapshot snapshot)
+    {
+        _text = snapshot.text;
+        _cursor = clampCodepoint(_text, snapshot.cursor);
+        _anchor = clampCodepoint(_text, snapshot.anchor);
+        auto w = cast(TextField) widget;
+        if (w.onChanged !is null)
+            w.onChanged(_text);
+        requestPump();
+    }
+
+    private bool undoEdit()
+    {
+        if (!editingAllowed() || _undo.length == 0)
+            return false;
+        _redo ~= EditSnapshot(_text, _cursor, _anchor);
+        auto snapshot = _undo[$ - 1];
+        _undo = _undo[0 .. $ - 1];
+        applySnapshot(snapshot);
+        return true;
+    }
+
+    private bool redoEdit()
+    {
+        if (!editingAllowed() || _redo.length == 0)
+            return false;
+        _undo ~= EditSnapshot(_text, _cursor, _anchor);
+        auto snapshot = _redo[$ - 1];
+        _redo = _redo[0 .. $ - 1];
+        applySnapshot(snapshot);
+        return true;
+    }
+
+    private void selectAll()
+    {
+        _anchor = 0;
+        _cursor = _text.length;
+        requestPump();
+    }
+
+    private void showContextMenu(Vec2 position)
+    {
+        const string[] labels = [
+            "Undo", "Redo", "Cut", "Copy", "Paste", "Select all"
+        ];
+        bool[] enabled = [
+            _undo.length > 0, _redo.length > 0, editingAllowed() && hasSelection(),
+            hasSelection(), editingAllowed() && runtime.clipboardText().length > 0,
+            _text.length > 0
+        ];
+        void delegate()[] actions = [
+            () { undoEdit(); }, () { redoEdit(); }, () { cutSelection(); }, () {
+                copySelection();
+            }, () { pasteClipboard(); }, () { selectAll(); }
+        ];
+        if (_editMenu !is null && _editMenu.isOpen)
+            _editMenu.close();
+        _editMenu = showEditContextMenu(runtime, position, labels.dup, enabled, actions);
     }
 
     private size_t actualIndexFromDisplay(size_t displayIndex, string display) const
@@ -2225,12 +2390,7 @@ private final class TextFieldElement : RenderElement
     override void onFocusChanged(bool focused)
     {
         _focused = focused;
-        if (focused)
-        {
-            _cursor = _text.length;
-            _anchor = _cursor;
-        }
-        else
+        if (!focused)
             _dragging = false;
         requestPump();
     }
@@ -2263,7 +2423,16 @@ private final class TextFieldElement : RenderElement
 
     override bool onPointerDown(PointerEvent ev)
     {
-        if (!bounds.contains(ev.position) || ev.button != PointerButton.left)
+        if (!bounds.contains(ev.position))
+            return false;
+        if (ev.button == PointerButton.right)
+        {
+            runtime.focus.requestFocus(this);
+            showContextMenu(ev.position);
+            requestPump();
+            return true;
+        }
+        if (ev.button != PointerButton.left)
             return false;
         runtime.focus.requestFocus(this);
         auto node = cast(TextFieldNode) _layoutNode;
@@ -2336,6 +2505,15 @@ private final class TextFieldElement : RenderElement
                 return true;
             case Key.v:
                 pasteClipboard();
+                return true;
+            case Key.z:
+                if (ev.modifiers.shift)
+                    redoEdit();
+                else
+                    undoEdit();
+                return true;
+            case Key.y:
+                redoEdit();
                 return true;
             default:
                 break;

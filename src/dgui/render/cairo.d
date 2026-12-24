@@ -208,6 +208,20 @@ final class CairoRenderer : Renderer
         return id;
     }
 
+    /// Releases the image surface registered for `imageId` (idempotent).
+    @trusted void removeImage(uint imageId)
+    {
+        foreach (i, ref image; _images)
+        {
+            if (image.id != imageId)
+                continue;
+            if (image.surface !is null)
+                cairo_surface_destroy(image.surface);
+            _images = _images[0 .. i] ~ _images[i + 1 .. $];
+            return;
+        }
+    }
+
     /**
      * Starts a frame targeting a `pixelSize` physical-pixel surface at
      * `devicePixelRatio` physical pixels per logical pixel. Clears the frame

@@ -393,6 +393,7 @@ final class GpuRenderer : Renderer
     private int _atlasY;
     private int _atlasRowHeight;
     private GlyphRegion[GlyphKey] _glyphRegions;
+    private ulong _atlasResetCount;
 
     /// Creates an offscreen GPU renderer (Metal device, BGRA8Unorm target).
     this()
@@ -656,6 +657,24 @@ final class GpuRenderer : Renderer
         image.bindGroup = bindGroup;
         _images ~= image;
         return id;
+    }
+
+    /// Releases the image texture and bind group registered for `imageId`.
+    @trusted void removeImage(uint imageId)
+    {
+        foreach (i, ref image; _images)
+        {
+            if (image.id != imageId)
+                continue;
+            if (image.bindGroup !is null)
+                wgpuBindGroupRelease(image.bindGroup);
+            if (image.view !is null)
+                wgpuTextureViewRelease(image.view);
+            if (image.texture !is null)
+                wgpuTextureRelease(image.texture);
+            _images = _images[0 .. i] ~ _images[i + 1 .. $];
+            return;
+        }
     }
 
     /// Starts a frame targeting `pixelSize` physical pixels at `devicePixelRatio`.
@@ -1586,6 +1605,23 @@ final class GpuRenderer : Renderer
         addQuad(corners, TextureRef(TextureKind.image, image.id));
     }
 
+    /// Clears cached glyph regions and restarts atlas packing; existing atlas
+    /// pixels become unused. Called automatically when the atlas fills.
+    void resetGlyphAtlas()
+    {
+        _glyphRegions = null;
+        _atlasX = 0;
+        _atlasY = 0;
+        _atlasRowHeight = 0;
+        _atlasResetCount++;
+    }
+
+    /// Number of times the glyph atlas was reset manually or on overflow.
+    @property ulong atlasResetCount() const
+    {
+        return _atlasResetCount;
+    }
+
     private GlyphRegion* atlasGlyph(FontFace face, uint glyphId, double physicalSize)
     {
         const int pixelHeight = physicalSize >= 1 ? cast(int)(physicalSize + 0.5) : 1;
@@ -1605,7 +1641,11 @@ final class GpuRenderer : Renderer
             _atlasRowHeight = 0;
         }
         if (_atlasY + gh > atlasSize)
-            throw new RenderException("wgpu glyph atlas is full");
+        {
+            resetGlyphAtlas();
+            if (_atlasX + gw > atlasSize || _atlasY + gh > atlasSize)
+                throw new RenderException("wgpu glyph atlas is full");
+        }
         const uint pitch = alignUp(cast(uint) gw, 256);
         ubyte[] staged = new ubyte[](cast(ulong) pitch * gh);
         foreach (row; 0 .. bitmap.height)
