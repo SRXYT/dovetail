@@ -9,7 +9,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | Milestone | Scope | Status |
 | --------- | ----- | ------ |
 | **M0** | Foundation: toolchain, repo scaffold, license, docs, quality gates, hello-window binding spike | **Complete** |
-| **M1** | Core headless types: geometry, color, events, reactive signals, display list, renderer interface | Not started |
+| **M1** | Core headless types: geometry, color, events, reactive signals, display list, renderer interface | **Complete** |
 | **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | Not started |
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | Not started |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | Not started |
@@ -39,17 +39,34 @@ Acceptance: `./scripts/check.sh` passes locally and in CI; the hello example
 runs on macOS arm64; an AI or new contributor can read `README.md` and
 `docs/ai-rules.md` and know exactly how to build, test, and contribute.
 
-## M1 — Core (headless)
+## M1 — Core (headless) — Complete
 
-Geometry (`Vec2`, `Size`, `Rect`, `Insets`, `Constraints`), color/paint,
-event types, reactive primitives (`Signal!T`, computed values, batching,
-subscriptions), display-list command types, `Renderer` interface, and
-architecture tests enforcing module dependency rules. All pure D, no window
-or C dependency required to test.
+- [x] `dgui.geometry`: `Vec2`, `Size`, `Insets`, `Rect`, `Constraints` (tight,
+      loose, constrain, deflate) with boundary tests; 100% line coverage.
+- [x] `dgui.color`: `Color` (RGB8 conversion, alpha, premultiply) and `Paint`.
+- [x] `dgui.events`: pointer, wheel, key, text-input, and focus event types
+      plus `Modifiers`, `PointerButton`, `PointerPhase`, `Key`, `KeyAction`,
+      `FocusPhase`.
+- [x] `dgui.reactive`: `Signal!T`, `Computed!T` (lazy, dynamic dependencies,
+      chained computed values), `Subscription`, and `batch` with coalescing,
+      nested batches, re-entrant updates, and exception safety.
+- [x] `dgui.render.displaylist`: `DisplayList` and `Command`/`CommandKind`
+      (fill/stroke rects and rounded rects, clip push/pop, images).
+- [x] `dgui.render.renderer`: `Renderer` interface (`beginFrame`, `draw`,
+      `endFrame`) with a fake-backend contract test.
+- [x] Architecture tests (`dgui.internal.testing.architecture`) scanning
+      imports to enforce the layering table and C-interop quarantine.
+- [x] Coverage gate (`scripts/coverage.sh`, minimum 90%); measured **97.2%**
+      total (geometry/color/events/display-list/renderer 100%, reactive 97.3%).
+- [x] `dgui` package re-exports the core API; Ddoc on every public symbol;
+      dscanner style checks clean.
 
-Acceptance: `dub test` covers value types, constraint math, signal
-invalidation/batching, and dependency rules; `@safe` where possible;
-coverage measured.
+Notes: geometry, color, events, the display list, and the renderer interface
+use `@safe:` module attributes. `dgui.reactive` accepts arbitrary user
+delegates (listeners/evaluators) and is deliberately not `@safe`-attributed
+yet; revisit in M5.
+
+Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass.
 
 ## M2 — Layout
 

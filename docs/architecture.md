@@ -53,7 +53,7 @@ so these can be added without breaking changes.
    +------------------------------------------------------------+
 ```
 
-**Dependency rules** (to be enforced by an architecture test in M1):
+**Dependency rules** (enforced by `src/dgui/internal/testing/architecture.d`; every new public module needs a rule there):
 
 - `geometry`, `color`, `events`, `reactive` depend on nothing inside dgui.
 - `layout` depends only on geometry/color/text-measure interfaces.
@@ -94,12 +94,13 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.internal.c.cairo`         | ImportC bridge to Cairo headers                  | M0 |
 | `dgui.internal.c.freetype`      | ImportC bridge to FreeType headers               | M4 |
 | `dgui.internal.c.harfbuzz`      | ImportC bridge to HarfBuzz headers               | M4 |
-| `dgui.geometry`                 | `Vec2`, `Size`, `Rect`, `Insets`, `Constraints`  | M1 |
-| `dgui.color`                    | `Color`, `Paint`                                 | M1 |
-| `dgui.events`                   | Pointer/key/text/wheel/focus event types         | M1 |
-| `dgui.reactive`                 | `Signal!T`, `Computed`, batching, subscriptions  | M1 |
-| `dgui.render.displaylist`       | Display-list commands                            | M1 |
-| `dgui.render.renderer`          | `Renderer` interface                             | M1 |
+| `dgui.geometry`                 | `Vec2`, `Size`, `Rect`, `Insets`, `Constraints`  | Done (M1) |
+| `dgui.color`                    | `Color`, `Paint`                                 | Done (M1) |
+| `dgui.events`                   | Pointer/key/text/wheel/focus event types         | Done (M1) |
+| `dgui.reactive`                 | `Signal!T`, `Computed!T`, batching, subscriptions | Done (M1) |
+| `dgui.render.displaylist`       | Display-list commands                            | Done (M1) |
+| `dgui.render.renderer`          | `Renderer` interface                             | Done (M1) |
+| `dgui.internal.testing.architecture` | Import-scanning layering tests (unittest only) | Done (M1) |
 | `dgui.layout`                   | Layout protocol + `Row`/`Column`/`Stack`/...     | M2 |
 | `dgui.text`                     | Font faces, shaping, line breaking, measurement  | M4 |
 | `dgui.render.cairo`             | Cairo renderer backend                           | M4 |
@@ -157,14 +158,32 @@ glyph runs, never raw strings.
 - Changelog entries are added under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md)
   for every user-visible change.
 
-## Current status (M0)
+## Current status (M1)
 
-- `dgui` package scaffold with version constant and a sanity unittest.
-- ImportC binding modules for SDL3 and Cairo, verified by `examples/hello`.
-- The hello example creates a resizable HiDPI SDL3 window, renders an animated
-  frame with Cairo into a shared pixel buffer, and presents it through an
-  SDL3 streaming texture. `--frames=N` provides a bounded smoke run.
-- Toolchain verified: LDC 1.43.0 (DMD 2.113.0 frontend), dub 1.43.0, SDL3
-  3.4.22, Cairo 1.18.6 on macOS arm64.
-- Quality gates wired: `dfmt` format check, `dscanner --styleCheck`,
-  `dub test`, library and example builds, GitHub Actions CI.
+- M0 complete: repository scaffold, MIT license, docs, quality gates, CI
+  workflow, and the `examples/hello` SDL3 + Cairo spike (verified locally at
+  1440x880 physical pixels, 2x DPR).
+- M1 complete: headless core implemented and tested —
+  - `dgui.geometry`, `dgui.color`, `dgui.events`, `dgui.reactive`,
+    `dgui.render.displaylist`, `dgui.render.renderer`, all re-exported from
+    `dgui`.
+  - `dgui.reactive` provides `Signal!T` (value, `listen`, subscriptions),
+    `Computed!T` (lazy caching, dynamic dependency tracking, chained
+    computeds), and `batch` (deferred, coalesced notifications with nested
+    batches and exception-safe flushing). Reactive state is single-threaded
+    (thread-local module state).
+  - `dgui.render.displaylist` records `fillRect`, `strokeRect`,
+    `fillRoundedRect`, `strokeRoundedRect`, `pushClipRect`, `popClip`, and
+    `drawImage` commands as plain value types.
+  - `dgui.render.renderer` defines `Renderer` (`beginFrame`, `draw`,
+    `endFrame`); backends arrive in M4/M6.
+  - Architecture tests scan all `src/dgui/**/*.d` imports and enforce the
+    layering table plus C-interop quarantine (raw C headers only inside
+    `dgui.internal.c.*`; internal imports only from internal/platform/renderer
+    backend modules).
+- Coverage gate: `scripts/coverage.sh` (minimum 90%); measured 97.2% across
+  the M1 modules (geometry/color/events/display list/renderer at 100%).
+- Known note: `dgui.reactive` accepts arbitrary user delegates and is not
+  `@safe`-attributed yet; other core modules use `@safe:`.
+
+Next milestone: M2 — layout engine.

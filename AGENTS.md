@@ -10,6 +10,7 @@ The full rules are in [docs/ai-rules.md](docs/ai-rules.md); read
 ```sh
 ./scripts/check.sh                    # format check + dscanner + tests + builds
 ./scripts/format.sh                   # format D sources in place
+./scripts/coverage.sh                 # tests + coverage gate (>= 90%)
 dub test --compiler=ldc2              # unit tests
 (cd examples/hello && dub run --compiler=ldc2 -- --frames=60)
 ```
@@ -32,7 +33,9 @@ third-party D packages.
   to new D files.
 - Update `CHANGELOG.md` (`[Unreleased]`), the relevant docs, and an ADR in
   `docs/decisions/` for significant design decisions.
-- Current milestone is **M0** (see `docs/roadmap.md`).
+- Current milestone is **M1** (complete); next is M2 (see `docs/roadmap.md`).
+- Adding a new public module requires a layering rule in
+  `src/dgui/internal/testing/architecture.d`.
 
 ## Layout
 

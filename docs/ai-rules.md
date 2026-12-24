@@ -127,6 +127,7 @@ dscanner --styleCheck src examples
 dub test --compiler=ldc2         # unit tests
 dub build --compiler=ldc2        # library build
 (cd examples/hello && dub build --compiler=ldc2)
+./scripts/coverage.sh            # coverage gate (>= 90% executable lines)
 ./scripts/check.sh               # everything above
 DGUI_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames
 ```

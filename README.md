@@ -3,8 +3,9 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M0 — foundation.** The repository scaffold and Tier 1 toolchain
-> are in place; the framework's public API does not exist yet and will change
+> **Status: M1 — headless core.** Geometry, color, events, reactive signals,
+> the display list, and the renderer interface are implemented and tested.
+> There are no widgets or public windowing APIs yet, and the API will change
 > freely before 1.0. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
@@ -38,6 +39,7 @@ brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
 
 ```sh
 dub test --compiler=ldc2        # run the test suite
+./scripts/coverage.sh           # tests + line-coverage gate (>= 90%)
 dub build --compiler=ldc2       # build the dgui library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
 ```
@@ -50,7 +52,9 @@ Esc) to exit.
 
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
-| `src/dgui/package.d`    | Public API entry point                           |
+| `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive  |
+| `src/dgui/render/`      | Display list and renderer interface              |
 | `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
 | `examples/hello/`       | M0 hello-window spike                            |
 | `docs/architecture.md`  | Module map, data flow, and design rules          |

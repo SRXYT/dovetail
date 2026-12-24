@@ -10,6 +10,16 @@ and this project adheres to
 
 ### Added
 
+- **M1 headless core:** `dgui.geometry` (`Vec2`, `Size`, `Insets`, `Rect`,
+  `Constraints`), `dgui.color` (`Color`, `Paint`), `dgui.events` (pointer,
+  wheel, key, text-input, and focus event types), `dgui.reactive` (`Signal!T`,
+  `Computed!T`, subscriptions, batching), `dgui.render.displaylist`
+  (`DisplayList` and command types), and `dgui.render.renderer` (`Renderer`
+  interface).
+- Architecture test (`dgui.internal.testing.architecture`) enforcing module
+  layering and C-interop quarantine rules.
+- `scripts/coverage.sh` coverage gate (currently 97.2% line coverage across
+  core modules, minimum 90%).
 - **M0 foundation:** repository scaffold, MIT license (© 2026 Liam Pegus),
   README, architecture and roadmap documents, ADRs, contribution/community/
   security policies, and third-party license notes.

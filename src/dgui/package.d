@@ -13,7 +13,27 @@ module dgui;
 /// Framework version (Semantic Versioning; pre-1.0 until the API freezes).
 enum dguiVersion = "0.0.0";
 
+public import dgui.color;
+public import dgui.events;
+public import dgui.geometry;
+public import dgui.reactive;
+public import dgui.render.displaylist;
+public import dgui.render.renderer;
+
 unittest
 {
     assert(dguiVersion == "0.0.0");
+
+    // The package module re-exports the core API.
+    DisplayList list;
+    list.fillRect(Rect(0, 0, 10, 10), Paint.solid(Color.white));
+    assert(list.length == 1);
+
+    import std.conv : to;
+
+    auto counter = new Signal!int(0);
+    auto label = new Computed!string(() => "count: " ~ counter.value.to!string);
+    assert(label.value == "count: 0");
+    counter.value = 3;
+    assert(label.value == "count: 3");
 }
