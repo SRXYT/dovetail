@@ -12,7 +12,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M1** | Core headless types: geometry, color, events, reactive signals, display list, renderer interface | **Complete** |
 | **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | **Complete** |
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | **Complete** |
-| **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | Not started |
+| **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | **Complete** |
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | Not started |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | Not started |
 
@@ -123,15 +123,38 @@ Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass; event-log
 demo prints translated events and DPR/resize metrics; platform backend is the
 only code importing SDL bindings.
 
-## M4 — Rendering and text
+## M4 — Rendering and text — Complete
 
-Cairo backend (anti-aliased fills, rounded rects, strokes, basic gradients,
-clipping, transforms, images), FreeType glyph rasterization + HarfBuzz
-shaping, line breaking, PNG golden pipeline and `--update-goldens` helper.
+- [x] ImportC bindings for FreeType and HarfBuzz (with the project-owned
+      `harfbuzz_shim.h` exposing `hb.h` + `hb-ot.h`).
+- [x] `dgui.text`: `FontFace.load`, shaping through HarfBuzz (`shapeText`),
+      FreeType glyph rasterization (`rasterizeGlyph` → `GlyphBitmap`),
+      greedy word wrapping with hard breaks and `\n` handling, line metrics,
+      `TextException`. Tested with the bundled DejaVu Sans test font.
+- [x] Display-list extensions: `Mat2D` transforms (`pushTransform` /
+      `popTransform`), linear-gradient `Paint`, `drawText` with shaped glyph
+      runs, `drawImage`.
+- [x] `CairoRenderer` (`dgui.render.cairo`): anti-aliased fills, rounded
+      rects, strokes, gradients, clips, transforms, images (padded patterns),
+      cached A8 glyph masks; offscreen image mode and on-screen SDL3 texture
+      presentation with vsync; `savePng`, `RenderException` error handling.
+- [x] Golden-image pipeline: `expectGolden` (8/255 channel tolerance, 1%
+      mismatch budget), `scripts/update-goldens.sh`, committed goldens
+      (`shapes.png`, `text.png`, `text_hidpi.png`), DejaVu Sans test font and
+      license in `tests/fonts/`.
+- [x] Tests: unit tests for text/transforms/gradients/Cairo commands; golden
+      tests for shape/image and text/HiDPI scenes; Cairo on-screen integration
+      test under the SDL dummy driver. Coverage: total **95.2%**, Cairo
+      backend 88.2%, text 91.4%.
+- [x] `examples/render_demo`: animated on-screen dgui-rendered scene (shapes,
+      gradients, shaped text, transforms, clip) via SDL3.
+- [x] Render microbenchmark recorded: **2.81 ms/frame** for 300 frames at
+      1280x720 physical pixels @2x with gradients + shaped text (see
+      [docs/benchmarks.md](benchmarks.md)).
 
-Acceptance: golden-image tests pass for shapes and shaped text; offscreen
-rendering works headless; text shaping covered with a bundled test font;
-render microbenchmark baseline recorded.
+See [ADR 0005](decisions/0005-renderer-text-and-goldens.md) for the design
+and consequences. Acceptance: `./scripts/check.sh`, `./scripts/coverage.sh`,
+and golden tests pass; `examples/render_demo` presents real frames on macOS.
 
 ## M5 — UI runtime and public extension API
 

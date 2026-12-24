@@ -3,6 +3,7 @@
 dgui-test-library
 examples/*/hello
 examples/*/events
+examples/*/render_demo
 bench/dgui-layout-bench
 *.o
 *.obj

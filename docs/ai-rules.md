@@ -127,6 +127,32 @@ fully responsible for everything they submit.
   `std.range`, `static if`, `mixin`, `__traits`; prefer simple templates and
   `unittest` blocks over clever one-liners.
 
+## Text, rendering, and golden rules
+
+- Shaping and rasterization live in `dgui.text`; it is the only non-backend
+  public module allowed to import `dgui.internal.c.*`. HarfBuzz's `hb-ot.h`
+  is exposed through the project shim `src/dgui/internal/c/harfbuzz_shim.h`
+  (import path `dgui.internal.c.harfbuzz`), never include HarfBuzz headers
+  directly elsewhere. FreeType comes via `dgui.internal.c.freetype`.
+- Renderers consume `ShapedText` glyph runs, never raw strings; do not add
+  string-based text commands to the display list. `DisplayList.drawText`
+  accepts `const ShapedText` through the documented read-only `mutableText`
+  helper in `displaylist.d`; do not scatter const casts elsewhere.
+- Cairo backend methods implementing the `@safe` `Renderer` interface are
+  `@trusted`; all Cairo/SDL pointer calls stay inside `dgui.render.cairo`.
+  Clip/transform pushes must be balanced and properly nested in a `draw` call.
+- Paint gradients are `GradientStop[]` slices; do not mutate stops after
+  recording them in a display list.
+- Golden images under `tests/golden/` are generated artifacts. Never edit
+  them by hand; run `./scripts/update-goldens.sh`, inspect the PNGs, and
+  commit intentional changes together with the code change and an ADR/changelog
+  note when the scene or tolerance changes.
+- Golden tolerance (8/255 per channel, 1% pixel budget) is defined in
+  `src/dgui/internal/testing/golden.d`; do not weaken it to make a failing
+  test pass. Investigate rendering regressions instead.
+- Text tests and the demo use `tests/fonts/DejaVuSans.ttf` (test-only asset);
+  do not depend on OS-installed fonts in tests or goldens.
+
 ## Quality-gate commands
 
 ```sh
@@ -137,6 +163,7 @@ dub test --compiler=ldc2         # unit tests
 dub build --compiler=ldc2        # library build
 (cd examples/hello && dub build --compiler=ldc2)
 ./scripts/coverage.sh            # coverage gate (>= 90% executable lines)
+./scripts/update-goldens.sh      # rewrite golden PNGs after intentional render changes
 (cd bench && dub run -b release --compiler=ldc2)   # layout benchmark
 ./scripts/check.sh               # everything above
 DGUI_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames

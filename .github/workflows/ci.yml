@@ -25,7 +25,7 @@ jobs:
           dub --version
           dfmt --version
           dscanner --version
-          pkg-config --modversion sdl3 cairo
+          pkg-config --modversion sdl3 cairo freetype2 harfbuzz
 
       - name: Quality gates
         run: ./scripts/check.sh

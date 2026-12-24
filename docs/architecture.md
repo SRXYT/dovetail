@@ -62,8 +62,9 @@ so these can be added without breaking changes.
 - `render` depends on geometry/color; backends are swappable.
 - `ui`, `widgets`, `theme` depend on the public abstractions, never on
   `platform` or C headers directly.
-- `platform` and renderer backends are the only places allowed to import
-  `dgui.internal.c.*`. Public modules must never expose C types.
+- `platform` backends, renderer backends, and `dgui.text` are the only places
+  allowed to import `dgui.internal.c.*` (enforced by the architecture test).
+  Public modules must never expose C types.
 
 ## Frame pipeline
 
@@ -92,18 +93,19 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui` (`src/dgui/package.d`)   | Public API entry point, version                  | M0 |
 | `dgui.internal.c.sdl`           | ImportC bridge to SDL3 headers                   | M0 |
 | `dgui.internal.c.cairo`         | ImportC bridge to Cairo headers                  | M0 |
-| `dgui.internal.c.freetype`      | ImportC bridge to FreeType headers               | M4 |
-| `dgui.internal.c.harfbuzz`      | ImportC bridge to HarfBuzz headers               | M4 |
+| `dgui.internal.c.freetype`      | ImportC bridge to FreeType headers               | Done (M4) |
+| `dgui.internal.c.harfbuzz`      | ImportC bridge to HarfBuzz (`hb.h` + `hb-ot.h` shim) | Done (M4) |
 | `dgui.geometry`                 | `Vec2`, `Size`, `Rect`, `Insets`, `Constraints`  | Done (M1) |
 | `dgui.color`                    | `Color`, `Paint`                                 | Done (M1) |
 | `dgui.events`                   | Pointer/key/text/wheel/focus event types         | Done (M1) |
 | `dgui.reactive`                 | `Signal!T`, `Computed!T`, batching, subscriptions | Done (M1) |
-| `dgui.render.displaylist`       | Display-list commands                            | Done (M1) |
-| `dgui.render.renderer`          | `Renderer` interface                             | Done (M1) |
+| `dgui.render.displaylist`       | Display-list commands (shapes, gradients, text, transforms, images) | Done (M1/M4) |
+| `dgui.render.renderer`          | `Renderer` interface, `RenderException`          | Done (M1/M4) |
 | `dgui.internal.testing.architecture` | Import-scanning layering tests (unittest only) | Done (M1) |
 | `dgui.layout`                   | Layout protocol, `Row`/`Column`/`Stack`/`Padding`/`Align`/`SizedBox`/`Scroll`/`Expanded`, `TextMeasurer`/`TextBlock` | Done (M2) |
-| `dgui.text`                     | Font faces, shaping, line breaking, measurement  | M4 |
-| `dgui.render.cairo`             | Cairo renderer backend                           | M4 |
+| `dgui.text`                     | `FontFace`, `TextStyle`, `ShapedText`, `shapeText`, `GlyphBitmap`, wrapping | Done (M4) |
+| `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
+| `dgui.internal.testing.golden`  | Golden PNG comparison helper (unittest only)     | Done (M4) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
 | `dgui.ui`                       | Components, reconciliation, build owner, focus   | M5 |
@@ -115,9 +117,47 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 ## Text
 
 Text is a first-class subsystem, not an afterthought. FreeType rasterizes
-glyphs; HarfBuzz shapes text (so ligatures and complex scripts work from the
-start); dgui owns line breaking and layout. The renderer receives shaped
-glyph runs, never raw strings.
+glyphs; HarfBuzz shapes text (so ligatures work from the start); dgui owns
+line breaking and layout. The renderer receives shaped glyph runs, never raw
+strings.
+
+M4 implementation (`dgui.text`):
+
+- `FontFace.load(path)` loads the face for both FreeType (`FT_New_Face`) and
+  HarfBuzz (`hb_blob_create_from_file`, `hb_face_create`, `hb_font_create`,
+  `hb_ot_font_set_funcs`, scale = upem). `ascent`, `descent`, `lineHeight`
+  derive line metrics from the face's font units; `rasterizeGlyph(glyphId,
+  sizePx)` returns a `GlyphBitmap` (8-bit coverage + left/top bearings).
+- `TextStyle` pairs a face with a logical-pixel size. `shapeText(style,
+  text, maxWidth)` returns a `ShapedText` with positioned `PlacedGlyph`s,
+  width, height, and first-line baseline. Wrapping is greedy on ASCII spaces
+  with hard breaks inside over-long words at UTF-8 codepoint boundaries and
+  explicit `\n` hard lines; `maxWidth == infinity` disables wrapping. Full
+  UAX #14 line breaking and bidi are out of scope for 0.1.
+- HarfBuzz headers are included through the project shim
+  `src/dgui/internal/c/harfbuzz_shim.h` (because `hb-ot.h` has a hyphen and
+  cannot name a D module); `dgui.internal.c.harfbuzz` re-exports it.
+- The Cairo backend caches A8 alpha surfaces per (face cache id, integer
+  pixel height, glyph id) and renders each glyph with `cairo_mask_surface`.
+  Gradient text paints fall back to their solid color in M4.
+
+## Rendering backend (M4)
+
+- `CairoRenderer` executes a `DisplayList` in logical pixels; `beginFrame`
+  allocates/clears an ARGB32 image surface at the physical pixel size and
+  applies `cairo_scale(dpr, dpr)`. Offscreen mode exposes `savePng` and
+  package-scoped `framePixels`/`framePixelSize` for golden tests. On-screen
+  mode creates an `SDL_Renderer` + streaming texture for the `SdlPlatform`
+  window and presents in `endFrame` (vsync toggle).
+- Paint: solid colors and linear gradients. Transforms: `Mat2D` (2D affine)
+  via `pushTransform`/`popTransform`. Clip and transform pushes share one
+  nested state stack and must be balanced within a `draw` call.
+- Images: `addImage(width, height, rgba)` premultiplies RGBA8 into Cairo
+  ARGB32 and returns an opaque handle; `drawImage` clips to the destination
+  rect and samples with `CAIRO_EXTEND_PAD` so bilinear filtering does not fade
+  borders.
+- `RenderException` reports invalid frame lifecycle, SDL failures, and bad
+  image data. Unknown image IDs / empty rects are skipped defensively.
 
 ## C interop rules
 
@@ -143,7 +183,14 @@ glyph runs, never raw strings.
   `HeadlessPlatform` (injected events, simulated resize/DPR, in-memory
   clipboard/cursor); `SdlPlatform` integration tests run headlessly under
   SDL's dummy video driver (`SDL_VIDEO_DRIVER=dummy`) with raw SDL events
-  pushed via `SDL_PushEvent`.
+  pushed via `SDL_PushEvent`. `CairoRenderer` on-screen mode is also
+  integration-tested under the dummy driver.
+- Golden-image tests (`dgui.internal.testing.render_tests`) render scenes
+  offscreen with Cairo and compare against `tests/golden/*.png` via
+  `dgui.internal.testing.golden.expectGolden` (8/255 per-channel tolerance,
+  1% pixel mismatch budget). Update goldens only through
+  `scripts/update-goldens.sh`; the test font is the repository-owned DejaVu
+  Sans asset in `tests/fonts/` for determinism.
 - The frame scheduler and clock are injectable; tests never sleep or depend on
   wall-clock time.
 - Golden tests render a DisplayList offscreen through Cairo (PNG) and compare
@@ -162,33 +209,29 @@ glyph runs, never raw strings.
 - Changelog entries are added under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md)
   for every user-visible change.
 
-## Current status (M3)
+## Current status (M4)
 
-- M0 complete: scaffold, MIT license, docs, quality gates, CI, and the
-  `examples/hello` SDL3 + Cairo spike.
-- M1 complete: headless core — geometry, color, events, reactive signals,
-  display list, renderer interface.
-- M2 complete: layout engine (`dgui.layout`: `LayoutNode` protocol, `Row`,
-  `Column`, `Stack`, `Padding`, `Align`, `SizedBox`, `Expanded`, `Scroll`,
-  `TextMeasurer`/`TextBlock`); benchmark baseline 8.4 µs/pass.
-- M3 complete: platform layer —
-  - `dgui.platform`: `Platform` interface, `WindowSpec`, `PlatformEvent` /
-    `PlatformEventKind`, `CursorShape`, `PlatformException`,
-    `FrameScheduler` (coalescing on-demand requests + continuous mode), and
-    `HeadlessPlatform` (in-memory test double).
-  - `dgui.platform.sdl.SdlPlatform`: SDL3 window lifecycle; logical vs
-    physical size and DPR (`pixels / logical`); coalesced `resized` events;
-    pointer (move/down/up, buttons, click counts, modifiers), wheel
-    (y-inverted to positive-down), key mapping for non-text keys with
-    modifiers/repeat, UTF-8 `TextInputEvent`, focus events, quit; clipboard;
-    lazy `SDL_SYSTEM_CURSOR_*` cache; `waitEvents` without consuming events.
-  - `@safe` `Platform` interface implemented by `@trusted` SDL methods; raw
-    SDL types appear only inside `dgui.platform.sdl` (window pointer via
-    `package(dgui)` accessor for the M4 renderer backend and tests).
-  - Tests: HeadlessPlatform/FrameScheduler unittests plus SdlPlatform
-    integration tests under the SDL dummy driver; total coverage 96.8%,
-    platform package 100%, SDL backend 91.6%.
-  - `examples/events` prints translated platform events and DPR/resize
-    metrics (see [ADR 0004](decisions/0004-platform-backend-sdl3.md)).
+- M0–M3 complete: scaffold/quality gates, headless core, layout engine,
+  platform layer (SDL3 backend + HeadlessPlatform + FrameScheduler).
+- M4 complete: rendering and text —
+  - `dgui.text`: `FontFace` (FreeType + HarfBuzz), `TextStyle`, `ShapedText`,
+    `PlacedGlyph`, `shapeText` (greedy word wrap, hard breaks, `\n`), and
+    `GlyphBitmap` rasterization; `TextException` error handling; ImportC
+    bindings for FreeType and HarfBuzz (with `harfbuzz_shim.h`).
+  - Display list: `Mat2D` transforms (`pushTransform`/`popTransform`),
+    solid/linear-gradient `Paint`, `drawImage`, and `drawText` shaped runs.
+  - `dgui.render.cairo.CairoRenderer`: anti-aliased fills/strokes, rounded
+    rects, gradients, clips, transforms, padded image patterns, cached A8
+    glyph masks; offscreen PNG output and on-screen SDL3 texture presentation
+    with vsync; `RenderException` error handling.
+  - Golden-image pipeline (`tests/golden/shapes.png`, `text.png`,
+    `text_hidpi.png`), `scripts/update-goldens.sh`, DejaVu Sans test font with
+    license, golden helper with 8/255 channel + 1% pixel tolerance.
+  - `examples/render_demo` animated scene; render microbenchmark **2.81
+    ms/frame** at 1280x720 physical @2x; total test coverage **95.2%**
+    (Cairo backend 88.2%, text 91.4%).
+  - See [ADR 0005](decisions/0005-renderer-text-and-goldens.md) and
+    [docs/benchmarks.md](benchmarks.md).
 
-Next milestone: M4 — Cairo renderer, FreeType/HarfBuzz text, golden images.
+Next milestone: M5 — UI runtime (components, reconciliation, focus, theme,
+widgets, `dgui.testing`, public custom-widget/paint API).

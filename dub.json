@@ -11,9 +11,11 @@
 	"dflags-ldc": [
 		"-I=/opt/homebrew/include",
 		"-I=/opt/homebrew/include/cairo",
+		"-I=/opt/homebrew/include/freetype2/freetype",
 		"-P-I/opt/homebrew/include",
 		"-P-I/opt/homebrew/include/cairo",
+		"-P-I/opt/homebrew/include/freetype2",
 		"-L-L/opt/homebrew/lib"
 	],
-	"libs": ["SDL3", "cairo"]
+	"libs": ["SDL3", "cairo", "freetype", "harfbuzz"]
 }

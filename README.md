@@ -3,13 +3,12 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M3 — platform layer.** Geometry, color, events, reactive signals,
-> the display list, renderer interface, the layout engine, and the platform
-> layer (`dgui.platform` with `SdlPlatform` + `HeadlessPlatform`, clipboard,
-> cursors, HiDPI/DPR handling, and frame scheduling) are implemented and
-> tested. Widgets, reconciliation, and the renderer/text subsystems are still
-> ahead, and the API will change freely before 1.0. See
-> [docs/roadmap.md](docs/roadmap.md).
+> **Status: M4 — rendering and text.** Headless core, layout engine, platform
+> layer, Cairo renderer backend, FreeType/HarfBuzz text shaping and wrapping,
+> gradient/transform/image display lists, golden-image tests, and an animated
+> on-screen demo (`examples/render_demo`) are implemented and tested. Widgets,
+> reconciliation, and the public UI runtime are next; the API will change
+> freely before 1.0. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
 
@@ -46,7 +45,8 @@ dub test --compiler=ldc2        # run the test suite
 dub build --compiler=ldc2       # build the dgui library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
 cd examples/events && dub run --compiler=ldc2    # event-log demo (Esc quits)
-cd bench && dub run -b release --compiler=ldc2   # layout microbenchmark
+cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
+cd bench && dub run -b release --compiler=ldc2   # layout + render benchmarks
 ```
 
 `examples/hello` is the M0 spike: an SDL3 window presenting an animated,
@@ -62,7 +62,10 @@ Esc) to exit.
 | `src/dgui/render/`      | Display list and renderer interface              |
 | `src/dgui/platform/`    | `Platform` interface, `HeadlessPlatform`, SDL3 backend |
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
-| `bench/`                | Layout microbenchmark (not part of the library)  |
+| `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
+| `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
+| `tests/fonts/`          | DejaVu Sans test-only font + license             |
+| `bench/`                | Layout and render microbenchmarks                |
 | `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
 | `examples/hello/`       | M0 hello-window spike                            |
 | `docs/architecture.md`  | Module map, data flow, and design rules          |
@@ -78,7 +81,8 @@ Esc) to exit.
 ```
 
 This runs the format check (`scripts/format.sh --check`),
-`dscanner --styleCheck`, `dub test`, the library build, and the example build.
+`dscanner --styleCheck`, `dub test` (including golden-image tests), the
+library build, and every example build.
 Set `DGUI_SMOKE=1` to also launch the hello window for three frames. CI runs
 the same gates on macOS with LDC.
 

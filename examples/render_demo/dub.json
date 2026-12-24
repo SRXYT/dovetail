@@ -1,0 +1,12 @@
+{
+	"name": "render_demo",
+	"description": "M4 renderer demo: Cairo + FreeType + HarfBuzz rendered scene on screen.",
+	"authors": ["Liam Pegus"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../.." }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}

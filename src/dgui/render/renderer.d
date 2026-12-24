@@ -15,6 +15,16 @@ import dgui.render.displaylist : DisplayList;
 
 @safe:
 
+/// Error raised when a rendering backend cannot create or present a frame.
+final class RenderException : Exception
+{
+    /// Creates a render exception with `message`.
+    this(string message, string file = __FILE__, size_t line = __LINE__, Throwable next = null) @safe
+    {
+        super(message, file, line, next);
+    }
+}
+
 /**
  * Rendering backend contract.
  *

@@ -10,6 +10,8 @@
  */
 module dgui.geometry;
 
+import std.math : PI, cos, sin;
+
 @safe:
 
 /// A 2D position or displacement in logical pixels.
@@ -264,6 +266,70 @@ struct Constraints
     }
 }
 
+/**
+ * A 2D affine transform stored as a 2x3 matrix:
+ *
+ *     x' = a*x + c*y + tx
+ *     y' = b*x + d*y + ty
+ *
+ * Composition (`lhs * rhs`) applies `rhs` first, then `lhs`. `apply` maps a
+ * point through the transform. The identity transform has `a = d = 1` and all
+ * other fields zero.
+ */
+struct Mat2D
+{
+    /// Horizontal scale / cosine term (`m11`).
+    double a = 1;
+    /// Vertical shear term (`m12`).
+    double b = 0;
+    /// Horizontal shear term (`m21`).
+    double c = 0;
+    /// Vertical scale / cosine term (`m22`).
+    double d = 1;
+    /// Horizontal translation.
+    double tx = 0;
+    /// Vertical translation.
+    double ty = 0;
+
+    /// The identity transform.
+    enum Mat2D identity = Mat2D(1, 0, 0, 1, 0, 0);
+
+    /// Translation by `(x, y)`.
+    static Mat2D translation(double x, double y)
+    {
+        return Mat2D(1, 0, 0, 1, x, y);
+    }
+
+    /// Non-uniform scaling around the origin.
+    static Mat2D scaling(double sx, double sy)
+    {
+        return Mat2D(sx, 0, 0, sy, 0, 0);
+    }
+
+    /// Clockwise rotation (in screen coordinates, positive y down) by
+    /// `radians` around the origin.
+    static Mat2D rotation(double radians)
+    {
+        const double cs = cos(radians);
+        const double sn = sin(radians);
+        return Mat2D(cs, sn, -sn, cs, 0, 0);
+    }
+
+    /// Applies this transform to `point`.
+    Vec2 apply(Vec2 point) const
+    {
+        return Vec2(a * point.x + c * point.y + tx, b * point.x + d * point.y + ty);
+    }
+
+    /// Composition: `(this * rhs)` applies `rhs` first, then `this`.
+    Mat2D opBinary(string op : "*")(Mat2D rhs) const
+    {
+        return Mat2D(a * rhs.a + c * rhs.b, b * rhs.a + d * rhs.b,
+                a * rhs.c + c * rhs.d, b * rhs.c + d * rhs.d,
+                a * rhs.tx + c * rhs.ty + tx, b * rhs.tx + d * rhs.ty + ty);
+    }
+}
+
 private double clampDouble(double value, double low, double high) @safe
 {
     if (value < low)
@@ -361,4 +427,40 @@ unittest
     assert(squashed.isValid);
     assert(Constraints(0, double.infinity, 0, double.infinity)
             .deflate(Insets(5, 5, 5, 5)).maxWidth == double.infinity);
+}
+
+unittest
+{
+    bool near(double actual, double expected, double epsilon = 1e-9)
+    {
+        const double diff = actual - expected;
+        return diff < epsilon && diff > -epsilon;
+    }
+
+    // Identity.
+    assert(Mat2D.identity.apply(Vec2(3, 4)) == Vec2(3, 4));
+    assert(Mat2D.init == Mat2D.identity);
+
+    // Translation.
+    const t = Mat2D.translation(10, -5);
+    assert(t.apply(Vec2(1, 2)) == Vec2(11, -3));
+
+    // Scaling.
+    const s = Mat2D.scaling(2, 3);
+    assert(s.apply(Vec2(4, 5)) == Vec2(8, 15));
+
+    // Rotation by 90 degrees: (1, 0) maps to (0, 1) with positive y down.
+    const r = Mat2D.rotation(PI / 2);
+    const rotated = r.apply(Vec2(1, 0));
+    assert(near(rotated.x, 0));
+    assert(near(rotated.y, 1));
+    assert(near(r.apply(Vec2(0, 1)).x, -1));
+
+    // Composition applies rhs first, then lhs.
+    const combined = t * s;
+    assert(combined.apply(Vec2(2, 3)) == Vec2(14, 4));
+    assert((t * s).apply(Vec2(2, 3)) == t.apply(s.apply(Vec2(2, 3))));
+    assert((r * t).apply(Vec2(1, 0)) == r.apply(t.apply(Vec2(1, 0))));
+    assert(Mat2D.identity * t == t);
+    assert(t * Mat2D.identity == t);
 }

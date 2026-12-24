@@ -233,27 +233,35 @@ version (unittest)
         case "dgui":
             return [
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-                "dgui.layout", "dgui.platform", "dgui.render.displaylist",
-                "dgui.render.renderer"
+                "dgui.layout", "dgui.text", "dgui.platform",
+                "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
         case "dgui.color":
-            return [];
+            return ["dgui.geometry"];
         case "dgui.events":
             return ["dgui.geometry"];
         case "dgui.reactive":
             return [];
         case "dgui.layout":
             return ["dgui.geometry"];
+        case "dgui.text":
+            return ["dgui.geometry"];
         case "dgui.platform":
             return ["dgui.events", "dgui.geometry"];
         case "dgui.platform.sdl":
             return ["dgui.events", "dgui.geometry", "dgui.platform"];
         case "dgui.render.displaylist":
-            return ["dgui.geometry", "dgui.color"];
+            return ["dgui.geometry", "dgui.color", "dgui.text"];
         case "dgui.render.renderer":
             return ["dgui.geometry", "dgui.color", "dgui.render.displaylist"];
+        case "dgui.render.cairo":
+            return [
+                "dgui.color", "dgui.geometry", "dgui.platform",
+                "dgui.platform.sdl", "dgui.render.displaylist",
+                "dgui.render.renderer", "dgui.text"
+            ];
         default:
             return null;
         }
@@ -269,7 +277,8 @@ version (unittest)
     private bool mayUseInternal(string moduleName)
     {
         return moduleName.startsWith("dgui.internal.") || moduleName.startsWith("dgui.platform.")
-            || moduleName == "dgui.render.cairo" || moduleName == "dgui.render.gpu";
+            || moduleName == "dgui.text" || moduleName == "dgui.render.cairo"
+            || moduleName == "dgui.render.gpu";
     }
 
     private bool isRawCImport(string imported)
@@ -369,8 +378,8 @@ version (unittest)
         assert(foundPackage);
         foreach (expected; [
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-            "dgui.layout", "dgui.platform", "dgui.render.displaylist",
-            "dgui.render.renderer"
+            "dgui.layout", "dgui.text", "dgui.platform",
+            "dgui.render.displaylist", "dgui.render.renderer"
         ])
         {
             assert(packageInfo.imports.canFind(expected), format("dgui must import %s", expected));

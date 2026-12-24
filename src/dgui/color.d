@@ -9,6 +9,8 @@
  */
 module dgui.color;
 
+import dgui.geometry : Vec2;
+
 @safe:
 
 /**
@@ -60,21 +62,63 @@ struct Color
     enum Color blue = Color(0, 0, 1, 1);
 }
 
+/// Which kind of paint a {@link Paint} describes.
+enum PaintKind
+{
+    /// A single solid color.
+    solid,
+    /// A linear gradient between two points and its color stops.
+    linearGradient,
+}
+
+/// One color stop of a gradient paint.
+struct GradientStop
+{
+    /// Position along the gradient, 0 at the start and 1 at the end.
+    double offset = 0;
+    /// Color at this stop (straight alpha).
+    Color color;
+}
+
 /**
- * Describes how a shape is filled or stroked.
+ * Describes how a shape is filled, stroked, or text is drawn.
  *
- * M1 supports solid colors only; gradients and other paint kinds extend this
- * type when the renderer needs them.
+ * M4 supports solid colors and linear gradients. Gradient endpoints are in
+ * the same logical coordinate space as the shape being painted. Stops must be
+ * ordered by offset and contain at least two entries for gradients.
  */
 struct Paint
 {
-    /// The solid color of the paint.
+    /// Solid color (also used as the fallback color for gradient paints).
     Color color = Color.black;
+    /// Which paint interpretation applies.
+    PaintKind kind = PaintKind.solid;
+    /// Gradient start point (logical pixels) for `linearGradient`.
+    Vec2 start;
+    /// Gradient end point (logical pixels) for `linearGradient`.
+    Vec2 end;
+    /// Gradient color stops for `linearGradient`.
+    GradientStop[] stops;
 
     /// Creates a solid-color paint.
     static Paint solid(Color color)
     {
-        return Paint(color);
+        Paint paint;
+        paint.color = color;
+        return paint;
+    }
+
+    /// Creates a linear gradient from `start` to `end` with `stops`.
+    static Paint linearGradient(Vec2 start, Vec2 end, GradientStop[] stops)
+    {
+        assert(stops.length >= 2, "dgui.color: a gradient needs at least two stops");
+        Paint paint;
+        paint.kind = PaintKind.linearGradient;
+        paint.color = stops[0].color;
+        paint.start = start;
+        paint.end = end;
+        paint.stops = stops;
+        return paint;
     }
 }
 
@@ -110,4 +154,18 @@ unittest
     // Paint.
     assert(Paint.solid(Color.red).color == Color.red);
     assert(Paint.init.color == Color.black);
+
+    // Linear gradient paints.
+    const gradient = Paint.linearGradient(Vec2(0, 0), Vec2(100, 0),
+            [GradientStop(0.0, Color.red), GradientStop(1.0, Color.blue)]);
+    assert(gradient.kind == PaintKind.linearGradient);
+    assert(gradient.start == Vec2(0, 0));
+    assert(gradient.end == Vec2(100, 0));
+    assert(gradient.stops.length == 2);
+    assert(gradient.stops[0].color == Color.red);
+    assert(gradient.stops[1].color == Color.blue);
+    assert(gradient.color == Color.red);
+    assert(Paint.solid(Color.green).kind == PaintKind.solid);
+    assert(Paint.init.kind == PaintKind.solid);
+    assert(Paint.init.stops.length == 0);
 }

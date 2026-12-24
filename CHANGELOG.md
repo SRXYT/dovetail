@@ -10,6 +10,20 @@ and this project adheres to
 
 ### Added
 
+- **M4 rendering and text:** `dgui.text` (`FontFace`, `TextStyle`,
+  `ShapedText`, `PlacedGlyph`, `shapedText`/`shapeText`, `GlyphBitmap`,
+  `TextException`) with HarfBuzz shaping, FreeType rasterization, greedy line
+  wrapping, and DejaVu Sans test font; display-list transforms (`Mat2D`,
+  `pushTransform`/`popTransform`), linear-gradient paints, `drawImage`, and
+  `drawText` shaped-glyph runs; `dgui.render.cairo.CairoRenderer` with
+  offscreen/on-screen modes (SDL3 texture presentation + vsync), glyph cache,
+  padded image drawing, `savePng`, `RenderException`.
+- Golden-image test pipeline (`expectGolden`, `tests/golden/*.png`,
+  `scripts/update-goldens.sh`, 8/255 tolerance / 1% mismatch budget).
+- `examples/render_demo` animated on-screen scene.
+- Render microbenchmark: 2.81 ms/frame at 1280x720 physical @2x (see
+  `docs/benchmarks.md`); total test coverage 95.2%.
+- ImportC bindings for FreeType and HarfBuzz (`harfbuzz_shim.h`).
 - **M3 platform layer:** `dgui.platform` (`Platform`, `WindowSpec`,
   `PlatformEvent`/`PlatformEventKind`, `CursorShape`, `PlatformException`,
   `FrameScheduler`, `HeadlessPlatform`) and `dgui.platform.sdl.SdlPlatform`

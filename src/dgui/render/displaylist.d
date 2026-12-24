@@ -3,8 +3,9 @@
  * UI runtime and executed by a {@link dgui.render.renderer.Renderer}.
  *
  * Coordinates are logical pixels; the renderer maps them to physical pixels
- * using the frame's device pixel ratio. Commands are plain value types with
- * no GC references so backends can consume them cheaply.
+ * using the frame's device pixel ratio. Commands are value types; commands
+ * that draw text or gradients reference immutable-by-convention GC data
+ * (shaped glyph runs, gradient stops) owned by the caller.
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT
@@ -12,7 +13,8 @@
 module dgui.render.displaylist;
 
 import dgui.color : Paint;
-import dgui.geometry : Rect;
+import dgui.geometry : Mat2D, Rect, Vec2;
+import dgui.text : ShapedText;
 
 @safe:
 
@@ -29,10 +31,16 @@ enum CommandKind
     strokeRoundedRect,
     /// Intersect the current clip region with a rectangle.
     pushClipRect,
-    /// Restore the clip region saved by the matching `pushClipRect`.
+    /// Restore the clip/transform state saved by the matching push command.
     popClip,
+    /// Push a saved state and apply an affine transform.
+    pushTransform,
+    /// Restore the state saved by the matching `pushTransform`.
+    popTransform,
     /// Draw a backend-owned image into a destination rectangle.
     drawImage,
+    /// Draw a shaped glyph run with its baseline positions already applied.
+    drawText,
 }
 
 /**
@@ -40,15 +48,23 @@ enum CommandKind
  *
  * Which fields are meaningful depends on `kind`:
  *
- * | Kind                 | Fields used                          |
- * | -------------------- | ------------------------------------ |
- * | `fillRect`           | `rect`, `paint`                      |
- * | `strokeRect`         | `rect`, `paint`, `lineWidth`         |
- * | `fillRoundedRect`    | `rect`, `radius`, `paint`            |
- * | `strokeRoundedRect`  | `rect`, `radius`, `paint`, `lineWidth` |
- * | `pushClipRect`       | `rect`                               |
- * | `popClip`            | none                                 |
- * | `drawImage`          | `imageId`, `srcRect`, `rect`         |
+ * | Kind                | Fields used                            |
+ * | ------------------- | -------------------------------------- |
+ * | `fillRect`          | `rect`, `paint`                        |
+ * | `strokeRect`        | `rect`, `paint`, `lineWidth`           |
+ * | `fillRoundedRect`   | `rect`, `radius`, `paint`              |
+ * | `strokeRoundedRect` | `rect`, `radius`, `paint`, `lineWidth` |
+ * | `pushClipRect`      | `rect`                                 |
+ * | `popClip`           | none                                   |
+ * | `pushTransform`     | `transform`                            |
+ * | `popTransform`      | none                                   |
+ * | `drawImage`         | `imageId`, `srcRect`, `rect`           |
+ * | `drawText`          | `text`, `origin`, `paint`              |
+ *
+ * Clip and transform pushes must be properly nested (a pop restores the most
+ * recent push of either kind) and balanced within one `Renderer.draw` call.
+ * Paint may be a solid color or a linear gradient; text uses the paint's
+ * solid `color` (gradient text paints are treated as solid in M4).
  */
 struct Command
 {
@@ -59,13 +75,19 @@ struct Command
     /// Source rectangle in image pixels for `drawImage`.
     Rect srcRect;
     /// Corner radius in logical pixels for rounded-rectangle commands.
-    double radius;
+    double radius = 0;
     /// Stroke width in logical pixels for stroke commands.
-    double lineWidth;
+    double lineWidth = 0;
     /// Fill or stroke paint for drawing commands.
     Paint paint;
     /// Opaque backend image handle for `drawImage`.
     uint imageId;
+    /// Affine transform for `pushTransform`.
+    Mat2D transform;
+    /// Text origin (top-left of the text box) in logical pixels for `drawText`.
+    Vec2 origin;
+    /// Shaped glyph run for `drawText`.
+    ShapedText text;
 }
 
 /**
@@ -109,24 +131,38 @@ struct DisplayList
         _commands.reserve(commandCount);
     }
 
-    /// Appends a solid-filled rectangle.
+    /// Appends a filled rectangle.
     void fillRect(Rect rect, Paint paint)
     {
-        _commands ~= Command(CommandKind.fillRect, rect, Rect.init, 0, 0, paint, 0);
+        Command command;
+        command.kind = CommandKind.fillRect;
+        command.rect = rect;
+        command.paint = paint;
+        _commands ~= command;
     }
 
     /// Appends a stroked rectangle outline with `lineWidth` in logical pixels.
     void strokeRect(Rect rect, Paint paint, double lineWidth = 1.0)
     {
         assert(lineWidth > 0, "dgui.render.displaylist: lineWidth must be positive");
-        _commands ~= Command(CommandKind.strokeRect, rect, Rect.init, 0, lineWidth, paint, 0);
+        Command command;
+        command.kind = CommandKind.strokeRect;
+        command.rect = rect;
+        command.paint = paint;
+        command.lineWidth = lineWidth;
+        _commands ~= command;
     }
 
-    /// Appends a solid-filled rounded rectangle.
+    /// Appends a filled rounded rectangle.
     void fillRoundedRect(Rect rect, double radius, Paint paint)
     {
         assert(radius >= 0, "dgui.render.displaylist: radius must be non-negative");
-        _commands ~= Command(CommandKind.fillRoundedRect, rect, Rect.init, radius, 0, paint, 0);
+        Command command;
+        command.kind = CommandKind.fillRoundedRect;
+        command.rect = rect;
+        command.radius = radius;
+        command.paint = paint;
+        _commands ~= command;
     }
 
     /// Appends a stroked rounded-rectangle outline.
@@ -134,52 +170,121 @@ struct DisplayList
     {
         assert(radius >= 0, "dgui.render.displaylist: radius must be non-negative");
         assert(lineWidth > 0, "dgui.render.displaylist: lineWidth must be positive");
-        _commands ~= Command(CommandKind.strokeRoundedRect, rect, Rect.init,
-                radius, lineWidth, paint, 0);
+        Command command;
+        command.kind = CommandKind.strokeRoundedRect;
+        command.rect = rect;
+        command.radius = radius;
+        command.paint = paint;
+        command.lineWidth = lineWidth;
+        _commands ~= command;
     }
 
     /// Intersects the current clip region with `rect`.
     void pushClipRect(Rect rect)
     {
-        _commands ~= Command(CommandKind.pushClipRect, rect, Rect.init, 0, 0, Paint.init, 0);
+        Command command;
+        command.kind = CommandKind.pushClipRect;
+        command.rect = rect;
+        _commands ~= command;
     }
 
-    /// Restores the clip region saved by the matching `pushClipRect`.
+    /// Restores the state saved by the matching push (clip or transform).
     void popClip()
     {
-        _commands ~= Command(CommandKind.popClip, Rect.init, Rect.init, 0, 0, Paint.init, 0);
+        Command command;
+        command.kind = CommandKind.popClip;
+        _commands ~= command;
+    }
+
+    /// Applies `transform` in logical coordinates until the matching pop.
+    void pushTransform(Mat2D transform)
+    {
+        Command command;
+        command.kind = CommandKind.pushTransform;
+        command.transform = transform;
+        _commands ~= command;
+    }
+
+    /// Restores the state saved by the matching push (transform or clip).
+    void popTransform()
+    {
+        Command command;
+        command.kind = CommandKind.popTransform;
+        _commands ~= command;
     }
 
     /// Draws a backend image (`imageId`) from `srcRect` (image pixels) into
     /// `dstRect` (logical pixels).
     void drawImage(uint imageId, Rect srcRect, Rect dstRect)
     {
-        _commands ~= Command(CommandKind.drawImage, dstRect, srcRect, 0, 0, Paint.init, imageId);
+        Command command;
+        command.kind = CommandKind.drawImage;
+        command.imageId = imageId;
+        command.srcRect = srcRect;
+        command.rect = dstRect;
+        _commands ~= command;
     }
+
+    /// Draws a shaped glyph run at `origin` (top-left of the text box).
+    /// Accepts both mutable and const shaped text; the list only reads it.
+    void drawText(const ShapedText text, Vec2 origin, Paint paint)
+    {
+        Command command;
+        command.kind = CommandKind.drawText;
+        command.text = mutableText(text);
+        command.origin = origin;
+        command.paint = paint;
+        _commands ~= command;
+    }
+}
+
+/**
+ * Returns a mutable-view copy of `text` for storage in a command.
+ *
+ * Trusted because ShapedText is treated as read-only by the display list:
+ * renderers only read glyph positions and use the font face as a cache key;
+ * the underlying face instance is owned mutably by the application.
+ */
+private ShapedText mutableText(const ShapedText text) @trusted
+{
+    return cast(ShapedText) text;
 }
 
 unittest
 {
-    import dgui.color : Color;
+    import dgui.color : Color, GradientStop, PaintKind;
+    import dgui.geometry : Mat2D;
+    import dgui.text : PlacedGlyph;
 
     DisplayList list;
     assert(list.empty);
     assert(list.length == 0);
     assert(list.commands.length == 0);
 
-    const red = Paint.solid(Color.red);
-    const blue = Paint.solid(Color.blue);
+    auto red = Paint.solid(Color.red);
+    auto blue = Paint.solid(Color.blue);
+    auto gradient = Paint.linearGradient(Vec2(0, 0), Vec2(100, 0),
+            [GradientStop(0.0, Color.red), GradientStop(1.0, Color.blue)]);
 
     list.fillRect(Rect(1, 2, 30, 40), red);
     list.strokeRect(Rect(5, 6, 70, 80), blue, 2.5);
-    list.fillRoundedRect(Rect(10, 20, 100, 200), 8, red);
+    list.fillRoundedRect(Rect(10, 20, 100, 200), 8, gradient);
     list.strokeRoundedRect(Rect(15, 25, 110, 210), 12, blue);
     list.pushClipRect(Rect(0, 0, 640, 480));
+    list.pushTransform(Mat2D.translation(10, 20));
     list.drawImage(7, Rect(0, 0, 64, 64), Rect(20, 20, 32, 32));
+    list.popTransform();
+
+    ShapedText shaped;
+    shaped.width = 50;
+    shaped.height = 20;
+    shaped.glyphs = [PlacedGlyph(3, 0, 15), PlacedGlyph(4, 20, 15)];
+    list.drawText(shaped, Vec2(12, 34), red);
+
     list.popClip();
 
     assert(!list.empty);
-    assert(list.length == 7);
+    assert(list.length == 10);
 
     const c = list.commands;
     assert(c[0].kind == CommandKind.fillRect);
@@ -195,7 +300,10 @@ unittest
     assert(c[2].kind == CommandKind.fillRoundedRect);
     assert(c[2].rect == Rect(10, 20, 100, 200));
     assert(c[2].radius == 8);
-    assert(c[2].paint == red);
+    assert(c[2].paint.kind == PaintKind.linearGradient);
+    assert(c[2].paint.stops.length == 2);
+    assert(c[2].paint.stops[0].color == Color.red);
+    assert(c[2].paint.stops[1].color == Color.blue);
 
     assert(c[3].kind == CommandKind.strokeRoundedRect);
     assert(c[3].radius == 12);
@@ -205,12 +313,24 @@ unittest
     assert(c[4].kind == CommandKind.pushClipRect);
     assert(c[4].rect == Rect(0, 0, 640, 480));
 
-    assert(c[5].kind == CommandKind.drawImage);
-    assert(c[5].imageId == 7);
-    assert(c[5].srcRect == Rect(0, 0, 64, 64));
-    assert(c[5].rect == Rect(20, 20, 32, 32));
+    assert(c[5].kind == CommandKind.pushTransform);
+    assert(c[5].transform == Mat2D.translation(10, 20));
 
-    assert(c[6].kind == CommandKind.popClip);
+    assert(c[6].kind == CommandKind.drawImage);
+    assert(c[6].imageId == 7);
+    assert(c[6].srcRect == Rect(0, 0, 64, 64));
+    assert(c[6].rect == Rect(20, 20, 32, 32));
+
+    assert(c[7].kind == CommandKind.popTransform);
+
+    assert(c[8].kind == CommandKind.drawText);
+    assert(c[8].origin == Vec2(12, 34));
+    assert(c[8].paint == red);
+    assert(c[8].text.width == 50);
+    assert(c[8].text.glyphs.length == 2);
+    assert(c[8].text.glyphs[1].glyphId == 4);
+
+    assert(c[9].kind == CommandKind.popClip);
 
     // clear() empties without breaking reuse.
     list.clear();
