@@ -10,7 +10,8 @@
  */
 module app;
 
-import dgui;
+import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
+import dgui.layout : Column, Expanded, LayoutNode, Padding, Row, SizedBox;
 import dgui.color : Color, GradientStop, Paint;
 import dgui.geometry : Rect, Size, Vec2;
 import dgui.render.cairo : CairoRenderer;

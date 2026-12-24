@@ -105,13 +105,14 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.layout`                   | Layout protocol, `Row`/`Column`/`Stack`/`Padding`/`Align`/`SizedBox`/`Scroll`/`Expanded`, `TextMeasurer`/`TextBlock` | Done (M2) |
 | `dgui.text`                     | `FontFace`, `TextStyle`, `ShapedText`, `shapeText`, `GlyphBitmap`, wrapping | Done (M4) |
 | `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
-| `dgui.internal.testing.golden`  | Golden PNG comparison helper (unittest only)     | Done (M4) |
+| `dgui.internal.testing.golden`  | Golden PNG comparison helper (library, used by tests + `dgui.testing`) | Done (M4/M5) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
-| `dgui.ui`                       | Components, reconciliation, build owner, focus   | M5 |
-| `dgui.widgets`                  | `Label`, `Button`, `TextField`, ...              | M5 |
-| `dgui.theme`                    | Color schemes, typography, spacing tokens        | M5 |
-| `dgui.testing`                  | `WidgetTester`, synthetic events, golden helpers | M5 |
+| `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime`, `FocusTree`, `CustomWidget` protocol | Done (M5) |
+| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox`, `TextField`, `ProgressBar`, `Divider`, `Container`, `ScrollView` | Done (M5) |
+| `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
+| `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
+| `dgui.app`                      | `App` event loop, `runApp`, experimental `RendererRegistry` | Done (M5) |
 | `dgui.render.gpu`               | GPU renderer backend (wgpu-native)               | M6 |
 
 ## Text
@@ -212,29 +213,35 @@ M4 implementation (`dgui.text`):
 - Changelog entries are added under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md)
   for every user-visible change.
 
-## Current status (M4)
+## Current status (M5)
 
-- M0–M3 complete: scaffold/quality gates, headless core, layout engine,
-  platform layer (SDL3 backend + HeadlessPlatform + FrameScheduler).
-- M4 complete: rendering and text —
-  - `dgui.text`: `FontFace` (FreeType + HarfBuzz), `TextStyle`, `ShapedText`,
-    `PlacedGlyph`, `shapeText` (greedy word wrap, hard breaks, `\n`), and
-    `GlyphBitmap` rasterization; `TextException` error handling; ImportC
-    bindings for FreeType and HarfBuzz (with `harfbuzz_shim.h`).
-  - Display list: `Mat2D` transforms (`pushTransform`/`popTransform`),
-    solid/linear-gradient `Paint`, `drawImage`, and `drawText` shaped runs.
-  - `dgui.render.cairo.CairoRenderer`: anti-aliased fills/strokes, rounded
-    rects, gradients, clips, transforms, padded image patterns, cached A8
-    glyph masks; offscreen PNG output and on-screen SDL3 texture presentation
-    with vsync; `RenderException` error handling.
-  - Golden-image pipeline (`tests/golden/shapes.png`, `text.png`,
-    `text_hidpi.png`), `scripts/update-goldens.sh`, DejaVu Sans test font with
-    license, golden helper with 8/255 channel + 1% pixel tolerance.
-  - `examples/render_demo` animated scene; render microbenchmark **2.81
-    ms/frame** at 1280x720 physical @2x; total test coverage **95.2%**
-    (Cairo backend 88.2%, text 91.4%).
-  - See [ADR 0005](decisions/0005-renderer-text-and-goldens.md) and
-    [docs/benchmarks.md](benchmarks.md).
+- M0–M4 complete: foundation/quality gates, headless core, layout engine,
+  platform layer, Cairo renderer + FreeType/HarfBuzz text + golden pipeline.
+- M5 complete: UI runtime, widgets, and testing toolkit —
+  - `dgui.ui`: `Widget`, `Component`/`BuildContext`, `Element`/`RenderElement`,
+    `ComponentElement` (reactive `trackReads` dependency tracking, dirty
+    rebuild queue), `UiRuntime` (pump → flush → fresh layout/arrange → paint),
+    `FocusTree` (Tab traversal, focus callbacks, unmount cleanup), event
+    dispatch (hit test, pointer capture, wheel bubbling, key/text routing),
+    and public `CustomWidget` measure/arrange/paint protocol.
+  - Reconciliation matches by runtime type + `key`; unkeyed siblings match
+    positionally; keyed reorder preserves element identity and focus.
+  - `dgui.theme`: dark/light `ColorScheme`, `TextRole` sizes, spacing/radius/
+    control tokens, `Theme.textStyle`.
+  - `dgui.widgets`: `Row`, `Column`, `Padding`, `Align`, `Expanded`,
+    `SizedBox`, `Stack`, `ScrollView`, `Container`, `Divider`, `ProgressBar`,
+    `Label`, `Button`, `Checkbox`, `TextField`. `dgui` re-exports widgets and
+    layout enums; layout node classes remain in `dgui.layout` to avoid name
+    collisions.
+  - `dgui.app`: on-demand `App` loop over any `Platform` + `Renderer`, and
+    `runApp` with the experimental `RendererRegistry` (`"cairo"` default).
+  - `dgui.testing`: headless `WidgetTester` (offscreen Cairo + `UiRuntime`),
+    synthetic pointer/key/text/wheel events, queries/bounds/focus helpers,
+    `expectGolden` golden assertions; golden helper now ships in the library.
+  - Examples `counter` and `todo`; cookbook pages for testing and custom
+    widgets/backends; widget tests cover every shipped widget and the runtime
+    (total coverage 93.0%, widgets 93.0%, widget tests 99.3%).
+  - See [ADR 0006](decisions/0006-ui-runtime-widgets-and-testing.md).
 
-Next milestone: M5 — UI runtime (components, reconciliation, focus, theme,
-widgets, `dgui.testing`, public custom-widget/paint API).
+Next milestone: M6 — GPU backend (wgpu-native), animations, image decoding,
+debug inspector, accessibility/IME polish.

@@ -10,7 +10,37 @@ and this project adheres to
 
 ### Added
 
-- **M4 rendering and text:** `dgui.text` (`FontFace`, `TextStyle`,
+- **M5 UI runtime, widgets, and testing:** `dgui.ui` (`Widget`, `Component`,
+  `BuildContext`, `Element`, `RenderElement`, `UiRuntime`, `FocusTree`,
+  `CustomWidget` measure/arrange/paint protocol); reactive dependency
+  tracking for components with dirty-subtree rebuilds, reconciliation by
+  type/key, background fill + fresh layout/arrange/paint per pump, pointer
+  capture, wheel bubbling, key/text routing, Tab/Shift+Tab focus traversal.
+- `dgui.theme`: dark/light `ColorScheme`, `TextRole` sizing, spacing/radius/
+  control tokens, `Theme.textStyle`.
+- `dgui.widgets`: `Row`, `Column`, `Padding`, `Align`, `Expanded`, `SizedBox`,
+  `Stack`, `ScrollView`/`ScrollController`, `Container`, `Divider`,
+  `ProgressBar`, `Label`, `Button`, `Checkbox`, `TextField` (controlled inputs,
+  pointer + keyboard interaction, focus rings/caret, Unicode-safe editing).
+- `dgui.testing.WidgetTester`: headless offscreen harness with `pumpWidget`,
+  synthetic pointer/key/text/wheel events, `tapWidget`, element/bounds/focus
+  queries, `resize`, `expectGolden`; golden helper now compiled into library.
+- `dgui.app`: on-demand `App` event loop over any `Platform` + `Renderer`,
+  `runApp`, experimental `RendererRegistry` (Cairo default); `Renderer`
+  interface gains idempotent `close()`.
+- Examples `examples/counter` and `examples/todo`; cookbook pages
+  `docs/cookbook/testing.md` and `docs/cookbook/custom-widgets.md`.
+- Widget gallery golden `tests/golden/widgets.png`; widget/runtime tests
+  (`widget_tests.d`, 99.3% module coverage). Total coverage 93.0%.
+- `dgui` public exports now include theme, UI runtime, widgets, testing, and
+  app; `dgui.layout` node classes are no longer re-exported from `dgui`
+  (layout enums are re-exported via widgets).
+
+### Fixed
+
+- Checkbox check mark orientation (was drawn as a chevron; now a proper check).
+
+ `dgui.text` (`FontFace`, `TextStyle`,
   `ShapedText`, `PlacedGlyph`, `shapedText`/`shapeText`, `GlyphBitmap`,
   `TextException`) with HarfBuzz shaping, FreeType rasterization, greedy line
   wrapping, and DejaVu Sans test font; display-list transforms (`Mat2D`,

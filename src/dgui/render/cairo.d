@@ -116,7 +116,7 @@ final class CairoRenderer : Renderer
 
     /// Releases Cairo and SDL resources. Idempotent; call before closing the
     /// platform. Does not close the platform itself.
-    void close()
+    @trusted void close()
     {
         if (_cr !is null)
         {

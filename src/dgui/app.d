@@ -1,0 +1,178 @@
+/**
+ * Application host: runs a dgui widget tree on an open platform with a
+ * renderer backend, translating platform events into runtime events and
+ * presenting frames on demand.
+ *
+ * `App` is platform/renderer agnostic (inject any `Platform` + `Renderer`);
+ * `runApp` is the convenience entry point that opens an SDL3 window, selects
+ * a renderer backend from `RendererRegistry` (default `"cairo"`), and runs
+ * until the user quits.
+ *
+ * Copyright (c) 2026 Liam Pegus
+ * SPDX-License-Identifier: MIT
+ */
+module dgui.app;
+
+import dgui.events : FocusPhase;
+import dgui.platform : Platform, PlatformEvent, PlatformEventKind, WindowSpec;
+import dgui.platform.sdl : SdlPlatform;
+import dgui.render.cairo : CairoRenderer;
+import dgui.render.renderer : Renderer;
+import dgui.theme : Theme;
+import dgui.ui : UiRuntime, Widget;
+import std.algorithm : sort;
+import std.format : format;
+
+/// Factory for a named renderer backend (experimental registration API).
+alias RendererFactory = Renderer delegate(SdlPlatform platform, bool vsync);
+
+/**
+ * Experimental registry of named renderer backends used by {@link runApp}.
+ *
+ * Backends implement {@link dgui.render.renderer.Renderer}; register a
+ * factory before calling `runApp(..., rendererName)` or construct an
+ * {@link App} directly with any platform and renderer. `"cairo"` is
+ * registered by default.
+ */
+final class RendererRegistry
+{
+    private static RendererFactory[string] _factories;
+
+    static this()
+    {
+        register("cairo", (SdlPlatform platform, bool vsync) => new CairoRenderer(platform, vsync));
+    }
+
+    /// Registers or replaces the factory for `name`. Both must be valid.
+    static void register(string name, RendererFactory factory)
+    {
+        assert(name.length > 0, "dgui.app: renderer backend name must not be empty");
+        assert(factory !is null, "dgui.app: renderer factory must not be null");
+        _factories[name] = factory;
+    }
+
+    /// Creates the backend registered under `name`. Throws `Exception` when
+    /// no backend with that name is registered.
+    static Renderer create(string name, SdlPlatform platform, bool vsync = true)
+    {
+        auto factory = name in _factories;
+        if (factory is null)
+            throw new Exception(format("unknown renderer backend '%s'", name));
+        return (*factory)(platform, vsync);
+    }
+
+    /// Sorted names of currently registered backends.
+    static string[] backends()
+    {
+        auto names = _factories.keys;
+        sort(names);
+        return names;
+    }
+}
+
+/**
+ * Event loop and runtime host for a widget tree.
+ *
+ * Binds a `UiRuntime` to an already-open platform and a renderer. Rendering is
+ * on demand: frames are presented only when the runtime needs a pump
+ * (reactive state changed, input/focus/scroll handled, or the window
+ * resized); otherwise the loop waits for platform events.
+ */
+final class App
+{
+    /// The UI runtime hosting the widget tree.
+    UiRuntime runtime;
+    private Platform _platform;
+    private Renderer _renderer;
+
+    /// Creates an app for an already-open `platform` and `renderer`.
+    this(Widget root, Theme theme, Platform platform, Renderer renderer)
+    {
+        assert(root !is null, "dgui.app: App requires a root widget");
+        assert(platform !is null && platform.isOpen, "dgui.app: App requires an open platform");
+        assert(renderer !is null, "dgui.app: App requires a renderer");
+        _platform = platform;
+        _renderer = renderer;
+        runtime = new UiRuntime(root, theme, platform.logicalSize());
+    }
+
+    /**
+     * Runs the event loop until a quit event arrives. Returns the number of
+     * frames presented. Does not close the platform or renderer; callers own
+     * their lifetimes (see `runApp`).
+     */
+    int run()
+    {
+        int frames;
+        bool running = true;
+        while (running)
+        {
+            PlatformEvent event;
+            while (_platform.pollEvent(event))
+            {
+                final switch (event.kind)
+                {
+                case PlatformEventKind.quit:
+                    running = false;
+                    break;
+                case PlatformEventKind.resized:
+                    runtime.setViewportSize(event.logicalSize);
+                    break;
+                case PlatformEventKind.pointer:
+                    runtime.dispatchPointer(event.pointer);
+                    break;
+                case PlatformEventKind.wheel:
+                    runtime.dispatchWheel(event.wheel);
+                    break;
+                case PlatformEventKind.key:
+                    runtime.dispatchKey(event.key);
+                    break;
+                case PlatformEventKind.textInput:
+                    runtime.dispatchTextInput(event.textInput.text);
+                    break;
+                case PlatformEventKind.focus:
+                    if (event.focus.phase == FocusPhase.lost)
+                        runtime.focus.clearFocus();
+                    break;
+                }
+                if (!running)
+                    break;
+            }
+            if (!running)
+                break;
+            if (runtime.needsPump)
+            {
+                runtime.pump();
+                _renderer.beginFrame(_platform.pixelSize, _platform.devicePixelRatio);
+                _renderer.draw(runtime.displayList);
+                _renderer.endFrame();
+                frames++;
+            }
+            else
+            {
+                _platform.waitEvents(16);
+            }
+        }
+        return frames;
+    }
+}
+
+/**
+ * Convenience entry point: opens an SDL3 window described by `window`, selects
+ * the renderer backend named `rendererName` from {@link RendererRegistry},
+ * runs `root` with `theme` until quit, and returns the number of frames
+ * presented. Cleans up the renderer and platform before returning.
+ */
+int runApp(Widget root, Theme theme, WindowSpec window = WindowSpec.init,
+        string rendererName = "cairo", bool vsync = true)
+{
+    auto platform = new SdlPlatform();
+    platform.open(window);
+    scope (exit)
+        platform.close();
+    auto renderer = RendererRegistry.create(rendererName, platform, vsync);
+    scope (exit)
+        renderer.close();
+    auto app = new App(root, theme, platform, renderer);
+    return app.run();
+}

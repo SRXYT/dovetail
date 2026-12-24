@@ -290,7 +290,7 @@ final class FontFace
  * characters create hard line breaks. Throws {@link TextException} if
  * shaping fails. Empty input yields a zero-sized, glyph-free result.
  */
-ShapedText shapeText(TextStyle style, string text, double maxWidth = double.infinity)
+@trusted ShapedText shapeText(TextStyle style, string text, double maxWidth = double.infinity)
 {
     assert(style.font !is null, "dgui.text: shapeText requires a font");
     assert(style.size > 0, "dgui.text: shapeText requires a positive size");

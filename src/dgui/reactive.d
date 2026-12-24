@@ -411,6 +411,24 @@ private void flushPending()
     }
 }
 
+/**
+ * Internal UI-runtime support: runs `body` with `observer` receiving every
+ * reactive source read (Signal/Computed) during the call. Component elements
+ * use this to discover which sources their build depends on.
+ */
+package(dgui) void trackReads(ReactiveObserver observer, scope void delegate() 
+        body)
+{
+    auto previous = _currentObserver;
+    _currentObserver = observer;
+    scope (exit)
+    {
+        _currentObserver = previous;
+        previous = null;
+    }
+    body();
+}
+
 unittest
 {
     // Basic signal semantics.

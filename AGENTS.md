@@ -15,6 +15,8 @@ dub test --compiler=ldc2              # unit tests
 (cd examples/hello && dub run --compiler=ldc2 -- --frames=60)
 (cd examples/events && dub run --compiler=ldc2)
 (cd examples/render_demo && dub run --compiler=ldc2 -- --frames=60)
+(cd examples/counter && dub run --compiler=ldc2)
+(cd examples/todo && dub run --compiler=ldc2)
 (cd bench && dub run -b release --compiler=ldc2)   # layout + render benchmarks
 ./scripts/update-goldens.sh           # only after intentional render changes
 ```
@@ -37,17 +39,30 @@ third-party D packages.
   to new D files.
 - Update `CHANGELOG.md` (`[Unreleased]`), the relevant docs, and an ADR in
   `docs/decisions/` for significant design decisions.
-- Current milestone is **M4** (complete); next is M5 (see `docs/roadmap.md`).
+- Current milestone is **M5** (complete); next is M6 (see `docs/roadmap.md`).
 - Adding a new public module requires a layering rule in
   `src/dgui/internal/testing/architecture.d`.
 - Golden images live in `tests/golden/`; never hand-edit them. Run
   `./scripts/update-goldens.sh`, inspect the PNG diffs, and commit intentional
   changes. Golden tolerance is 8/255 per channel and 1% pixels.
+- Components: read `Signal`/`Computed` in `build` only; initialize reference
+  fields (`Signal`, `Computed`, controllers) in constructors — D class field
+  initializers are stored in the shared class `.init` and are NOT per-instance.
+  Controlled inputs (`TextField`, `Checkbox`) report edits via callbacks; the
+  parent state must update and rebuild. For dynamic lists, put a stable `key`
+  on the top-level sibling widget. `CustomWidget` is a layout leaf with
+  measure/arrange/paint; compose interactions with built-in widgets.
+- Widget tests live in `src/dgui/internal/testing/widget_tests.d` using
+  `dgui.testing.WidgetTester` (`pumpWidget`, synthetic events, queries,
+  `expectGolden`).
 
 ## Layout
 
 - `src/dgui/package.d` — public API entry point
 - `src/dgui/internal/c/` — ImportC bindings (internal)
 - `examples/hello/` — M0 SDL3 + Cairo spike
+- `src/dgui/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d` — M5 UI runtime,
+  widgets, and testing toolkit
+- `docs/cookbook/` — testing toolkit and custom widgets/renderers
 - `docs/` — architecture, roadmap, ADRs, AI rules
 - `scripts/` — quality gates

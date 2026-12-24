@@ -1,0 +1,12 @@
+{
+	"name": "todo",
+	"description": "M5 todo example: controlled TextField, Checkbox, keyed list, ScrollView.",
+	"authors": ["Liam Pegus"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../.." }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}

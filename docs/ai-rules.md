@@ -127,6 +127,48 @@ fully responsible for everything they submit.
   `std.range`, `static if`, `mixin`, `__traits`; prefer simple templates and
   `unittest` blocks over clever one-liners.
 
+## UI runtime and widget rules
+
+- Widgets are descriptions; components own persistent state. Read reactive
+  state (`Signal`/`Computed`) only during `Component.build` so dependency
+  tracking works. Do not store runtime/element references in widgets.
+- **D class-initializer pitfall:** never initialize class-type reference
+  fields with `new` in a field initializer inside widgets/components (for
+  example `Signal!int count = new Signal!int(0);`). D stores class field
+  initializers in the shared class `.init`, so every instance would share the
+  same signal/controller. Assign them in a constructor instead.
+- Controlled widgets (`TextField`, `Checkbox`) call their callbacks with the
+  proposed value; update parent state there and rebuild. Do not mutate widget
+  fields directly.
+- Keep reconciliation stable: put a `key` on the top-level sibling widget of
+  dynamic list items (not on a nested child) so elements/focus survive
+  reorder/removal. Do not use changing index-based keys for row identity.
+- Built-in widgets resolve all colors/typography/radii from `Theme` tokens
+  (`context.theme` in components). Do not hard-code colors in widgets; add a
+  new theme token if needed.
+- `CustomWidget` is a layout leaf: implement `measure(constraints, theme)` via
+  `constraints.constrain(...)`, optional `arrange(bounds, theme)`, and
+  `paint(ref DisplayList, bounds, theme)`. Compose interactions with built-ins
+  in a `Component`. Do not add hidden mutable globals to custom widgets.
+- `dgui` re-exports widgets and layout enums, not `dgui.layout` node classes
+  (name collisions). Advanced layout uses `import dgui.layout;` explicitly.
+- Events: `UiRuntime` owns hit testing, pointer capture, focus tracking,
+  Tab/Shift+Tab traversal, wheel bubbling, and key/text routing. New
+  interactive widgets implement the relevant `Element` hooks; do not hook the
+  platform layer directly.
+- `dgui.testing.WidgetTester` is the public test harness; widget tests live
+  in `dgui.internal.testing.widget_tests` (unittest-only) and use
+  `pumpWidget`, synthetic events, queries, and `expectGolden`. The golden
+  helper (`dgui.internal.testing.golden`) ships in the library for
+  `WidgetTester.expectGolden`; do not import it from other public modules.
+- `dgui.app.RendererRegistry` is experimental: keep `App(root, theme, platform,
+  renderer)` injection stable and documented for custom backends.
+- When adding a widget: implement `measure/arrange/paint` through shared
+  layout nodes where possible, add Ddoc for all public declarations and enum
+  members, add headless tests to `widget_tests.d` covering pointer + keyboard
+  + focus, update the gallery golden (`./scripts/update-goldens.sh`), and
+  document it in the cookbook.
+
 ## Text, rendering, and golden rules
 
 - Shaping and rasterization live in `dgui.text`; it is the only non-backend

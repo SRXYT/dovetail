@@ -13,7 +13,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | **Complete** |
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | **Complete** |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | **Complete** |
-| **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | Not started |
+| **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | **Complete** |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | Not started |
 
 ## M0 — Foundation
@@ -156,23 +156,53 @@ See [ADR 0005](decisions/0005-renderer-text-and-goldens.md) for the design
 and consequences. Acceptance: `./scripts/check.sh`, `./scripts/coverage.sh`,
 and golden tests pass; `examples/render_demo` presents real frames on macOS.
 
-## M5 — UI runtime and public extension API
+## M5 — UI runtime and public extension API — Complete
 
-Component model with reconciliation by type/key, dirty-subtree rebuilds,
-`FocusTree`, `Theme` (light/dark, typography, spacing), core widgets
-(`Label`, `Button`, `TextField`, `Checkbox`, `ScrollView`, `Divider`,
-`ProgressBar`), and **two public, documented, stable APIs**:
+- [x] `dgui.ui`: declarative `Widget` descriptions, `Component` +
+      `BuildContext`, persistent `Element` tree, reconciliation by runtime
+      type/key (positional for unkeyed siblings; keyed matching and reorder),
+      `ComponentElement` reactive dependency tracking via `trackReads`
+      (existing observer mechanism), dirty-component queue with loop guard,
+      `UiRuntime` pump (background fill + fresh layout/arrange + paint),
+      `FocusTree` (Tab/Shift+Tab wrap traversal, focus callbacks, unmount
+      cleanup), pointer capture dispatch, wheel bubbling, key/text event
+      routing. See [ADR 0006](decisions/0006-ui-runtime-widgets-and-testing.md).
+- [x] `dgui.theme`: `ColorScheme.dark()` / `.light()`, `TextRole`, typography
+      sizes, spacing/radius/control-height tokens, `Theme.textStyle`.
+- [x] `dgui.widgets`: `Row`, `Column`, `Padding`, `Align`, `Expanded`,
+      `SizedBox`, `Stack`, `ScrollView` + `ScrollController`, `Container`,
+      `Divider`, `ProgressBar`, `Label`, `Button` (primary/secondary/disabled,
+      pointer + Enter/Space, focus ring), `Checkbox` (controlled, pointer +
+      Space, drawn check mark), `TextField` (controlled, placeholder, caret,
+      focus border, Backspace/Delete/arrows/Home/End at UTF-8 boundaries).
+- [x] Public extension API: `CustomWidget` (`measure` / `arrange` / `paint`)
+      and experimental `dgui.app.RendererRegistry` for named custom renderer
+      backends (`Renderer` interface now includes idempotent `close()`).
+- [x] `dgui.testing`: `WidgetTester` (offscreen runtime + Cairo renderer;
+      `pumpWidget`, `pump`, `resize`, `pointerDown/Move/Up`, `tap`, `tapWidget`,
+      `wheel`, `keyDown/keyUp/pressKey`, `typeText`, `findElement`,
+      `requireElement`, `findAll`, `boundsOf`, `focusedWidget`, `runtime`,
+      `root`, `expectGolden`, `framePixels`, `framePixelSize`). Golden helper
+      compiled into the library for public golden assertions.
+- [x] `dgui.app`: `App` on-demand event loop (`Platform` + `Renderer`
+      injection) and `runApp` convenience with `SdlPlatform` + registry.
+- [x] Tests: `widget_tests.d` covers every shipped widget, all M5 layout
+      widgets, custom widget hooks, dirty-subtree rebuilds (including
+      `Computed!T`), keyed reconciliation/focus preservation, scroll
+      clamping, pixel checks for progress/container/custom swatch, tester API
+      edges, and golden gallery `tests/golden/widgets.png`. Widget tests
+      module 99.3%, widgets 93.0%, UI runtime 84.6%, total **93.0%** coverage.
+- [x] Examples: `examples/counter` and `examples/todo` (controlled TextField +
+      Add, keyed rows with Checkbox/Delete, ScrollView); all examples built by
+      `scripts/check.sh`.
+- [x] Cookbook: [testing](cookbook/testing.md) and
+      [custom widgets/renderers](cookbook/custom-widgets.md) with snippets
+      mirroring the tested code.
 
-- `dgui.testing`: `WidgetTester`, `pumpWidget`, synthetic pointer/key/text
-  events, focus queries, golden-image assertions — the same harness the
-  framework's own widget tests use.
-- Custom-widget/paint protocol: documented measure/arrange/paint hooks,
-  display-list/painter API, theming tokens, and custom renderer backend
-  registration (marked experimental where appropriate).
-
-Acceptance: `counter` and `todo` examples run smoothly with mouse and
-keyboard; headless widget tests exist for every shipped widget; cookbook
-pages with tested examples cover `dgui.testing` and writing a custom widget.
+Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass; counter and
+todo examples run and are covered by the same widget/event paths as the
+widget tests; every shipped widget has headless tests; cookbook pages cover
+`dgui.testing` and custom widgets.
 
 ## M6 — GPU backend and polish
 

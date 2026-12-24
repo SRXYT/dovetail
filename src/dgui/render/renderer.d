@@ -50,6 +50,9 @@ interface Renderer
 
     /// Finishes the frame and presents the surface.
     void endFrame();
+
+    /// Releases backend resources. Idempotent; called before the platform closes.
+    void close();
 }
 
 unittest
@@ -83,6 +86,13 @@ unittest
         {
             ends++;
         }
+
+        void close()
+        {
+            closes++;
+        }
+
+        int closes;
     }
 
     Renderer renderer = new FakeRenderer();

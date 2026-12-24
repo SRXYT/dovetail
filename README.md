@@ -3,12 +3,13 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M4 — rendering and text.** Headless core, layout engine, platform
-> layer, Cairo renderer backend, FreeType/HarfBuzz text shaping and wrapping,
-> gradient/transform/image display lists, golden-image tests, and an animated
-> on-screen demo (`examples/render_demo`) are implemented and tested. Widgets,
-> reconciliation, and the public UI runtime are next; the API will change
-> freely before 1.0. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: M5 — UI runtime and widgets.** The declarative component runtime,
+> reconciliation, focus tree, themes, built-in widgets (`Button`, `TextField`,
+> `Checkbox`, `ProgressBar`, `ScrollView`, layout widgets, ...), headless
+> testing toolkit (`dgui.testing`), public `CustomWidget` protocol, and the
+> `counter`/`todo` examples are implemented and tested. M6 (GPU backend,
+> animations, accessibility/IME polish) is next; the API will change freely
+> before 1.0. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
 
@@ -46,6 +47,8 @@ dub build --compiler=ldc2       # build the dgui library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
 cd examples/events && dub run --compiler=ldc2    # event-log demo (Esc quits)
 cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
+cd examples/counter && dub run --compiler=ldc2       # M5 declarative counter app
+cd examples/todo && dub run --compiler=ldc2          # M5 todo app (TextField/Checkbox/ScrollView)
 cd bench && dub run -b release --compiler=ldc2   # layout + render benchmarks
 ```
 
@@ -58,11 +61,12 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout |
-| `src/dgui/render/`      | Display list and renderer interface              |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, testing, app |
+| `src/dgui/render/`      | Display list, renderer interface, Cairo backend  |
 | `src/dgui/platform/`    | `Platform` interface, `HeadlessPlatform`, SDL3 backend |
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
+| `examples/counter/`, `examples/todo/` | M5 declarative apps               |
 | `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
 | `tests/fonts/`          | DejaVu Sans test-only font + license             |
 | `bench/`                | Layout and render microbenchmarks                |
@@ -81,8 +85,9 @@ Esc) to exit.
 ```
 
 This runs the format check (`scripts/format.sh --check`),
-`dscanner --styleCheck`, `dub test` (including golden-image tests), the
-library build, and every example build.
+`dscanner --styleCheck`, `dub test` (unit, golden-image and headless widget
+tests), the library build, and every example build (`hello`, `events`,
+`render_demo`, `counter`, `todo`).
 Set `DGUI_SMOKE=1` to also launch the hello window for three frames. CI runs
 the same gates on macOS with LDC.
 
@@ -93,6 +98,8 @@ the same gates on macOS with LDC.
 - [Benchmarks](docs/benchmarks.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI-assisted development rules](docs/ai-rules.md)
+- [Cookbook: testing with `dgui.testing`](docs/cookbook/testing.md)
+- [Cookbook: custom widgets & renderer backends](docs/cookbook/custom-widgets.md)
 - [Third-party licenses](THIRD_PARTY_LICENSES.md)
 - [Changelog](CHANGELOG.md)
 

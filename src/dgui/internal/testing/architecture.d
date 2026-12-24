@@ -233,7 +233,8 @@ version (unittest)
         case "dgui":
             return [
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-                "dgui.layout", "dgui.text", "dgui.platform",
+                "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
+                "dgui.testing", "dgui.app", "dgui.platform",
                 "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
@@ -248,6 +249,29 @@ version (unittest)
             return ["dgui.geometry"];
         case "dgui.text":
             return ["dgui.geometry"];
+        case "dgui.theme":
+            return ["dgui.color", "dgui.text"];
+        case "dgui.ui":
+            return [
+                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
+                "dgui.reactive", "dgui.render.displaylist", "dgui.theme"
+            ];
+        case "dgui.widgets":
+            return [
+                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
+                "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui"
+            ];
+        case "dgui.testing":
+            return [
+                "dgui.events", "dgui.geometry", "dgui.render.cairo", "dgui.theme",
+                "dgui.ui"
+            ];
+        case "dgui.app":
+            return [
+                "dgui.events", "dgui.platform", "dgui.platform.sdl",
+                "dgui.render.cairo", "dgui.render.renderer", "dgui.theme",
+                "dgui.ui"
+            ];
         case "dgui.platform":
             return ["dgui.events", "dgui.geometry"];
         case "dgui.platform.sdl":
@@ -276,8 +300,9 @@ version (unittest)
     /// dgui.internal.*. Everything else must go through public modules.
     private bool mayUseInternal(string moduleName)
     {
-        return moduleName.startsWith("dgui.internal.") || moduleName.startsWith("dgui.platform.")
-            || moduleName == "dgui.text" || moduleName == "dgui.render.cairo"
+        return moduleName.startsWith("dgui.internal.")
+            || moduleName.startsWith("dgui.platform.") || moduleName == "dgui.text"
+            || moduleName == "dgui.testing" || moduleName == "dgui.render.cairo"
             || moduleName == "dgui.render.gpu";
     }
 
@@ -378,8 +403,9 @@ version (unittest)
         assert(foundPackage);
         foreach (expected; [
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-            "dgui.layout", "dgui.text", "dgui.platform",
-            "dgui.render.displaylist", "dgui.render.renderer"
+            "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets", "dgui.testing",
+            "dgui.app", "dgui.platform", "dgui.render.displaylist",
+            "dgui.render.renderer"
         ])
         {
             assert(packageInfo.imports.canFind(expected), format("dgui must import %s", expected));
