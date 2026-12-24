@@ -116,8 +116,10 @@ showcase was also mostly a static tour.
   clicks and opens a menu at the pointer.
 - **Tabs/pages**: `TabBar` renders a keyboard-navigable tab strip with an
   underline; `PageView` clips side-by-side (or stacked) pages, only hit-tests
-  the current page, and changes pages via wheel, horizontal drag threshold,
-  or arrow/PageUp/PageDown/Home/End keys.
+  the current page, and changes pages via horizontal drag threshold or
+  arrow/PageUp/PageDown/Home/End keys. It deliberately does not handle wheel
+  events, so mouse/trackpad scrolling (including diagonal trackpad deltas)
+  stays with surrounding scroll views and never switches tabs.
 - **Split/drawer**: `SplitPane` supports horizontal/vertical axes, min pane
   extents, draggable handle (pointer capture + resize cursor), and keyboard
   resizing. `Drawer` covers collapsible sidebar needs via overlay.

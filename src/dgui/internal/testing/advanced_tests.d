@@ -944,13 +944,15 @@ version (unittest)
             tester.pressKey(Key.home);
             tester.pump();
             assert(host.page.value == 0);
-            // Wheel changes pages along the navigation axis.
+            // Wheel scrolling never switches pages (mouse/trackpad scrolling
+            // stays with surrounding scroll views even on diagonal deltas).
             tester.wheel(Vec2(150, pagesBounds.y + 100), Vec2(60, 0));
             tester.pump();
-            assert(host.page.value == 1);
+            assert(host.page.value == 0 && host.tab.value == 0,
+                    "horizontal wheel does not switch PageView pages");
             tester.wheel(Vec2(150, pagesBounds.y + 100), Vec2(0, 60));
             tester.pump();
-            assert(host.page.value == 1, "vertical wheel is ignored for horizontal PageView");
+            assert(host.page.value == 0);
             tester.wheel(Vec2(150, pagesBounds.y + 100), Vec2(-60, 0));
             tester.pump();
             assert(host.page.value == 0);
@@ -969,7 +971,7 @@ version (unittest)
             tester.pointerUp(Vec2(260, dragY));
             tester.pump();
             assert(host.page.value == 0);
-            // Vertical PageView responds to vertical wheel/drag.
+            // Vertical PageView ignores wheel but switches on vertical drag.
             auto vertical = WidgetTester(testTheme(), Size(240, 220));
             scope (exit)
                 vertical.close();
@@ -980,7 +982,13 @@ version (unittest)
             ], vController.value, Axis.vertical, (int i) { vController.value = i; }, "vp"));
             vertical.wheel(Vec2(120, 110), Vec2(0, 50));
             vertical.pump();
-            assert(vController.value == 1);
+            assert(vController.value == 0, "vertical wheel does not switch pages");
+            vertical.pointerDown(Vec2(120, 180));
+            vertical.pointerMove(Vec2(120, 100));
+            vertical.pump();
+            vertical.pointerUp(Vec2(120, 100));
+            vertical.pump();
+            assert(vController.value == 1, "vertical drag switches pages");
         }
 
         private final class FormHost : Component
@@ -2239,5 +2247,48 @@ version (unittest)
             stripTester.wheel(Vec2(100, 70), Vec2(-60, 0));
             stripTester.pump();
             assert(stripHost.inner.offset == 0 && stripHost.outer.offset == 60);
+        }
+
+        unittest
+        {
+            // Scroll latching keeps an active gesture on the scrollable that
+            // started it even when the pointer moves over a nested scroll view;
+            // pointer down or expiry releases the latch.
+            auto tester = WidgetTester(testTheme(), Size(300, 200));
+            auto host = new NestedScrollHost();
+            tester.pumpWidget(host);
+            tester.wheel(Vec2(100, 50), Vec2(0, 60));
+            tester.pump();
+            assert(host.outer.offset == 60 && host.inner.offset == 0);
+            // Pointer now hovers over the nested list, but the outer gesture stays
+            // latched to the outer ScrollView.
+            tester.wheel(Vec2(100, 80), Vec2(0, 60));
+            tester.pump();
+            assert(host.outer.offset == 120 && host.inner.offset == 0,
+                    format("latched outer=%s inner=%s", host.outer.offset, host.inner.offset));
+            // Disabling latching (or a new gesture after expiry) routes to the
+            // scrollable currently under the pointer.
+            tester.runtime.wheelLockDuration = 0;
+            tester.wheel(Vec2(100, 80), Vec2(0, 60));
+            tester.pump();
+            assert(host.outer.offset == 120 && host.inner.offset == 60,
+                    format("unlatched outer=%s inner=%s", host.outer.offset, host.inner.offset));
+            // With latching re-enabled, moving to the outer filler below the
+            // list still scrolls the latched inner list; pointer down starts a
+            // new gesture at that point so the next wheel scrolls the outer.
+            tester.runtime.wheelLockDuration = 0.35;
+            tester.wheel(Vec2(100, 150), Vec2(0, 60));
+            tester.pump();
+            const double latchedOuter = host.outer.offset;
+            const double latchedInner = host.inner.offset;
+            assert(latchedOuter == 120 && latchedInner == 120,
+                    "active latch still routes wheel to inner list");
+            tester.pointerDown(Vec2(100, 150));
+            tester.pointerUp(Vec2(100, 150));
+            tester.pump();
+            tester.wheel(Vec2(100, 150), Vec2(0, 60));
+            tester.pump();
+            assert(host.outer.offset == latchedOuter + 60 && host.inner.offset == latchedInner,
+                    "pointer down releases the latch for the new gesture");
         }
     }

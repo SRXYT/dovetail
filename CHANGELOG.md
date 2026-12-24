@@ -93,6 +93,13 @@ and this project adheres to
   does not change, and `PageView` returns false at page boundaries, so an
   outer scroll view resumes scrolling once an inner one reaches its end (or
   when scrolling vertically over a horizontal strip).
+- `PageView` no longer switches pages on wheel input: mouse/trackpad scroll
+  (including diagonal deltas) stays with surrounding scroll views; pages
+  change via `TabBar`, drag threshold, or keyboard.
+- Scroll latching: `UiRuntime` keeps wheel events routed to the scrollable
+  that started an active gesture for `wheelLockDuration` (0.35s) so moving
+  the cursor over a nested or neighboring scroll view no longer steals the
+  scroll mid-gesture; pointer down or expiry releases the latch.
 
 ### Fixed (M6)
 

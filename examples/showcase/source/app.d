@@ -326,7 +326,7 @@ private final class ShowcaseApp : Component
                     0, 0), format("page-label-%d", index)), new SizedBox(0, 6),
             new Label([
                 "Tabs and PageView share one selection signal.",
-                "Switch pages with the tab bar, wheel, drag, or arrow keys.",
+                "Switch pages with the tab bar, drag, or arrow keys — wheel scrolls the page.",
                 "Each page keeps its own widget subtree."
             ][index], TextRole.caption), new SizedBox(0, 12),
             new Button(format("Tap page %d", index + 1), () {
@@ -627,7 +627,7 @@ private final class ShowcaseApp : Component
         const int tab = _tab.value;
         const int page = _page.value;
         return card(theme, "Tabs & PageView",
-                "Sync a TabBar with a swipeable PageView; only the current page receives pointer input.",
+                "Sync a TabBar with a PageView; only the current page receives pointer input; wheel scrolls the page.",
                 new Column([
                     new TabBar(["Overview", "Activity", "Settings"], tab, (int i) {
                         _tab.value = i;

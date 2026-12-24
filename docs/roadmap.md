@@ -291,7 +291,7 @@ debug overlay, and both backends run the examples; `./scripts/check.sh` and
       focus trap + restore, passthrough); `Dialog`/`AlertDialog`, `Drawer`,
       `Tooltip`, auto-dismissing `Toast`, `PopupMenu`, `DropdownButton`,
       `ContextMenuRegion`.
-- [x] **Navigation/panes**: `TabBar`, `PageView` (wheel/drag/keys, current
+- [x] **Navigation/panes**: `TabBar`, `PageView` (drag/keys, no wheel switching, current
       page hit testing), `SplitPane` (horizontal/vertical drag + keys).
 - [x] **Layout helpers**: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`,
       `Spacer`, `SizedBox(child, w, h)` wrapper.

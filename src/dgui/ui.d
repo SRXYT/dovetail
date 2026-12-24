@@ -13,6 +13,7 @@
  */
 module dgui.ui;
 
+import core.time : MonoTime;
 import dgui.animation : AnimationController;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, PointerEvent, PointerPhase,
@@ -826,6 +827,8 @@ final class UiRuntime
     private string _fallbackClipboard = "";
     private bool _hasPointer;
     private Vec2 _lastPointer = Vec2(0, 0);
+    private Element _wheelTarget;
+    private MonoTime _wheelLastTime;
     package(dgui) bool _needsPump = true;
     package(dgui) ulong _componentBuilds;
     package(dgui) Renderer renderer;
@@ -905,6 +908,15 @@ final class UiRuntime
     {
         return _cursorShape;
     }
+
+    /**
+     * Scroll-latching window in seconds. When a wheel event is handled by a
+     * scrollable element, subsequent wheel events within this duration are
+     * routed to that same scrollable even if the pointer drifts over a nested
+     * or neighboring scroll view. Pointer down or expiry releases the latch.
+     * Set to 0 to disable latching.
+     */
+    double wheelLockDuration = 0.35;
 
     /// Number of currently shown overlays.
     @property size_t overlayCount() const
@@ -1159,6 +1171,7 @@ final class UiRuntime
         }
         _dirtyComponents = null;
         _pointerCapture = null;
+        _wheelTarget = null;
         _hoverChain = null;
         _animations = null;
         _cursorShape = CursorShape.arrow;
@@ -1342,6 +1355,7 @@ final class UiRuntime
             return;
         if (ev.phase == PointerPhase.down)
         {
+            _wheelTarget = null;
             updateHover(ev.position);
             foreach_reverse (handle; _overlays)
             {
@@ -1395,34 +1409,71 @@ final class UiRuntime
         }
     }
 
-    /// Dispatches a wheel event, bubbling from the hit target to ancestors.
-    void dispatchWheel(WheelEvent ev)
+    private Element wheelHitTarget(Vec2 position)
     {
-        Element target;
         foreach_reverse (handle; _overlays)
         {
             if (!handle._open || handle._element is null || handle._spec.passthrough)
                 continue;
-            if (handle._bounds.contains(ev.position))
+            if (handle._bounds.contains(position))
             {
-                target = handle._element.hitTest(ev.position);
-                if (target !is null)
-                    break;
+                auto hit = handle._element.hitTest(position);
+                if (hit !is null)
+                    return hit;
                 if (handle._spec.modal)
-                    return;
+                    return null;
             }
             else if (handle._spec.modal)
-                return;
+                return null;
         }
-        if (target is null)
-            target = root !is null ? root.hitTest(ev.position) : null;
-        for (auto element = target; element !is null; element = element.parent)
+        return root !is null ? root.hitTest(position) : null;
+    }
+
+    private bool routeWheel(Element start, WheelEvent ev, out Element handler)
+    {
+        for (auto element = start; element !is null; element = element.parent)
         {
             if (element.onWheel(ev))
             {
+                handler = element;
+                return true;
+            }
+        }
+        handler = null;
+        return false;
+    }
+
+    /// Dispatches a wheel event, bubbling from the hit target to ancestors.
+    /// During an active scroll gesture the previously handled scrollable keeps
+    /// receiving wheel events even if the pointer moves over another view.
+    void dispatchWheel(WheelEvent ev)
+    {
+        if (root is null && _overlays.length == 0)
+            return;
+        const now = MonoTime.currTime;
+        const long lockNanos = wheelLockDuration > 0 ? cast(long)(
+                wheelLockDuration * 1_000_000_000.0) : 0;
+        Element handler;
+        if (lockNanos > 0 && _wheelTarget !is null && _wheelTarget.mounted
+                && (now - _wheelLastTime).total!"nsecs" <= lockNanos)
+        {
+            if (routeWheel(_wheelTarget, ev, handler))
+            {
+                _wheelTarget = handler;
+                _wheelLastTime = now;
                 markNeedsPump();
                 return;
             }
+        }
+        _wheelTarget = null;
+        auto target = wheelHitTarget(ev.position);
+        if (target is null)
+            return;
+        if (routeWheel(target, ev, handler))
+        {
+            _wheelTarget = handler;
+            _wheelLastTime = now;
+            markNeedsPump();
         }
     }
 

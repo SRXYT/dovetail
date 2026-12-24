@@ -207,6 +207,10 @@ fully responsible for everything they submit.
   offsets and clamps. `onWheel` handlers must return true only when the event
   actually changed their scroll/page offset (off-axis or clamped-at-boundary
   events return false) so wheel input chains to outer scroll views.
+  `UiRuntime` latches the handling scrollable for `wheelLockDuration` seconds
+  (0.35s default) so an active scroll gesture stays on the original view when
+  the pointer drifts over nested/neighboring scrollables; pointer down or
+  expiry releases the latch. Tests can set `runtime.wheelLockDuration = 0`.
 - **Validation**: `TextField`/`TextArea`/`Checkbox` captions use
   `errorText` > `validator(value)` > `helperText`; callbacks and validators
   must remain pure for headless tests. `FormController` stores named
@@ -252,7 +256,10 @@ fully responsible for everything they submit.
 - `dgui` re-exports widgets and layout enums, not `dgui.layout` node classes
   (name collisions). Advanced layout uses `import dgui.layout;` explicitly.
 - Events: `UiRuntime` owns hit testing, pointer capture, focus tracking,
-  Tab/Shift+Tab traversal, wheel bubbling, and key/text routing. New
+  Tab/Shift+Tab traversal, wheel bubbling, and key/text routing. `PageView`
+  must not consume wheel events (tabs switch by click/drag/keyboard only) so
+  mouse/trackpad scroll gestures never change pages; keep `TabBar`/`PageView`
+  in sync through explicit callbacks. New
   interactive widgets implement the relevant `Element` hooks; do not hook the
   platform layer directly.
 - `dgui.testing.WidgetTester` is the public test harness; widget tests live

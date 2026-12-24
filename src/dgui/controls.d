@@ -2936,17 +2936,6 @@ private final class PageViewElement : RenderElement
         return true;
     }
 
-    override bool onWheel(WheelEvent ev)
-    {
-        auto w = cast(PageView) widget;
-        const double delta = w.axis == Axis.horizontal ? ev.delta.x : ev.delta.y;
-        if (delta > 0)
-            return requestPage(currentIndex() + 1);
-        if (delta < 0)
-            return requestPage(currentIndex() - 1);
-        return false;
-    }
-
     override bool onKeyDown(KeyEvent ev)
     {
         if (ev.action == KeyAction.release)

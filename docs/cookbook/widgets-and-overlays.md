@@ -139,8 +139,10 @@ new SizedBox(new PageView([
 ], page.value, Axis.horizontal, (int i) { page.value = tab.value = i; }), 0, 140);
 ```
 
-`PageView` only hit-tests the current page and changes via drag threshold,
-horizontal/vertical wheel, or arrow/PageUp/PageDown/Home/End when focused.
+`PageView` only hit-tests the current page and changes via drag threshold or
+arrow/PageUp/PageDown/Home/End when focused. It intentionally ignores wheel
+events so mouse/trackpad scrolling never switches tabs and instead scrolls
+surrounding scroll views.
 `SplitPane(first, second, axis, split, minFirst, minSecond, handleThickness,
 onSplitChanged)` supports draggable handles (resize cursor), keyboard arrows
 (3% steps), Home/End, and keeps the ratio internally if no callback is given.
