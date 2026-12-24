@@ -10,7 +10,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | --------- | ----- | ------ |
 | **M0** | Foundation: toolchain, repo scaffold, license, docs, quality gates, hello-window binding spike | **Complete** |
 | **M1** | Core headless types: geometry, color, events, reactive signals, display list, renderer interface | **Complete** |
-| **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | Not started |
+| **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | **Complete** |
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | Not started |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | Not started |
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | Not started |
@@ -68,14 +68,30 @@ yet; revisit in M5.
 
 Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass.
 
-## M2 — Layout
+## M2 — Layout — Complete
 
-Two-pass constraint layout: `Row`/`Column` with main/cross axis alignment,
-gap, `Expanded`; `Stack`, `Padding`, `Align`, `SizedBox`, `Scroll`; pluggable
-text-measure interface.
+- [x] Two-pass protocol: `LayoutNode.measure(Constraints)` and
+      `arrange(Rect)`; cached per-pass placement; coordinates in the tree's
+      space.
+- [x] `SizedBox` (fixed size, `square`), `Padding` (constraint deflation),
+      `Align` (all nine `Alignment`s, bounded fill / unbounded shrink-wrap).
+- [x] `Flex` with `Row` and `Column`: `gap`, `MainAxisAlignment` (start,
+      center, end, spaceBetween, spaceAround, spaceEvenly),
+      `CrossAxisAlignment` (start, center, end, stretch), `MainAxisSize`
+      (min, max), and `Expanded` children with proportional flex factors.
+- [x] `Stack` (`StackFit.loose` and `StackFit.expand` with alignment).
+- [x] `Scroll` single-child viewport along either axis, offset clamping,
+      content-size reporting.
+- [x] `TextMeasurer` interface and `TextBlock` layout leaf (placeholder until
+      the M4 shaped-text subsystem).
+- [x] Exact-rect unit tests for every node, nested coordinate composition,
+      and constraint edge cases; layout coverage 98.8%.
+- [x] Layout microbenchmark (`bench/`): baseline ~582 nodes, 8.4 µs per
+      measure+arrange pass in release LDC (see [docs/benchmarks.md](benchmarks.md)).
+- [x] Architecture rule and package re-export added for `dgui.layout`.
 
-Acceptance: unit/golden layout tests assert exact rects for every widget
-case; layout microbenchmark baseline recorded.
+Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass (total
+coverage 97.9%).
 
 ## M3 — Platform
 

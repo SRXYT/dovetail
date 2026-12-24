@@ -3,10 +3,12 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M1 — headless core.** Geometry, color, events, reactive signals,
-> the display list, and the renderer interface are implemented and tested.
-> There are no widgets or public windowing APIs yet, and the API will change
-> freely before 1.0. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: M2 — layout engine.** Geometry, color, events, reactive signals,
+> the display list, renderer interface, and the constraint-based layout engine
+> (`Row`, `Column`, `Stack`, `Padding`, `Align`, `SizedBox`, `Expanded`,
+> `Scroll`) are implemented and tested. Widgets, reconciliation, and public
+> windowing APIs are not built yet, and the API will change freely before 1.0.
+> See [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
 
@@ -42,6 +44,7 @@ dub test --compiler=ldc2        # run the test suite
 ./scripts/coverage.sh           # tests + line-coverage gate (>= 90%)
 dub build --compiler=ldc2       # build the dgui library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
+cd bench && dub run -b release --compiler=ldc2   # layout microbenchmark
 ```
 
 `examples/hello` is the M0 spike: an SDL3 window presenting an animated,
@@ -53,8 +56,9 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive  |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout |
 | `src/dgui/render/`      | Display list and renderer interface              |
+| `bench/`                | Layout microbenchmark (not part of the library)  |
 | `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
 | `examples/hello/`       | M0 hello-window spike                            |
 | `docs/architecture.md`  | Module map, data flow, and design rules          |
@@ -78,6 +82,7 @@ the same gates on macOS with LDC.
 
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
+- [Benchmarks](docs/benchmarks.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI-assisted development rules](docs/ai-rules.md)
 - [Third-party licenses](THIRD_PARTY_LICENSES.md)

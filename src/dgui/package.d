@@ -16,6 +16,7 @@ enum dguiVersion = "0.0.0";
 public import dgui.color;
 public import dgui.events;
 public import dgui.geometry;
+public import dgui.layout;
 public import dgui.reactive;
 public import dgui.render.displaylist;
 public import dgui.render.renderer;

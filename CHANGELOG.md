@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **M2 layout engine:** `dgui.layout` with the `LayoutNode` two-pass protocol,
+  `SizedBox`, `Padding`, `Align` (nine alignments), `Row`/`Column` (`gap`,
+  `MainAxisAlignment`, `CrossAxisAlignment`, `MainAxisSize`, `Expanded`),
+  `Stack` (`StackFit.loose`/`expand`), `Scroll`, and the `TextMeasurer`
+  interface with `TextBlock`.
+- Layout microbenchmark (`bench/`): baseline ~582 nodes at 8.4 µs per
+  measure+arrange pass in release LDC; see `docs/benchmarks.md`.
 - **M1 headless core:** `dgui.geometry` (`Vec2`, `Size`, `Insets`, `Rect`,
   `Constraints`), `dgui.color` (`Color`, `Paint`), `dgui.events` (pointer,
   wheel, key, text-input, and focus event types), `dgui.reactive` (`Signal!T`,

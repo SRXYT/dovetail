@@ -233,7 +233,7 @@ version (unittest)
         case "dgui":
             return [
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-                "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.layout", "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -243,6 +243,8 @@ version (unittest)
             return ["dgui.geometry"];
         case "dgui.reactive":
             return [];
+        case "dgui.layout":
+            return ["dgui.geometry"];
         case "dgui.render.displaylist":
             return ["dgui.geometry", "dgui.color"];
         case "dgui.render.renderer":
