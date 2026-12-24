@@ -95,6 +95,8 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.internal.c.cairo`         | ImportC bridge to Cairo headers                  | M0 |
 | `dgui.internal.c.freetype`      | ImportC bridge to FreeType headers               | Done (M4) |
 | `dgui.internal.c.harfbuzz`      | ImportC bridge to HarfBuzz (`hb.h` + `hb-ot.h` shim) | Done (M4) |
+| `dgui.internal.c.wgpu`          | ImportC bridge to wgpu-native headers            | Done (M6) |
+| `dgui.internal.c.stb_image`     | Extern(C) declarations for the stb_image shim    | Done (M6) |
 | `dgui.geometry`                 | `Vec2`, `Size`, `Rect`, `Insets`, `Constraints`  | Done (M1) |
 | `dgui.color`                    | `Color`, `Paint`                                 | Done (M1) |
 | `dgui.events`                   | Pointer/key/text/wheel/focus event types         | Done (M1) |
@@ -112,8 +114,12 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox`, `TextField`, `ProgressBar`, `Divider`, `Container`, `ScrollView` | Done (M5) |
 | `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
 | `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
-| `dgui.app`                      | `App` event loop, `runApp`, experimental `RendererRegistry` | Done (M5) |
-| `dgui.render.gpu`               | GPU renderer backend (wgpu-native)               | M6 |
+| `dgui.app`                      | `App` event loop, `runApp`, `RendererRegistry` (`cairo`, `wgpu`), debug overlay flag | Done (M5/M6) |
+| `dgui.animation`                | `Easing`, `AnimationController`, `applyEasing`   | Done (M6) |
+| `dgui.image`                    | `Image`, `decodeImage`, `loadImage` (PNG/JPEG/BMP via stb_image shim) | Done (M6) |
+| `dgui.render.gpu`               | GPU renderer backend (wgpu-native, Metal first)  | Done (M6) |
+| `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
+| `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
 
 ## Text
 
@@ -213,7 +219,7 @@ M4 implementation (`dgui.text`):
 - Changelog entries are added under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md)
   for every user-visible change.
 
-## Current status (M5)
+## Current status (M6)
 
 - M0–M4 complete: foundation/quality gates, headless core, layout engine,
   platform layer, Cairo renderer + FreeType/HarfBuzz text + golden pipeline.
@@ -243,5 +249,27 @@ M4 implementation (`dgui.text`):
     (total coverage 93.0%, widgets 93.0%, widget tests 99.3%).
   - See [ADR 0006](decisions/0006-ui-runtime-widgets-and-testing.md).
 
-Next milestone: M6 — GPU backend (wgpu-native), animations, image decoding,
-debug inspector, accessibility/IME polish.
+- M6 complete: GPU backend, animations, images, debug overlay —
+  - `dgui.render.gpu`: single WGSL pipeline over wgpu-native v29 (Metal), SDF
+    shapes/strokes with linear AA coverage, 4-stop gradients, physical-DPR
+    glyph atlas (2048² R8Unorm), RGBA8 images, transforms, scissor-based
+    scissor clipping, offscreen BGRA8 readback and SDL window presentation
+    (`WindowSpec.metal` + `CAMetalLayer.setDevice:` + occluded retry).
+    Passes the same golden suite as Cairo within tolerance (ADR 0007).
+  - `dgui.animation`: `Easing`, `AnimationController` (reactive value),
+    `UiRuntime.animate`/`animationsActive`/`advanceAnimations`, dt-driven
+    `App` loop while animations run, `WidgetTester.pump(elapsedSeconds)`.
+  - `dgui.image`: stb_image shim (`scripts/build-stb.sh`) for PNG/JPEG/BMP.
+  - `UiRuntime` debug overlay/inspector: `setDebugOverlay`, `describeTree`,
+    `componentBuilds`, `elementCount`; examples/`runApp` expose `--debug` and
+    `--backend=wgpu`.
+  - Shared `testing/scenes.d`, GPU golden/parity tests, animation/debug
+    integration tests, image decode tests, GPU bench (1.45 ms/frame offscreen
+    @1280x720). Total coverage 91.0%.
+  - Native setup: `scripts/fetch-wgpu.sh` (pinned SHA-256 dylib) and
+    `scripts/build-stb.sh`, run by `scripts/check.sh`.
+  - See [ADR 0007](decisions/0007-gpu-backend-animations-images-debug.md) and
+    [cookbook/animations-and-debugging.md](cookbook/animations-and-debugging.md).
+
+Next: post-M6 polish; deep accessibility (screen-reader semantics) and full
+IME composition support are tracked follow-ups (see `docs/roadmap.md`).

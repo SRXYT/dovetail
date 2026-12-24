@@ -15,6 +15,7 @@ import dgui.layout : Column, Expanded, LayoutNode, Padding, Row, SizedBox;
 import dgui.color : Color, GradientStop, Paint;
 import dgui.geometry : Rect, Size, Vec2;
 import dgui.render.cairo : CairoRenderer;
+import dgui.render.gpu : GpuRenderer;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : FontFace, TextStyle, shapeText;
 import std.datetime.stopwatch : AutoStart, StopWatch;
@@ -139,4 +140,28 @@ private void runRenderBench()
     const double avgMs = cast(double) nanos / renderIterations / 1_000_000.0;
     writefln("render_bench: %d frames at 1280x720 physical (640x360 logical @2x), %.1f ms total, %.2f ms/frame",
         renderIterations, nanos / 1_000_000.0, avgMs);
+
+    // GPU offscreen benchmark (includes readback copy + map for golden-style inspection).
+    auto gpu = new GpuRenderer();
+    scope (exit)
+        gpu.close();
+    enum int gpuIterations = 120;
+    foreach (_; 0 .. 10)
+    {
+        gpu.beginFrame(pixelSize, dpr);
+        gpu.draw(list);
+        gpu.endFrame();
+    }
+    auto gpuWatch = StopWatch(AutoStart.yes);
+    foreach (_; 0 .. gpuIterations)
+    {
+        gpu.beginFrame(pixelSize, dpr);
+        gpu.draw(list);
+        gpu.endFrame();
+    }
+    gpuWatch.stop();
+    const long gpuNanos = gpuWatch.peek.total!"nsecs";
+    const double gpuAvgMs = cast(double) gpuNanos / gpuIterations / 1_000_000.0;
+    writefln("gpu_bench: %d frames at 1280x720 physical (offscreen + readback), %.1f ms total, %.2f ms/frame",
+        gpuIterations, gpuNanos / 1_000_000.0, gpuAvgMs);
 }

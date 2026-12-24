@@ -27,4 +27,6 @@ enum : SDL_WindowFlags
     dguiWindowResizable = 0x0000000000000020,
     /// SDL_WINDOW_HIGH_PIXEL_DENSITY
     dguiWindowHighPixelDensity = 0x0000000000002000,
+    /// SDL_WINDOW_METAL
+    dguiWindowMetal = 0x0000000020000000,
 }

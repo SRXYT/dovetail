@@ -14,7 +14,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | **Complete** |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | **Complete** |
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | **Complete** |
-| **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | Not started |
+| **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | **Complete** |
 
 ## M0 — Foundation
 
@@ -204,18 +204,61 @@ todo examples run and are covered by the same widget/event paths as the
 widget tests; every shipped widget has headless tests; cookbook pages cover
 `dgui.testing` and custom widgets.
 
-## M6 — GPU backend and polish
+## M6 — GPU backend and polish — Complete
 
-wgpu-native (WGSL, Metal backend first) implementing the same display list:
-batched SDF rounded rects, glyph atlas, images, scissor clipping;
-animations/transitions; PNG image decoding (`stb_image`); debug
-inspector/overlay; accessibility and IME deep support tracked as follow-up.
+- [x] **wgpu-native v29.0.1.1 backend** (`dgui.render.gpu.GpuRenderer`):
+      vendored `webgpu.h`/`wgpu.h` under `third_party/wgpu-native/include`,
+      pinned SHA-256 dylib fetch (`scripts/fetch-wgpu.sh`, installed locally
+      and into the Homebrew lib dir), ImportC wrapper
+      `dgui.internal.c.wgpu`, `RendererRegistry` names `"cairo"` and `"wgpu"`.
+- [x] Single WGSL pipeline for shapes/text/images: SDF rounded rectangles and
+      strokes with derivative-based AA, linear gradients up to 4 stops,
+      physical-resolution FreeType glyph atlas (2048² R8Unorm, 1px padding,
+      per-(face, pixel height, glyph) cache, pen/baseline physical-grid
+      snapping), RGBA8 image textures, affine transforms baked into vertices,
+      scissor clipping, premultiplied blending, 256-byte-aligned texture
+      uploads and offscreen readback.
+- [x] Window presentation via SDL_Metal layer + wgpu Metal surface, binding
+      the wgpu MTLDevice to SDL's CAMetalLayer (`objc_msgSend setDevice:`),
+      `WindowSpec.metal`, surface format preference, vsync modes, occluded
+      surface retry.
+- [x] GPU parity with the Cairo golden suite (8/255 per channel, 1% pixel
+      budget): `shapes` 0.82% pixels >8 max diff 50; `text` 0%; `text_hidpi`
+      0% (max diff 4–5); `widgets` 0.11% (max diff 33). Cairo `drawImage`
+      `srcRect` origin bug found via parity and fixed; `shapes.png` updated.
+- [x] **Animations** (`dgui.animation`): `Easing` (`linear`, `easeInCubic`,
+      `easeOutCubic`, `easeInOutCubic`), `AnimationController` (reactive
+      `Signal!double value`, `forward`/`reverse`/`stop`/`reset`/`jumpTo`/
+      `tick`, `onCompleted`); `UiRuntime.animate`/`animationsActive`/
+      `advanceAnimations`; `App` dt-driven ticks and continuous rendering only
+      while active; `WidgetTester.pump(elapsedSeconds)` deterministic ticking.
+- [x] **PNG/JPEG/BMP decoding** (`dgui.image`): vendored `stb_image.h` + C shim
+      compiled once by `scripts/build-stb.sh` into `libdgui_stb.a`; `Image`,
+      `ImageException`, `decodeImage`, `loadImage`; decoded PNG round-trips
+      through the GPU backend and matches the `text` golden.
+- [x] **Debug overlay/inspector**: `UiRuntime.setDebugOverlay` paints a
+      summary panel (elements/builds/commands), `describeTree()`,
+      `componentBuilds`, `elementCount`; `App`/`runApp` `debugOverlay` flag;
+      examples `--debug` and `--backend=cairo|wgpu`.
+- [x] Tests: `gpu_tests.d` (four golden parity scenes + decoded-PNG image
+      parity + lifecycle/error/clip/transform/unknown-image edge cases),
+      `animation.d` unittests, animation-driven widget rebuild/skip tests and
+      debug overlay/describeTree tests in `widget_tests.d`, `image.d` decode
+      tests. Total coverage ~91% (GPU module ~80%, GPU tests 100%).
+- [x] Benchmark: GPU offscreen+readback **1.45 ms/frame** (120 frames, 1280x720
+      @2x) vs Cairo 2.58 ms/frame; layout 10.3 µs/pass. See
+      [docs/benchmarks.md](benchmarks.md).
+- [x] Cookbook: [animations, images, debug and GPU backend](cookbook/animations-and-debugging.md).
+- [x] GPU window mode verified with both `examples/counter --backend=wgpu
+      --debug` and `examples/todo --backend=wgpu` (stays alive, presents;
+      retries occluded first frames).
 
-Acceptance: GPU backend passes the same golden suite as Cairo within the
-documented tolerance and runs both examples at feature parity with stable
-frame times.
+Accessibility (VoiceOver/Narrator/Orca semantics, screen-reader tree) and deep
+IME composition support remain tracked follow-ups beyond 0.1, as noted in
+ADR 0007.
 
-## Out of scope for 0.1
-
-Full accessibility APIs (VoiceOver/Narrator/Orca), bidi/emoji fallback,
-virtualized lists, multi-window, native menus/tray, mobile and web targets.
+See [ADR 0007](decisions/0007-gpu-backend-animations-images-debug.md) for the
+design, parity measurements, and consequences. Acceptance: GPU backend passes
+the same golden suite as Cairo within tolerance; animations, image decoding,
+debug overlay, and both backends run the examples; `./scripts/check.sh` and
+`./scripts/coverage.sh` pass.

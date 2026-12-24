@@ -84,6 +84,11 @@ final class SdlPlatform : Platform
             flags |= dguiWindowResizable;
         if (spec.highPixelDensity)
             flags |= dguiWindowHighPixelDensity;
+        version (OSX)
+        {
+            if (spec.metal)
+                flags |= dguiWindowMetal;
+        }
 
         const int width = cast(int)(spec.width + 0.5);
         const int height = cast(int)(spec.height + 0.5);

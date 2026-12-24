@@ -11,6 +11,17 @@ libraries are not vendored or redistributed in this repository.
 | FreeType  | 2.15.0         | FreeType License (FTL) or GPLv2 | Glyph rasterization (M4+) | Dynamically linked. FTL requires the attribution notice in documentation: *"Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved."* |
 | HarfBuzz  | 15.2.0         | MIT (old MIT) | Text shaping (M4+) | Dynamically linked; headers consumed via ImportC and the project's `src/dgui/internal/c/harfbuzz_shim.h` (MIT). |
 
+## GPU and image decoding dependencies (M6)
+
+| Component | Version tested | License | Used for | Notes |
+| --------- | -------------- | ------- | -------- | ----- |
+| wgpu-native | v29.0.1.1 (prebuilt macOS arm64 release) | MIT OR Apache-2.0 (see `third_party/wgpu-native/LICENSE.MIT` / `LICENSE.APACHE`) | GPU renderer backend (`dgui.render.gpu`), Metal first | Headers (`webgpu.h`, `wgpu.h`) vendored under `third_party/wgpu-native/include/webgpu/`; `libwgpu_native.dylib` is downloaded by `scripts/fetch-wgpu.sh`, SHA-256 verified, and dynamically linked. Full source: https://github.com/gfx-rs/wgpu-native |
+| stb_image (nothings/stb) | vendored snapshot (`src/dgui/internal/c/stb_image.h`) | Public Domain (Unlicense) or MIT — dual, see end of header | PNG/JPEG/BMP decoding (`dgui.image`) | Compiled once into `libdgui_stb.a` by `scripts/build-stb.sh`; wrapper `stb_image_impl.c` is project MIT code. |
+
+Development/tooling note: the `--backend=wgpu` window path uses macOS
+Objective-C runtime calls (`objc_msgSend`, `sel_registerName`) from the system
+libobjc via the SDL3 Metal view; no extra shipped runtime library is needed.
+
 ## Test-only assets
 
 | Asset | License | Used for | Notes |

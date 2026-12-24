@@ -11,11 +11,13 @@ module dgui.internal.testing.widget_tests;
 
 version (unittest)
 {
+    import dgui.animation : AnimationController, Easing;
     import dgui.color : Color, Paint;
     import dgui.events : Key, Modifiers;
     import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
     import dgui.reactive : Computed, Signal;
     import dgui.render.displaylist : DisplayList;
+    import dgui.internal.testing.scenes : buildGallery, Swatch, testTheme;
     import dgui.testing : WidgetTester;
     import dgui.text : FontFace;
     import dgui.theme : TextRole, Theme;
@@ -25,16 +27,7 @@ version (unittest)
         Row, ScrollController, ScrollView, SizedBox, Stack, StackFit, TextField;
     import std.conv : to;
     import std.file : exists;
-
-    private Theme testTheme()
-    {
-        static FontFace font;
-        const string path = "tests/fonts/DejaVuSans.ttf";
-        assert(exists(path), "widget tests require tests/fonts/DejaVuSans.ttf from the repo root");
-        if (font is null)
-            font = FontFace.load(path);
-        return Theme.dark(font);
-    }
+    import std.string : indexOf;
 
     private bool isButtonWithLabel(Widget w, string label)
     {
@@ -164,46 +157,6 @@ version (unittest)
             }
             return new Align(new ScrollView(axis == Axis.vertical
                     ? new Column(children) : new Row(children), axis, controller, "scroll"));
-        }
-    }
-
-    private final class Swatch : CustomWidget
-    {
-        Color color;
-        int* measureCalls;
-        int* arrangeCalls;
-        int* paintCalls;
-        Rect arranged;
-
-        this(Color color, int* measureCalls = null, int* arrangeCalls = null,
-                int* paintCalls = null, string key = "")
-        {
-            super(key);
-            this.color = color;
-            this.measureCalls = measureCalls;
-            this.arrangeCalls = arrangeCalls;
-            this.paintCalls = paintCalls;
-        }
-
-        override Size measure(Constraints constraints, Theme theme)
-        {
-            if (measureCalls !is null)
-                (*measureCalls)++;
-            return constraints.constrain(Size(80, 30));
-        }
-
-        override void arrange(Rect bounds, Theme theme)
-        {
-            if (arrangeCalls !is null)
-                (*arrangeCalls)++;
-            arranged = bounds;
-        }
-
-        override void paint(ref DisplayList list, Rect bounds, Theme theme)
-        {
-            if (paintCalls !is null)
-                (*paintCalls)++;
-            list.fillRoundedRect(bounds, 8, Paint.solid(color));
         }
     }
 
@@ -338,33 +291,27 @@ version (unittest)
         }
     }
 
-    private Widget buildGallery(Theme theme)
+    private final class AnimatedHost : Component
     {
-        return new Align(new Padding(new Container(new Column([
-            new Label("Widget gallery", TextRole.heading),
-            new Label("Buttons", TextRole.caption),
-            new Row([
-                new Button("Primary", () {}, ButtonStyle.primary, "g-primary"),
-                new Button("Secondary", () {}, ButtonStyle.secondary, "g-secondary"),
-                new Button("Disabled", null, ButtonStyle.primary, "g-disabled"),
-            ], 8, MainAxisAlignment.start, CrossAxisAlignment.center,
-            MainAxisSize.min), new Row([
-                new Checkbox("Checked", true, (bool value) { cast(void) value; }, "g-checked"),
-                new Checkbox("Unchecked", false, (bool value) { cast(void) value; }, "g-unchecked"),
+        AnimationController pulse;
+        int builds;
 
-            
+        this()
+        {
+            pulse = new AnimationController(1.0, Easing.linear);
+        }
 
-        ], 14, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
-            new TextField("Hello, dgui", "Placeholder", null,
-                    "g-text"), new TextField("", "Empty field placeholder", null, "g-text-empty"),
-            new ProgressBar(0.65, 8, "g-progress"), new Divider(1, Color(0, 0,
-                    0, 0), "g-divider"), new Row([
-                new Swatch(Color(0.49f, 0.36f, 1.0f), null, null, null, "g-swatch"),
-                new Label("CustomWidget swatch", TextRole.caption),
-        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),], 10,
-            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min),
-            Insets.all(20), theme.colors.surface, theme.colors.outline, 1, 16), Insets.all(20)),
-            Alignment.topCenter);
+        override Widget build(BuildContext context)
+        {
+            builds++;
+            context.runtime.animate(pulse);
+            return new Align(new Column([
+                new ProgressBar(pulse.value.value, 8, "pulse"), new Button("Go", () {
+                    pulse.reset();
+                    pulse.forward();
+                }, ButtonStyle.primary, "go"),
+            ], 10, MainAxisAlignment.center, CrossAxisAlignment.center, MainAxisSize.min));
+        }
     }
 
     unittest
@@ -861,6 +808,76 @@ version (unittest)
         tester.tapWidget((Widget w) => cast(Checkbox) w !is null && w.key == "done-1");
         tester.pump();
         assert(host.tasks.value[0].done && !host.tasks.value[1].done && host.tasks.value[2].done);
+    }
+
+    unittest
+    {
+        // Animation controller driven by the runtime and WidgetTester.pump(dt).
+        auto tester = WidgetTester(testTheme(), Size(320, 220));
+        auto host = new AnimatedHost();
+        tester.pumpWidget(host);
+        assert(host.builds == 1);
+        assert(!tester.runtime.animationsActive);
+        tester.tapWidget((Widget w) => cast(Button) w !is null && w.key == "go");
+        tester.pump();
+        assert(host.pulse.isAnimating);
+        assert(host.pulse.value.value == 0);
+        assert(tester.runtime.animationsActive);
+
+        tester.pump(0.25);
+        assert(host.pulse.value.value == 0.25);
+        auto progress = cast(ProgressBar) tester.requireElement(
+                (Widget w) => cast(ProgressBar) w !is null).widget;
+        assert(progress.value == 0.25);
+        assert(host.builds >= 2);
+
+        tester.pump(0.5);
+        assert(host.pulse.value.value == 0.75);
+        tester.pump(0.5);
+        assert(host.pulse.value.value == 1);
+        assert(!host.pulse.isAnimating);
+        assert(!tester.runtime.animationsActive);
+
+        // Finished animation does not rebuild on further pumps.
+        const buildsAfterDone = host.builds;
+        tester.pump(0.5);
+        assert(host.builds == buildsAfterDone);
+
+        // Reverse animation and completion.
+        host.pulse.reverse();
+        tester.pump(0.4);
+        assert(host.pulse.value.value > 0.59 && host.pulse.value.value < 0.61);
+        tester.pump(0.7);
+        assert(host.pulse.value.value == 0);
+        assert(!tester.runtime.animationsActive);
+    }
+
+    unittest
+    {
+        // Debug overlay and tree description.
+        auto tester = WidgetTester(testTheme(), Size(320, 260));
+        tester.pumpWidget(new CounterApp());
+        auto runtime = tester.runtime;
+        assert(!runtime.debugOverlay);
+        const baseCommands = runtime.displayList.length;
+        const tree = runtime.describeTree();
+        assert(tree.indexOf("dgui.widgets.Button") >= 0);
+        assert(tree.indexOf("dgui.widgets.Label") >= 0);
+        assert(tree.indexOf("bounds=(") >= 0);
+        assert(runtime.elementCount > 5);
+        assert(runtime.componentBuilds >= 1);
+
+        runtime.setDebugOverlay(true);
+        assert(runtime.debugOverlay);
+        assert(runtime.needsPump);
+        tester.pump();
+        assert(runtime.displayList.length >= baseCommands + 3,
+                "overlay adds background, border, and text commands");
+        assert(!runtime.needsPump);
+
+        runtime.setDebugOverlay(false);
+        tester.pump();
+        assert(runtime.displayList.length == baseCommands);
     }
 
     unittest

@@ -14,7 +14,8 @@ module app;
 import dgui;
 import std.conv : to;
 import std.file : exists;
-import std.stdio : stderr;
+import std.stdio : stderr, writeln;
+import std.string : startsWith;
 import std.string : strip;
 
 private string findTestFont()
@@ -137,8 +138,27 @@ private final class TodoApp : Component
     }
 }
 
-int main()
+int main(string[] args)
 {
+    string backend = "cairo";
+    bool showDebug;
+    foreach (arg; args[1 .. $])
+    {
+        if (arg == "--debug")
+            showDebug = true;
+        else if (arg.startsWith("--backend="))
+            backend = arg["--backend=".length .. $];
+        else if (arg == "--help" || arg == "-h")
+        {
+            writeln("usage: todo [--backend=cairo|wgpu] [--debug]");
+            return 0;
+        }
+        else
+        {
+            stderr.writeln("unknown argument: ", arg);
+            return 2;
+        }
+    }
     const fontPath = findTestFont();
     if (fontPath is null)
     {
@@ -146,6 +166,7 @@ int main()
         return 1;
     }
     auto font = FontFace.load(fontPath);
-    runApp(new TodoApp(), Theme.dark(font), WindowSpec("dgui — todo", 640, 520));
+    runApp(new TodoApp(), Theme.dark(font), WindowSpec("dgui — todo", 640,
+            520), backend, true, showDebug);
     return 0;
 }

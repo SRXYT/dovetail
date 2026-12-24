@@ -17,6 +17,7 @@ dub test --compiler=ldc2              # unit tests
 (cd examples/render_demo && dub run --compiler=ldc2 -- --frames=60)
 (cd examples/counter && dub run --compiler=ldc2)
 (cd examples/todo && dub run --compiler=ldc2)
+(cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug)
 (cd bench && dub run -b release --compiler=ldc2)   # layout + render benchmarks
 ./scripts/update-goldens.sh           # only after intentional render changes
 ```
@@ -39,12 +40,29 @@ third-party D packages.
   to new D files.
 - Update `CHANGELOG.md` (`[Unreleased]`), the relevant docs, and an ADR in
   `docs/decisions/` for significant design decisions.
-- Current milestone is **M5** (complete); next is M6 (see `docs/roadmap.md`).
+- Current milestone is **M6** (complete); next work is post-M6 polish / accessibility/IME follow-ups (see `docs/roadmap.md`).
 - Adding a new public module requires a layering rule in
   `src/dgui/internal/testing/architecture.d`.
 - Golden images live in `tests/golden/`; never hand-edit them. Run
   `./scripts/update-goldens.sh`, inspect the PNG diffs, and commit intentional
-  changes. Golden tolerance is 8/255 per channel and 1% pixels.
+  changes. Golden tolerance is 8/255 per channel and 1% pixels. The GPU backend
+  must pass the same goldens as Cairo; regenerate goldens only through the
+  Cairo reference tests.
+- GPU backend (`dgui.render.gpu`) is a single WGSL pipeline: SDF coverage is
+  `clamp(0.5 - sdf/fw, 0, 1)` (not smoothstep); glyphs are rasterized at
+  physical DPR size into a 2048 R8 atlas; gradients cap at 4 stops. Window
+  mode must bind `wgpuDeviceGetNativeMetalDevice` to SDL's CAMetalLayer via
+  `objc_msgSend("setDevice:")` and retry occluded surface frames.
+- M6 plumbing: `scripts/fetch-wgpu.sh` (pinned wgpu-native v29, SHA-256
+  verified) and `scripts/build-stb.sh` (compiles vendored stb_image shim) are
+  called by `check.sh`; run them before manual `dub build`. New native deps
+  need THIRD_PARTY_LICENSES + ADR updates.
+- Animations: create `AnimationController` in constructors, register with
+  `context.runtime.animate(controller)` in `build`, use `pump(elapsedSeconds)`
+  in tests. Debug overlay: `runtime.setDebugOverlay(true)`,
+  `runtime.describeTree()`, examples accept `--debug` and `--backend=wgpu`.
+- D numeric fields default to NaN, not 0: initialize doubles explicitly in
+  classes/structs (e.g. `_progress = 0`, `_offset = 0`).
 - Components: read `Signal`/`Computed` in `build` only; initialize reference
   fields (`Signal`, `Computed`, controllers) in constructors — D class field
   initializers are stored in the shared class `.init` and are NOT per-instance.
@@ -64,8 +82,10 @@ third-party D packages.
 - `src/dgui/package.d` — public API entry point
 - `src/dgui/internal/c/` — ImportC bindings (internal)
 - `examples/hello/` — M0 SDL3 + Cairo spike
-- `src/dgui/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d` — M5 UI runtime,
-  widgets, and testing toolkit
+- `src/dgui/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d`, `animation.d`,
+  `image.d`, `render/gpu.d` — UI runtime, widgets, testing, animations, images,
+  GPU backend
+- `third_party/wgpu-native/` — vendored wgpu headers/licenses; dylib fetched by script
 - `docs/cookbook/` — testing toolkit and custom widgets/renderers
 - `docs/` — architecture, roadmap, ADRs, AI rules
 - `scripts/` — quality gates

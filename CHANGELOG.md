@@ -10,6 +10,40 @@ and this project adheres to
 
 ### Added
 
+- **M6 GPU backend, animations, images, debug:** `dgui.render.gpu.GpuRenderer`
+  (wgpu-native v29.0.1.1, Metal first): single WGSL pipeline with SDF shapes,
+  anti-aliasing, up-to-4-stop gradients, 2048² R8 glyph atlas (physical DPR
+  rasterization + pen snapping), RGBA8 images, affine transforms, scissor
+  clipping, 256-byte-aligned uploads, offscreen BGRA8 readback, Metal-layer
+  window presentation with MTLDevice binding and occluded-frame retry.
+  `RendererRegistry` registers `"wgpu"`; examples accept `--backend=cairo|wgpu`.
+- `dgui.animation`: `Easing` curves and `AnimationController` (reactive
+  `Signal!double value`, forward/reverse/stop/reset/jumpTo/tick,
+  `onCompleted`); `UiRuntime.animate`/`animationsActive`/`advanceAnimations`;
+  `App` monotonic dt-driven continuous frames only while active;
+  `WidgetTester.pump(elapsedSeconds)`.
+- `dgui.image`: `loadImage`/`decodeImage` PNG/JPEG/BMP decoding via vendored
+  stb_image C shim compiled by `scripts/build-stb.sh` into `libdgui_stb.a`.
+- Debug inspector/overlay: `UiRuntime.setDebugOverlay` summary panel,
+  `describeTree()`, `componentBuilds`, `elementCount`; `App`/`runApp`
+  `debugOverlay` flag; examples `--debug`.
+- `scripts/fetch-wgpu.sh` (pinned SHA-256 wgpu-native dylib + header install),
+  vendored wgpu headers/licenses under `third_party/wgpu-native/`, and
+  `WindowSpec.metal` for Metal-capable SDL windows.
+- Shared headless `scenes.d` builders; `gpu_tests.d` (golden parity for
+  shapes/text/text_hidpi/widgets, decoded PNG round-trip, lifecycle/error/
+  clip edge cases); animation/runtime/debug integration tests in
+  `widget_tests.d`; `image.d` decode tests; GPU benchmark in `bench/` (1.45
+  ms/frame offscreen+readback at 1280x720 @2x).
+- Cookbook page `docs/cookbook/animations-and-debugging.md`; ADR 0007.
+
+### Fixed (M6)
+
+- Cairo `drawImage` now honors `srcRect` origin (pattern matrix translated by
+  `src.x/src.y`); `shapes.png` golden regenerated.
+- GPU SDF edge coverage uses the half-pixel linear formula so pixel-aligned
+  fills/strokes are opaque at borders instead of alpha ~215/255.
+
 - **M5 UI runtime, widgets, and testing:** `dgui.ui` (`Widget`, `Component`,
   `BuildContext`, `Element`, `RenderElement`, `UiRuntime`, `FocusTree`,
   `CustomWidget` measure/arrange/paint protocol); reactive dependency

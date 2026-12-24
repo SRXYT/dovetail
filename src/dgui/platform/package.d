@@ -60,6 +60,9 @@ struct WindowSpec
     bool resizable = true;
     /// Whether to request a high pixel density (HiDPI/Retina) back buffer.
     bool highPixelDensity = true;
+    /// Whether to request a Metal-capable window (macOS). Required by the
+    /// wgpu GPU backend window presentation; harmless for Cairo.
+    bool metal = false;
 }
 
 /// Error raised by platform operations, such as a failed window creation.

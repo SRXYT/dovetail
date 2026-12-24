@@ -23,6 +23,8 @@ public import dgui.ui;
 public import dgui.widgets;
 public import dgui.testing;
 public import dgui.app;
+public import dgui.animation;
+public import dgui.image;
 public import dgui.reactive;
 public import dgui.render.displaylist;
 public import dgui.render.renderer;

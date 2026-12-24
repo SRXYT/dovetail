@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 
 DC="${DC:-ldc2}"
 
+# Ensure the pinned wgpu-native dylib is available for the GPU backend.
+scripts/fetch-wgpu.sh
+scripts/build-stb.sh
+
 echo "==> format check (dfmt)"
 scripts/format.sh --check
 

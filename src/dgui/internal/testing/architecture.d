@@ -234,8 +234,8 @@ version (unittest)
             return [
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
                 "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
-                "dgui.testing", "dgui.app", "dgui.platform",
-                "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
+                "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -251,10 +251,15 @@ version (unittest)
             return ["dgui.geometry"];
         case "dgui.theme":
             return ["dgui.color", "dgui.text"];
+        case "dgui.animation":
+            return ["dgui.reactive"];
+        case "dgui.image":
+            return ["dgui.geometry"];
         case "dgui.ui":
             return [
-                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
-                "dgui.reactive", "dgui.render.displaylist", "dgui.theme"
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.layout", "dgui.reactive", "dgui.render.displaylist",
+                "dgui.text", "dgui.theme"
             ];
         case "dgui.widgets":
             return [
@@ -269,8 +274,8 @@ version (unittest)
         case "dgui.app":
             return [
                 "dgui.events", "dgui.platform", "dgui.platform.sdl",
-                "dgui.render.cairo", "dgui.render.renderer", "dgui.theme",
-                "dgui.ui"
+                "dgui.render.cairo", "dgui.render.gpu",
+                "dgui.render.renderer", "dgui.theme", "dgui.ui"
             ];
         case "dgui.platform":
             return ["dgui.events", "dgui.geometry"];
@@ -280,6 +285,11 @@ version (unittest)
             return ["dgui.geometry", "dgui.color", "dgui.text"];
         case "dgui.render.renderer":
             return ["dgui.geometry", "dgui.color", "dgui.render.displaylist"];
+        case "dgui.render.gpu":
+            return [
+                "dgui.color", "dgui.geometry", "dgui.platform.sdl",
+                "dgui.render.displaylist", "dgui.render.renderer", "dgui.text"
+            ];
         case "dgui.render.cairo":
             return [
                 "dgui.color", "dgui.geometry", "dgui.platform",
@@ -302,7 +312,8 @@ version (unittest)
     {
         return moduleName.startsWith("dgui.internal.")
             || moduleName.startsWith("dgui.platform.") || moduleName == "dgui.text"
-            || moduleName == "dgui.testing" || moduleName == "dgui.render.cairo"
+            || moduleName == "dgui.testing"
+            || moduleName == "dgui.image" || moduleName == "dgui.render.cairo"
             || moduleName == "dgui.render.gpu";
     }
 
@@ -403,9 +414,9 @@ version (unittest)
         assert(foundPackage);
         foreach (expected; [
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-            "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets", "dgui.testing",
-            "dgui.app", "dgui.platform", "dgui.render.displaylist",
-            "dgui.render.renderer"
+            "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
+            "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
+            "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
         ])
         {
             assert(packageInfo.imports.canFind(expected), format("dgui must import %s", expected));

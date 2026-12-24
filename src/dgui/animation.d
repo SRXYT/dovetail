@@ -1,0 +1,242 @@
+/**
+ * Lightweight animation primitives: easing curves and an animation
+ * controller driven by the UI runtime's frame loop or `WidgetTester.pump(dt)`.
+ *
+ * Copyright (c) 2026 Liam Pegus
+ * SPDX-License-Identifier: MIT
+ */
+module dgui.animation;
+
+import dgui.reactive : Signal;
+
+/// Easing curves applied to normalized animation progress in [0, 1].
+enum Easing
+{
+    /// Constant speed.
+    linear,
+    /// Accelerates from zero velocity.
+    easeInCubic,
+    /// Decelerates to zero velocity.
+    easeOutCubic,
+    /// Accelerates then decelerates.
+    easeInOutCubic,
+}
+
+/// Applies `easing` to `t` clamped to [0, 1].
+double applyEasing(Easing easing, double t) @safe
+{
+    if (t <= 0)
+        return 0;
+    if (t >= 1)
+        return 1;
+    final switch (easing)
+    {
+    case Easing.linear:
+        return t;
+    case Easing.easeInCubic:
+        return t * t * t;
+    case Easing.easeOutCubic:
+        {
+            const double inv = 1 - t;
+            return 1 - inv * inv * inv;
+        }
+    case Easing.easeInOutCubic:
+        if (t < 0.5)
+            return 4 * t * t * t;
+        {
+            const double inv = -2 * t + 2;
+            return 1 - inv * inv * inv / 2;
+        }
+    }
+    assert(false);
+}
+
+/**
+ * Drives a value from 0 to 1 (`forward`) or 1 to 0 (`reverse`) over
+ * `durationSeconds`, publishing eased values through the reactive
+ * {@link value} signal so components observing it rebuild automatically.
+ *
+ * Register the controller with the UI runtime (`context.runtime.animate(controller)`)
+ * so `App` ticks it every frame while active; in tests call
+ * `WidgetTester.pump(elapsedSeconds)`. Ticking is manual/deterministic via
+ * `tick(dtSeconds)`.
+ */
+final class AnimationController
+{
+    /// Current eased value in [0, 1].
+    Signal!double value;
+    /// Duration of a full 0→1 traversal in seconds. Must be positive.
+    double durationSeconds;
+    /// Easing curve applied to linear progress.
+    Easing easing;
+    /// Called when a forward/reverse run reaches its target.
+    void delegate() onCompleted;
+
+    private double _progress = 0;
+    private int _direction = 1;
+    private bool _running;
+
+    /// Creates a controller at value 0 with the given duration and easing.
+    this(double durationSeconds = 0.3, Easing easing = Easing.linear)
+    {
+        assert(durationSeconds > 0, "dgui.animation: duration must be positive");
+        this.durationSeconds = durationSeconds;
+        this.easing = easing;
+        this.value = new Signal!double(0);
+    }
+
+    /// True while advancing toward a target.
+    @property bool isAnimating() const
+    {
+        return _running;
+    }
+
+    /// Linear progress in [0, 1] (before easing).
+    @property double progress() const
+    {
+        return _progress;
+    }
+
+    /// Starts (or resumes) animating toward 1. Does nothing if already at 1.
+    void forward()
+    {
+        _direction = 1;
+        _running = _progress < 1;
+    }
+
+    /// Starts (or resumes) animating toward 0. Does nothing if already at 0.
+    void reverse()
+    {
+        _direction = -1;
+        _running = _progress > 0;
+    }
+
+    /// Stops at the current value without firing `onCompleted`.
+    void stop()
+    {
+        _running = false;
+    }
+
+    /// Resets to 0 (stopped).
+    void reset()
+    {
+        _running = false;
+        _direction = 1;
+        _progress = 0;
+        value.value = 0;
+    }
+
+    /// Jumps to linear progress `target` (clamped to [0, 1]) and stops.
+    void jumpTo(double target)
+    {
+        if (target < 0)
+            target = 0;
+        if (target > 1)
+            target = 1;
+        _progress = target;
+        _running = false;
+        value.value = applyEasing(easing, _progress);
+    }
+
+    /**
+     * Advances by `dtSeconds` if running. Returns true when the controller was
+     * running (even if this tick completes it). Updates `value` through the
+     * signal and invokes `onCompleted` when the target is reached.
+     */
+    bool tick(double dtSeconds)
+    {
+        if (!_running)
+            return false;
+        if (!(dtSeconds > 0))
+            return true;
+        _progress += _direction * dtSeconds / durationSeconds;
+        bool completed;
+        if (_direction > 0 && _progress >= 1)
+        {
+            _progress = 1;
+            _running = false;
+            completed = true;
+        }
+        else if (_direction < 0 && _progress <= 0)
+        {
+            _progress = 0;
+            _running = false;
+            completed = true;
+        }
+        value.value = applyEasing(easing, _progress);
+        if (completed && onCompleted !is null)
+            onCompleted();
+        return true;
+    }
+}
+
+unittest
+{
+    // Easing endpoints and symmetry.
+    assert(applyEasing(Easing.linear, 0.25) == 0.25);
+    foreach (easing; [
+        Easing.linear, Easing.easeInCubic, Easing.easeOutCubic,
+        Easing.easeInOutCubic
+    ])
+    {
+        assert(applyEasing(easing, 0) == 0);
+        assert(applyEasing(easing, 1) == 1);
+        assert(applyEasing(easing, -5) == 0);
+        assert(applyEasing(easing, 5) == 1);
+        const mid = applyEasing(easing, 0.5);
+        assert(mid >= 0 && mid <= 1);
+    }
+    assert(applyEasing(Easing.easeInCubic, 0.5) == 0.125);
+    assert(applyEasing(Easing.easeOutCubic, 0.5) == 0.875);
+    assert(applyEasing(Easing.easeInOutCubic, 0.5) == 0.5);
+
+    // Linear forward run with completion callback.
+    auto controller = new AnimationController(1.0, Easing.linear);
+    assert(controller.value.value == 0);
+    assert(!controller.isAnimating);
+    assert(!controller.tick(0.5), "inactive controller does not tick");
+    int completions;
+    controller.onCompleted = () { completions++; };
+    controller.forward();
+    assert(controller.isAnimating);
+    assert(controller.tick(0.25));
+    assert(controller.value.value == 0.25);
+    assert(controller.progress == 0.25);
+    assert(controller.tick(0.25));
+    assert(controller.value.value == 0.5);
+    assert(completions == 0);
+    assert(controller.tick(1.0), "overshoot clamps to 1 and completes");
+    assert(!controller.isAnimating);
+    assert(controller.value.value == 1);
+    assert(completions == 1);
+    assert(!controller.tick(0.5));
+    controller.forward();
+    assert(!controller.isAnimating, "forward at 1 does not restart");
+
+    // Reverse run.
+    controller.reverse();
+    assert(controller.isAnimating);
+    assert(controller.tick(0.4));
+    assert(controller.value.value > 0.59 && controller.value.value < 0.61);
+    assert(controller.tick(0.6));
+    assert(controller.value.value == 0);
+    assert(completions == 2);
+    assert(!controller.isAnimating);
+
+    // Eased controller.
+    auto eased = new AnimationController(2.0, Easing.easeInCubic);
+    eased.forward();
+    eased.tick(1.0);
+    assert(eased.progress == 0.5);
+    assert(eased.value.value == 0.125);
+
+    // stop / reset / jumpTo.
+    eased.stop();
+    assert(!eased.isAnimating);
+    eased.reset();
+    assert(eased.progress == 0 && eased.value.value == 0);
+    eased.jumpTo(2);
+    assert(eased.progress == 1 && eased.value.value == 1);
+    eased.jumpTo(-1);
+    assert(eased.progress == 0 && eased.value.value == 0);
+}

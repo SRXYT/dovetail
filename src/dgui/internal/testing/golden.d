@@ -17,7 +17,6 @@
 module dgui.internal.testing.golden;
 
 import dgui.internal.c.cairo;
-import dgui.render.cairo : CairoRenderer;
 import std.file : exists;
 import std.format : format;
 import std.process : environment;
@@ -34,7 +33,7 @@ enum double goldenMismatchFraction = 0.01;
      * Checks the renderer's latest frame against the golden PNG `name`.
      * Updates the golden instead when `DGUI_UPDATE_GOLDENS` requests it.
      */
-void expectGolden(string name, CairoRenderer renderer)
+void expectGolden(RendererType)(string name, RendererType renderer)
 {
     assert(renderer !is null && renderer.hasFrame,
             "expectGolden requires a renderer with a rendered frame");
@@ -42,8 +41,13 @@ void expectGolden(string name, CairoRenderer renderer)
     const string update = environment.get("DGUI_UPDATE_GOLDENS", "");
     if (update.length > 0 && update != "0")
     {
-        const bool written = renderer.savePng(path);
-        assert(written, format("failed to write golden image %s", path));
+        // Backends without PNG encoding (offscreen GPU readback) skip updates;
+        // the Cairo reference tests regenerate the golden PNGs.
+        static if (__traits(compiles, renderer.savePng(path)))
+        {
+            const bool written = renderer.savePng(path);
+            assert(written, format("failed to write golden image %s", path));
+        }
         return;
     }
 

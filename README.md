@@ -3,13 +3,13 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M5 — UI runtime and widgets.** The declarative component runtime,
-> reconciliation, focus tree, themes, built-in widgets (`Button`, `TextField`,
-> `Checkbox`, `ProgressBar`, `ScrollView`, layout widgets, ...), headless
-> testing toolkit (`dgui.testing`), public `CustomWidget` protocol, and the
-> `counter`/`todo` examples are implemented and tested. M6 (GPU backend,
-> animations, accessibility/IME polish) is next; the API will change freely
-> before 1.0. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: M6 — GPU backend and polish (pre-1.0).** All planned milestones
+> M0–M6 are implemented: declarative UI runtime, widgets, headless testing
+> toolkit, Cairo reference renderer, wgpu-native GPU backend (Metal first),
+> FreeType/HarfBuzz text, animations, PNG/JPEG/BMP decoding via stb_image,
+> and a debug overlay/inspector. The API remains pre-1.0; accessibility and
+> deep IME composition are tracked follow-ups. See
+> [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
 
@@ -31,7 +31,12 @@ Linux and Windows are explicitly out of scope until after the macOS MVP.
 
 ```sh
 brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
+./scripts/fetch-wgpu.sh    # pinned wgpu-native v29 dylib (GPU backend)
+./scripts/build-stb.sh     # compiles vendored stb_image shim
 ```
+
+`scripts/check.sh` runs both setup scripts automatically; run them once before
+using plain `dub run`/`dub build` on a fresh checkout.
 
 > **Why LDC and not DMD?** Homebrew's `dmd` formula is disabled on current
 > macOS, and the official DMD tarball is x86_64-only. LDC 1.43.0 is native
@@ -47,9 +52,10 @@ dub build --compiler=ldc2       # build the dgui library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
 cd examples/events && dub run --compiler=ldc2    # event-log demo (Esc quits)
 cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
-cd examples/counter && dub run --compiler=ldc2       # M5 declarative counter app
-cd examples/todo && dub run --compiler=ldc2          # M5 todo app (TextField/Checkbox/ScrollView)
-cd bench && dub run -b release --compiler=ldc2   # layout + render benchmarks
+cd examples/counter && dub run --compiler=ldc2       # declarative counter app
+cd examples/todo && dub run --compiler=ldc2          # todo app (TextField/Checkbox/ScrollView)
+cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug
+cd bench && dub run -b release --compiler=ldc2   # layout + render + GPU benchmarks
 ```
 
 `examples/hello` is the M0 spike: an SDL3 window presenting an animated,
@@ -61,8 +67,10 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, testing, app |
-| `src/dgui/render/`      | Display list, renderer interface, Cairo backend  |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, testing, app, animation, image |
+| `src/dgui/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
+| `third_party/wgpu-native/` | Vendored wgpu-native headers/licenses (dylib fetched by script) |
+| `scripts/fetch-wgpu.sh`, `scripts/build-stb.sh` | Pinned GPU library fetch + stb_image shim build |
 | `src/dgui/platform/`    | `Platform` interface, `HeadlessPlatform`, SDL3 backend |
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
@@ -100,6 +108,7 @@ the same gates on macOS with LDC.
 - [AI-assisted development rules](docs/ai-rules.md)
 - [Cookbook: testing with `dgui.testing`](docs/cookbook/testing.md)
 - [Cookbook: custom widgets & renderer backends](docs/cookbook/custom-widgets.md)
+- [Cookbook: animations, images, debug and the GPU backend](docs/cookbook/animations-and-debugging.md)
 - [Third-party licenses](THIRD_PARTY_LICENSES.md)
 - [Changelog](CHANGELOG.md)
 

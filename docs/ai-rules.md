@@ -127,6 +127,48 @@ fully responsible for everything they submit.
   `std.range`, `static if`, `mixin`, `__traits`; prefer simple templates and
   `unittest` blocks over clever one-liners.
 
+## M6 GPU, animation, image, and debug rules
+
+- `dgui.render.gpu` implements the same `Renderer` contract as Cairo. Keep
+  all wgpu/ImportC calls inside that backend (and its `dgui.internal.c.wgpu`
+  wrapper). Golden parity tests (`gpu_tests.d`) must keep passing against the
+  Cairo-generated PNGs; do not relax the golden tolerance to hide GPU
+  regressions. Goldens are updated only by Cairo via `scripts/update-goldens.sh`.
+- The WGSL pipeline is deliberately single-pipeline (shapes mode 0, glyph mask
+  mode 1, image mode 2) with a 152-byte vertex; shape AA coverage is
+  `clamp(0.5 - sdf/fw, 0, 1)`, strokes use `|sdf| - lineWidth/2`. Gradients
+  support up to 4 stops on GPU (Cairo remains the arbitrary-stop reference).
+  Text is rasterized at physical size and snapped to physical pixels before
+  atlas upload; keep the 1px atlas padding and 256-byte row stride for
+  `queueWriteTexture`.
+- Window mode requires `WindowSpec.metal = true` (runApp sets it for
+  `"wgpu"`). The Metal `MTLDevice` from `wgpuDeviceGetNativeMetalDevice` must
+  be bound to SDL's `CAMetalLayer` (`setDevice:` via `objc_msgSend`), and
+  `WGPUSurfaceGetCurrentTextureStatus` value `0x30001` (Occluded) must skip
+  the frame (`frameSkipped`) so `App` retries after the window is drawable.
+- Native dependencies: wgpu-native v29.0.1.1 is pinned in
+  `scripts/fetch-wgpu.sh` (SHA-256 verified; headers vendored under
+  `third_party/wgpu-native/include`); stb_image is compiled by
+  `scripts/build-stb.sh` into `libdgui_stb.a`. Both scripts run from
+  `check.sh`; update THIRD_PARTY_LICENSES and ADR 0007 for any version bump.
+- `dgui.image` is the only public consumer of the stb shim; `decodeImage`
+  copies into a D `ubyte[]` and frees the C buffer. Add image formats by
+  editing the shim's `STBI_ONLY_*` defines and documenting in ADR 0007.
+- `dgui.animation`: `AnimationController` publishes through `Signal!double`;
+  register via `context.runtime.animate(controller)` in `build` (idempotent);
+  never tick it from `paint`/`build`. `App` advances it with monotonic time;
+  tests use `WidgetTester.pump(elapsedSeconds)`. Easing is applied in `value`;
+  `progress` stays linear.
+- Debug overlay/inspector is part of `UiRuntime` (painted after the widget
+  tree); `describeTree()` output is asserted in tests, keep its format stable
+  enough for tooling. Examples expose `--debug` and `--backend=wgpu`.
+- **D numeric initialization:** floating-point fields default to NaN (unlike
+  ints, which default to 0). Always write `double foo = 0;` in classes/structs
+  (`ScrollViewElement._offset`, `AnimationController._progress` were real
+  bugs). This also applies to locals that may be read before assignment.
+- Loop-closure capture (see UI rules) applies to animations/callbacks in
+  lists too: bind per-row values through a helper method call.
+
 ## UI runtime and widget rules
 
 - Widgets are descriptions; components own persistent state. Read reactive
@@ -212,7 +254,7 @@ dub build --compiler=ldc2        # library build
 (cd examples/hello && dub build --compiler=ldc2)
 ./scripts/coverage.sh            # coverage gate (>= 90% executable lines)
 ./scripts/update-goldens.sh      # rewrite golden PNGs after intentional render changes
-(cd bench && dub run -b release --compiler=ldc2)   # layout benchmark
+(cd bench && dub run -b release --compiler=ldc2)   # layout + render + GPU benchmarks
 ./scripts/check.sh               # everything above
 DGUI_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames
 ```

@@ -475,6 +475,10 @@ final class CairoRenderer : Renderer
             // Pad edges so bilinear filtering does not fade scaled images
             // into transparent background at their borders.
             cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
+            // Offset the pattern so drawing starts at srcRect.x/srcRect.y.
+            cairo_matrix_t matrix;
+            cairo_matrix_init_translate(&matrix, src.x, src.y);
+            cairo_pattern_set_matrix(pattern, &matrix);
             cairo_set_source(cr, pattern);
             cairo_pattern_destroy(pattern);
             cairo_paint(cr);

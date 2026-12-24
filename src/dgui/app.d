@@ -13,10 +13,12 @@
  */
 module dgui.app;
 
+import core.time : MonoTime;
 import dgui.events : FocusPhase;
 import dgui.platform : Platform, PlatformEvent, PlatformEventKind, WindowSpec;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.cairo : CairoRenderer;
+import dgui.render.gpu : GpuRenderer;
 import dgui.render.renderer : Renderer;
 import dgui.theme : Theme;
 import dgui.ui : UiRuntime, Widget;
@@ -41,6 +43,7 @@ final class RendererRegistry
     static this()
     {
         register("cairo", (SdlPlatform platform, bool vsync) => new CairoRenderer(platform, vsync));
+        register("wgpu", (SdlPlatform platform, bool vsync) => new GpuRenderer(platform, vsync));
     }
 
     /// Registers or replaces the factory for `name`. Both must be valid.
@@ -86,7 +89,7 @@ final class App
     private Renderer _renderer;
 
     /// Creates an app for an already-open `platform` and `renderer`.
-    this(Widget root, Theme theme, Platform platform, Renderer renderer)
+    this(Widget root, Theme theme, Platform platform, Renderer renderer, bool debugOverlay = false)
     {
         assert(root !is null, "dgui.app: App requires a root widget");
         assert(platform !is null && platform.isOpen, "dgui.app: App requires an open platform");
@@ -94,6 +97,8 @@ final class App
         _platform = platform;
         _renderer = renderer;
         runtime = new UiRuntime(root, theme, platform.logicalSize());
+        if (debugOverlay)
+            runtime.setDebugOverlay(true);
     }
 
     /**
@@ -105,6 +110,7 @@ final class App
     {
         int frames;
         bool running = true;
+        MonoTime lastTick = MonoTime.currTime;
         while (running)
         {
             PlatformEvent event;
@@ -140,6 +146,13 @@ final class App
             }
             if (!running)
                 break;
+            if (runtime.animationsActive())
+            {
+                const auto now = MonoTime.currTime;
+                const double dt = (now - lastTick).total!"nsecs" / 1_000_000_000.0;
+                lastTick = now;
+                runtime.advanceAnimations(dt);
+            }
             if (runtime.needsPump)
             {
                 runtime.pump();
@@ -147,10 +160,18 @@ final class App
                 _renderer.draw(runtime.displayList);
                 _renderer.endFrame();
                 frames++;
+                auto gpu = cast(GpuRenderer) _renderer;
+                if (gpu !is null && gpu.frameSkipped)
+                {
+                    // Surface not yet drawable/occluded: retry shortly.
+                    runtime.markNeedsPump();
+                    _platform.waitEvents(16);
+                }
             }
             else
             {
                 _platform.waitEvents(16);
+                lastTick = MonoTime.currTime;
             }
         }
         return frames;
@@ -164,15 +185,17 @@ final class App
  * presented. Cleans up the renderer and platform before returning.
  */
 int runApp(Widget root, Theme theme, WindowSpec window = WindowSpec.init,
-        string rendererName = "cairo", bool vsync = true)
+        string rendererName = "cairo", bool vsync = true, bool debugOverlay = false)
 {
     auto platform = new SdlPlatform();
+    if (rendererName == "wgpu")
+        window.metal = true;
     platform.open(window);
     scope (exit)
         platform.close();
     auto renderer = RendererRegistry.create(rendererName, platform, vsync);
     scope (exit)
         renderer.close();
-    auto app = new App(root, theme, platform, renderer);
+    auto app = new App(root, theme, platform, renderer, debugOverlay);
     return app.run();
 }

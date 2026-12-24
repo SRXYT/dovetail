@@ -13,14 +13,16 @@
  */
 module dgui.ui;
 
-import dgui.color : Paint;
+import dgui.animation : AnimationController;
+import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, PointerEvent, PointerPhase,
     TextInputEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
 import dgui.render.displaylist : DisplayList;
-import dgui.theme : Theme;
+import dgui.text : shapeText;
+import dgui.theme : TextRole, Theme;
 import std.format : format;
 
 /// Error raised by the UI runtime (invalid widget trees, rebuild loops, ...).
@@ -507,6 +509,7 @@ private final class ComponentElement : RenderElement, ReactiveObserver
         scope (exit)
             _building = false;
         Widget built;
+        runtime._componentBuilds++;
         auto context = BuildContext(runtime.theme, runtime);
         trackReads(this, { built = component.build(context); });
 
@@ -648,7 +651,10 @@ final class UiRuntime
     private DisplayList _displayList;
     private ComponentElement[] _dirtyComponents;
     private Element _pointerCapture;
+    private AnimationController[] _animations;
+    private bool _debugOverlay;
     package(dgui) bool _needsPump = true;
+    package(dgui) ulong _componentBuilds;
 
     /// Mounts `rootWidget` and prepares the runtime for a first pump.
     this(Widget rootWidget, Theme theme, Size viewportSize)
@@ -714,7 +720,96 @@ final class UiRuntime
             }
             root.paint(_displayList, theme);
         }
+        if (_debugOverlay)
+            paintDebugOverlay();
         _needsPump = false;
+    }
+
+    /**
+     * Enables or disables the built-in debug overlay, which paints a compact
+     * summary panel (element count, component builds, display-list commands)
+     * over the top-left of the frame after the widget tree.
+     */
+    void setDebugOverlay(bool enabled)
+    {
+        if (_debugOverlay != enabled)
+        {
+            _debugOverlay = enabled;
+            markNeedsPump();
+        }
+    }
+
+    /// True while the debug overlay is enabled.
+    @property bool debugOverlay() const
+    {
+        return _debugOverlay;
+    }
+
+    /// Number of component `build` calls since runtime creation.
+    @property ulong componentBuilds() const
+    {
+        return _componentBuilds;
+    }
+
+    /// Number of elements currently in the tree.
+    @property size_t elementCount()
+    {
+        return countElements(root);
+    }
+
+    /**
+     * Registers `controller` so `App`'s frame loop (or explicit
+     * `advanceAnimations`) ticks it. Idempotent.
+     */
+    void animate(AnimationController controller)
+    {
+        assert(controller !is null, "dgui.ui: animate requires a controller");
+        foreach (existing; _animations)
+            if (existing is controller)
+                return;
+        _animations ~= controller;
+        markNeedsPump();
+    }
+
+    /// True when any registered animation controller is currently running.
+    @property bool animationsActive() const
+    {
+        foreach (controller; _animations)
+            if (controller.isAnimating)
+                return true;
+        return false;
+    }
+
+    /**
+     * Advances every running registered animation by `dtSeconds`. Marks a
+     * pump needed when any controller ticked.
+     */
+    void advanceAnimations(double dtSeconds)
+    {
+        if (!(dtSeconds > 0))
+            return;
+        bool ticked;
+        foreach (controller; _animations)
+        {
+            if (controller.isAnimating)
+            {
+                controller.tick(dtSeconds);
+                ticked = true;
+            }
+        }
+        if (ticked)
+            markNeedsPump();
+    }
+
+    /**
+     * Returns an indented, human-readable dump of the element tree with widget
+     * types, keys, and arranged bounds. Useful for debugging and test assertions.
+     */
+    string describeTree()
+    {
+        string output;
+        describeElement(root, 0, output);
+        return output;
     }
 
     /// Unmounts the tree and clears pending work.
@@ -727,7 +822,55 @@ final class UiRuntime
         }
         _dirtyComponents = null;
         _pointerCapture = null;
+        _animations = null;
         _needsPump = false;
+    }
+
+    private size_t countElements(Element element)
+    {
+        if (element is null)
+            return 0;
+        size_t count = 1;
+        foreach (child; element.directChildren())
+        {
+            if (child !is null)
+                count += countElements(child);
+        }
+        return count;
+    }
+
+    private void describeElement(Element element, int depth, ref string output)
+    {
+        if (element is null)
+            return;
+        foreach (_; 0 .. depth)
+            output ~= "  ";
+        output ~= typeid(element.widget).name;
+        if (element.widget.key.length > 0)
+            output ~= format(" key='%s'", element.widget.key);
+        const bounds = element.bounds;
+        if (bounds.width > 0 || bounds.height > 0)
+            output ~= format(" bounds=(%.1f,%.1f %.1fx%.1f)", bounds.x,
+                    bounds.y, bounds.width, bounds.height);
+        output ~= "\n";
+        foreach (child; element.directChildren())
+        {
+            if (child !is null)
+                describeElement(child, depth + 1, output);
+        }
+    }
+
+    private void paintDebugOverlay()
+    {
+        const string summary = format("dgui debug · %d elements · %d component builds · %d commands",
+                countElements(root), _componentBuilds, _displayList.length);
+        auto style = theme.textStyle(TextRole.caption);
+        const shaped = shapeText(style, summary, 2000);
+        const box = Rect(8, 8, shaped.width + 16, shaped.height + 10);
+        _displayList.fillRoundedRect(box, 6, Paint.solid(Color(0, 0, 0, 0.68f)));
+        _displayList.strokeRoundedRect(box, 6, Paint.solid(Color(1, 1, 1, 0.18f)), 1);
+        _displayList.drawText(shaped, Vec2(box.x + 8, box.y + 5),
+                Paint.solid(Color(1, 1, 1, 0.95f)));
     }
 
     /// Dispatches a pointer event through hit testing and pointer capture.

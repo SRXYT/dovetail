@@ -58,3 +58,23 @@ Notes:
   glyph mask composition.
 - The layout benchmark rerun in the same invocation measured 9.3 µs/pass
   (vs 8.4 µs at M2), within normal run-to-run noise on a shared machine.
+
+## M6 rerun including the GPU backend
+
+Command: `cd bench && dub run -b release --compiler=ldc2`
+
+| Benchmark | Date | Workload | Result |
+| --- | --- | --- | --- |
+| Layout | 2026-12-24 | ~582 nodes, 2000 passes | 20.63 ms total, **10.3 µs/pass** |
+| Cairo render | 2026-12-24 | 300 frames, 1280x720 physical @2x | 775.1 ms total, **2.58 ms/frame** |
+| GPU render (wgpu-native) | 2026-12-24 | 120 frames, 1280x720 physical @2x, offscreen + readback | 174.5 ms total, **1.45 ms/frame** |
+
+Notes:
+
+- The GPU figure includes the offscreen `copyTextureToBuffer` + `mapAsync`
+  readback path used by golden tests; on-screen presentation uses the Metal
+  swapchain and is paced by vsync (`Fifo`) when enabled.
+- Cairo's 2.58 ms/frame is CPU software rasterization with cached glyph masks;
+  the GPU path batches all quads into one WGSL SDF/textured pipeline.
+- Run-to-run variation on the shared machine is roughly 10–20%; compare runs on
+  the same hardware only.

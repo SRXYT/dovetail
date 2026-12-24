@@ -128,9 +128,13 @@ struct WidgetTester
     }
 
     /// Flushes dirty components, relayouts, repaints, and renders a frame.
-    void pump()
+    /// When `elapsedSeconds` is positive, running animations are advanced by
+    /// that amount before the frame is built.
+    void pump(double elapsedSeconds = 0)
     {
         ensureMounted();
+        if (elapsedSeconds > 0)
+            _runtime.advanceAnimations(elapsedSeconds);
         _runtime.pump();
         _renderer.beginFrame(Size(_viewport.width * _dpr, _viewport.height * _dpr), _dpr);
         _renderer.draw(_runtime.displayList);

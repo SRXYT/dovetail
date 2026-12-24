@@ -30,3 +30,7 @@ coverage/
 .idea/
 .vscode/
 *.swp
+
+# Fetched native binaries (see scripts/fetch-wgpu.sh)
+third_party/wgpu-native/lib/
+third_party/stb/
