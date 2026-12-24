@@ -1,12 +1,13 @@
 /**
- * M4 renderer demo: an animated scene rendered by the dgui display list
- * through the Cairo backend (FreeType glyph rasterization + HarfBuzz shaping)
- * and presented in an SDL3 window.
+ * Renderer demo: an animated scene rendered by the dgui display list through
+ * either the Cairo reference backend or the wgpu-native GPU backend, and
+ * presented in an SDL3 window.
  *
  * Usage:
  *   dub run --compiler=ldc2
+ *   dub run --compiler=ldc2 -- --backend=wgpu
  *   dub run --compiler=ldc2 -- --frames=60
- *   dub run --compiler=ldc2 -- --screenshot=out.png   # offscreen frame @2x
+ *   dub run --compiler=ldc2 -- --screenshot=out.png   # Cairo offscreen @2x
  *
  * Press Esc or close the window to exit.
  *
@@ -23,6 +24,8 @@ import dgui.platform : PlatformEvent, PlatformEventKind, WindowSpec;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.cairo : CairoRenderer;
 import dgui.render.displaylist : DisplayList;
+import dgui.render.gpu : GpuRenderer;
+import dgui.render.renderer : Renderer;
 import dgui.text : FontFace, ShapedText, TextStyle, shapeText;
 import std.conv : to;
 import std.file : exists;
@@ -49,6 +52,7 @@ int main(string[] args)
 {
     int maxFrames;
     string screenshotPath;
+    string backend = "cairo";
     foreach (arg; args[1 .. $])
     {
         if (arg.startsWith("--frames="))
@@ -59,9 +63,15 @@ int main(string[] args)
         {
             screenshotPath = arg["--screenshot=".length .. $];
         }
+        else if (arg.startsWith("--backend="))
+        {
+            backend = arg["--backend=".length .. $];
+        }
         else if (arg == "--help" || arg == "-h")
         {
-            writeln("usage: render_demo [--frames=N] [--screenshot=FILE.png]");
+            writeln(
+                    "usage: render_demo [--backend=cairo|wgpu] [--frames=N] "
+                    ~ "[--screenshot=FILE.png]");
             return 0;
         }
         else
@@ -69,6 +79,12 @@ int main(string[] args)
             stderr.writeln("unknown argument: ", arg);
             return 2;
         }
+    }
+
+    if (backend != "cairo" && backend != "wgpu")
+    {
+        stderr.writeln("render_demo: unknown backend: ", backend, " (expected cairo or wgpu)");
+        return 2;
     }
 
     const string fontPath = findTestFont();
@@ -194,6 +210,11 @@ int main(string[] args)
 
     if (screenshotPath.length > 0)
     {
+        if (backend != "cairo")
+        {
+            stderr.writeln("render_demo: --screenshot is only supported by cairo");
+            return 2;
+        }
         auto renderer = new CairoRenderer();
         scope (exit)
             renderer.close();
@@ -212,10 +233,17 @@ int main(string[] args)
     }
 
     auto platform = new SdlPlatform();
-    platform.open(WindowSpec("dgui — M4 render demo", width, height));
+    auto spec = WindowSpec("dgui — GPU render demo", width, height);
+    if (backend == "wgpu")
+        spec.metal = true;
+    platform.open(spec);
     scope (exit)
         platform.close();
-    auto renderer = new CairoRenderer(platform, true);
+    Renderer renderer;
+    if (backend == "wgpu")
+        renderer = new GpuRenderer(platform, true);
+    else
+        renderer = new CairoRenderer(platform, true);
     scope (exit)
         renderer.close();
 
@@ -247,6 +275,13 @@ int main(string[] args)
         renderer.beginFrame(platform.pixelSize, platform.devicePixelRatio);
         renderer.draw(list);
         renderer.endFrame();
+        auto gpu = cast(GpuRenderer) renderer;
+        if (gpu !is null && gpu.frameSkipped)
+        {
+            // Surface occluded (e.g. just appearing): wait and retry.
+            platform.waitEvents(16);
+            continue;
+        }
         frames++;
     }
 
