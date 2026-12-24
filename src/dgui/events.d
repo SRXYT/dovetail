@@ -147,6 +147,58 @@ enum Key
     f11,
     /// F12.
     f12,
+    /// Letter A (reported for keyboard shortcuts; text arrives separately).
+    a,
+    /// Letter B.
+    b,
+    /// Letter C.
+    c,
+    /// Letter D.
+    d,
+    /// Letter E.
+    e,
+    /// Letter F.
+    f,
+    /// Letter G.
+    g,
+    /// Letter H.
+    h,
+    /// Letter I.
+    i,
+    /// Letter J.
+    j,
+    /// Letter K.
+    k,
+    /// Letter L.
+    l,
+    /// Letter M.
+    m,
+    /// Letter N.
+    n,
+    /// Letter O.
+    o,
+    /// Letter P.
+    p,
+    /// Letter Q.
+    q,
+    /// Letter R.
+    r,
+    /// Letter S.
+    s,
+    /// Letter T.
+    t,
+    /// Letter U.
+    u,
+    /// Letter V.
+    v,
+    /// Letter W.
+    w,
+    /// Letter X.
+    x,
+    /// Letter Y.
+    y,
+    /// Letter Z.
+    z,
 }
 
 /// Kind of key transition.

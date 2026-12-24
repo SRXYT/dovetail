@@ -11,9 +11,13 @@
  */
 module dgui.widgets;
 
+import dgui.animation : AnimationController, Easing;
 import dgui.color : Color, Paint;
-import dgui.events : Key, KeyAction, KeyEvent, PointerEvent, WheelEvent;
+import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
+    PointerButton, PointerPhase, WheelEvent;
 import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
+import dgui.platform : CursorShape;
+import dgui.reactive : Subscription;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
@@ -159,14 +163,17 @@ final class Align : Widget
 }
 
 /**
- * An empty fixed-size spacer leaf.
+ * Fixed-size box: an empty spacer when `child` is null, or a wrapper that
+ * constrains its child where `width`/`height` are positive.
  */
 final class SizedBox : Widget
 {
-    /// Spacer width in logical pixels.
+    /// Requested width in logical pixels (0 leaves width unconstrained).
     double width;
-    /// Spacer height in logical pixels.
+    /// Requested height in logical pixels (0 leaves height unconstrained).
     double height;
+    /// Optional wrapped child; null makes this an empty spacer.
+    Widget child;
 
     /// Creates a spacer requesting `width` x `height` logical pixels.
     this(double width = 0, double height = 0, string key = "")
@@ -176,10 +183,165 @@ final class SizedBox : Widget
         this.height = height;
     }
 
-    /// Creates the spacer element.
+    /// Creates a fixed-size wrapper around `child`.
+    this(Widget child, double width, double height, string key = "")
+    {
+        assert(child !is null, "dgui.widgets: SizedBox wrapper requires a child");
+        super(key);
+        this.child = child;
+        this.width = width;
+        this.height = height;
+    }
+
+    /// Creates the box element.
     override Element createElement()
     {
         return new SizedBoxElement(this);
+    }
+}
+
+/// Flexible empty space inside a Row or Column (equivalent to an Expanded spacer).
+final class Spacer : Widget
+{
+    /// Share of remaining main-axis space; must be positive.
+    double flex;
+
+    /// Creates a spacer with flex factor `flex`.
+    this(double flex = 1, string key = "")
+    {
+        assert(flex > 0, "dgui.widgets: Spacer.flex must be positive");
+        super(key);
+        this.flex = flex;
+    }
+
+    /// Creates the spacer element.
+    override Element createElement()
+    {
+        return new SpacerElement(this);
+    }
+}
+
+/**
+ * Flow layout: places children left to right and wraps to new lines when the
+ * next child would exceed the available width.
+ */
+final class Wrap : Widget
+{
+    /// Children in flow order.
+    Widget[] children;
+    /// Horizontal gap between items on a line.
+    double spacing;
+    /// Vertical gap between lines.
+    double runSpacing;
+
+    /// Creates a wrapping layout around `children`.
+    this(Widget[] children = null, double spacing = 8, double runSpacing = 8, string key = "")
+    {
+        super(key);
+        this.children = children.dup;
+        this.spacing = spacing;
+        this.runSpacing = runSpacing;
+    }
+
+    /// Creates the wrap element.
+    override Element createElement()
+    {
+        return new WrapElement(this);
+    }
+}
+
+/**
+ * Uniform-column grid layout: columns share the available width and rows take
+ * the height of their tallest child.
+ */
+final class Grid : Widget
+{
+    /// Children in row-major order.
+    Widget[] children;
+    /// Number of columns; must be positive.
+    int columns;
+    /// Gap between columns.
+    double columnGap;
+    /// Gap between rows.
+    double rowGap;
+
+    /// Creates a grid with `columns` columns around `children`.
+    this(Widget[] children = null, int columns = 2, double columnGap = 12,
+            double rowGap = 12, string key = "")
+    {
+        assert(columns > 0, "dgui.widgets: Grid.columns must be positive");
+        super(key);
+        this.children = children.dup;
+        this.columns = columns;
+        this.columnGap = columnGap;
+        this.rowGap = rowGap;
+    }
+
+    /// Creates the grid element.
+    override Element createElement()
+    {
+        return new GridElement(this);
+    }
+}
+
+/// Applies extra minimum/maximum size constraints around a child widget.
+final class ConstrainedBox : Widget
+{
+    /// Wrapped child.
+    Widget child;
+    /// Minimum width in logical pixels.
+    double minWidth;
+    /// Maximum width in logical pixels.
+    double maxWidth;
+    /// Minimum height in logical pixels.
+    double minHeight;
+    /// Maximum height in logical pixels.
+    double maxHeight;
+
+    /// Wraps `child` with the given constraint bounds.
+    this(Widget child, double minWidth = 0, double maxWidth = double.infinity,
+            double minHeight = 0, double maxHeight = double.infinity, string key = "")
+    {
+        assert(child !is null, "dgui.widgets: ConstrainedBox requires a child");
+        assert(minWidth >= 0 && maxWidth >= minWidth, "dgui.widgets: invalid width constraints");
+        assert(minHeight >= 0 && maxHeight >= minHeight, "dgui.widgets: invalid height constraints");
+        super(key);
+        this.child = child;
+        this.minWidth = minWidth;
+        this.maxWidth = maxWidth;
+        this.minHeight = minHeight;
+        this.maxHeight = maxHeight;
+    }
+
+    /// Creates the constrained box element.
+    override Element createElement()
+    {
+        return new ConstrainedBoxElement(this);
+    }
+}
+
+/// Sizes its child to a fixed width/height `ratio` fitting inside constraints.
+final class AspectRatio : Widget
+{
+    /// Wrapped child.
+    Widget child;
+    /// Width divided by height; must be positive.
+    double ratio;
+
+    /// Wraps `child` at `ratio`.
+    this(Widget child, double ratio, string key = "")
+    {
+        assert(child !is null, "dgui.widgets: AspectRatio requires a child");
+        assert(ratio > 0, "dgui.widgets: AspectRatio.ratio must be positive");
+        super(key);
+        this.child = child;
+        this.ratio = ratio;
+    }
+
+    /// Creates the aspect-ratio element.
+    override Element createElement()
+    {
+        return new AspectRatioElement(this);
     }
 }
 
@@ -240,12 +402,81 @@ final class Stack : Widget
 }
 
 /**
- * Scroll offset state for a {@link ScrollView}.
+ * Scroll offset state for a {@link ScrollView} or {@link ListView}. Supports
+ * direct jumps and eased programmatic animations driven by the UI runtime.
  */
 final class ScrollController
 {
     /// Current scroll offset in logical pixels along the scroll axis.
     double offset = 0;
+    /// Maximum offset reported by the attached scrollable in the latest layout.
+    double maxOffset = 0;
+    /// Scrollable content extent along the scroll axis (latest layout).
+    double contentExtent = 0;
+    /// Viewport extent along the scroll axis (latest layout).
+    double viewportExtent = 0;
+
+    private AnimationController _animation;
+    private Subscription _animationSubscription;
+
+    /// True while an `animateTo` transition is running.
+    @property bool isAnimating() const
+    {
+        return _animation !is null && _animation.isAnimating;
+    }
+
+    /// Stops any programmatic scroll animation without changing the offset.
+    void stopAnimation()
+    {
+        if (_animation !is null)
+            _animation.stop();
+        if (_animationSubscription !is null)
+        {
+            _animationSubscription.dispose();
+            _animationSubscription = null;
+        }
+        _animation = null;
+    }
+
+    /// Immediately sets the scroll offset (clamped to `[0, maxOffset]` when known).
+    void jumpTo(double target)
+    {
+        stopAnimation();
+        if (target < 0)
+            target = 0;
+        if (maxOffset > 0 && target > maxOffset)
+            target = maxOffset;
+        offset = target;
+    }
+
+    /**
+     * Animates the scroll offset to `target` over `durationSeconds`, using
+     * `easing`. The controller is registered with `runtime` so `App` and
+     * `WidgetTester.pump(elapsedSeconds)` drive it.
+     */
+    void animateTo(double target, UiRuntime runtime, double durationSeconds = 0.25,
+            Easing easing = Easing.easeOutCubic)
+    {
+        assert(runtime !is null, "dgui.widgets: ScrollController.animateTo requires a runtime");
+        stopAnimation();
+        if (target < 0)
+            target = 0;
+        if (maxOffset > 0 && target > maxOffset)
+            target = maxOffset;
+        const double from = offset;
+        if (!(durationSeconds > 0) || from == target)
+        {
+            offset = target;
+            return;
+        }
+        auto animation = new AnimationController(durationSeconds, easing);
+        _animation = animation;
+        _animationSubscription = animation.value.listen((double t) {
+            offset = from + (target - from) * t;
+        });
+        runtime.animate(animation);
+        animation.forward();
+    }
 }
 
 /**
@@ -390,6 +621,12 @@ final class Checkbox : Widget
     bool value;
     /// Called with the new value when the user toggles the checkbox.
     void delegate(bool) onChanged;
+    /// Helper caption shown below the checkbox when there is no error.
+    string helperText;
+    /// Explicit error caption shown below the checkbox.
+    string errorText;
+    /// Optional validator returning an error message or an empty string.
+    string delegate(bool) validator;
 
     /// Creates a checkbox in state `value` with optional `label`.
     this(string label, bool value, void delegate(bool) onChanged = null, string key = "")
@@ -398,6 +635,9 @@ final class Checkbox : Widget
         this.label = label;
         this.value = value;
         this.onChanged = onChanged;
+        helperText = "";
+        errorText = "";
+        validator = null;
     }
 
     /// Creates the checkbox element.
@@ -455,12 +695,14 @@ final class ProgressBar : Widget
 }
 
 /**
- * Single-line editable text field with an optional placeholder.
+ * Single-line editable text field with selection, clipboard shortcuts,
+ * obscured (password) mode, input formatting, and validation display.
  *
- * Controlled: `value` is rendered; edits (typing, Backspace/Delete, cursor
- * movement with arrows/Home/End) call `onChanged` with the proposed new
- * string. Update the parent state in `onChanged` to see the edit. Focusable
- * via click or Tab; a caret is drawn while focused.
+ * Controlled: `value` is rendered and edits call `onChanged` with the proposed
+ * string. Optional `formatter` transforms proposed text before it is emitted;
+ * `validator` returns an error message (empty when valid) and `helperText`
+ * appears below the field when there is no error. Focusable via click or Tab;
+ * Cmd/Ctrl+A/C/X/V select-all, copy, cut, and paste; Enter calls `onSubmitted`.
  */
 final class TextField : Widget
 {
@@ -470,6 +712,20 @@ final class TextField : Widget
     string placeholder;
     /// Called with the new text when the user edits the field.
     void delegate(string) onChanged;
+    /// When true the text is rendered as asterisks.
+    bool obscure;
+    /// When true editing is disabled but selection and copying still work.
+    bool readOnly;
+    /// Helper caption shown below the field when there is no error.
+    string helperText;
+    /// Explicit error text shown below the field (overrides validator).
+    string errorText;
+    /// Optional validator returning an error message or an empty string.
+    string delegate(string) validator;
+    /// Optional transform applied to proposed text before `onChanged`.
+    string delegate(string) formatter;
+    /// Called when Enter is pressed with the current text.
+    void delegate(string) onSubmitted;
 
     /// Creates a text field showing `value`.
     this(string value = "", string placeholder = "",
@@ -479,6 +735,13 @@ final class TextField : Widget
         this.value = value;
         this.placeholder = placeholder;
         this.onChanged = onChanged;
+        obscure = false;
+        readOnly = false;
+        helperText = "";
+        errorText = "";
+        validator = null;
+        formatter = null;
+        onSubmitted = null;
     }
 
     /// Creates the text field element.
@@ -736,20 +999,171 @@ private final class ExpandedElement : SingleChildElement
 
 private final class SizedBoxElement : RenderElement
 {
+    private Element _child;
+
     this(SizedBox widget)
+    {
+        super(widget);
+    }
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        auto w = cast(SizedBox) widget;
+        if (w.child !is null)
+            _child = runtime.mountChild(w.child, this);
+    }
+
+    override void update(Widget newWidget)
+    {
+        super.update(newWidget);
+        auto w = cast(SizedBox) widget;
+        if (w.child !is null)
+            _child = runtime.reconcileChild(_child, w.child, this);
+        else if (_child !is null)
+        {
+            _child.unmount();
+            _child = null;
+        }
+    }
+
+    override void unmount()
+    {
+        if (_child !is null)
+        {
+            _child.unmount();
+            _child = null;
+        }
+        super.unmount();
+    }
+
+    override Element[] directChildren()
+    {
+        return _child !is null ? [_child] : null;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        auto w = cast(SizedBox) widget;
+        if (w.child !is null)
+        {
+            auto node = _child !is null ? _child.buildLayout() : null;
+            _layoutNode = new layout.SizedBox(node !is null ? node
+                    : new layout.SizedBox(0, 0), w.width, w.height);
+        }
+        else
+            _layoutNode = new layout.SizedBox(w.width, w.height);
+        return _layoutNode;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        if (_child !is null)
+            _child.paint(list, theme);
+    }
+}
+
+private final class SpacerElement : RenderElement
+{
+    this(Spacer widget)
     {
         super(widget);
     }
 
     override LayoutNode buildLayout()
     {
-        const w = cast(SizedBox) widget;
-        _layoutNode = new layout.SizedBox(w.width, w.height);
+        const w = cast(Spacer) widget;
+        _layoutNode = new layout.Expanded(new layout.SizedBox(0, 0), w.flex);
         return _layoutNode;
     }
 
     override void paint(ref DisplayList list, Theme theme)
     {
+        cast(void) list;
+        cast(void) theme;
+    }
+}
+
+private final class WrapElement : MultiChildElement
+{
+    this(Wrap widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget[] widgetChildren()
+    {
+        return (cast(Wrap) widget).children;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        const w = cast(Wrap) widget;
+        auto wrap = new layout.Wrap(buildChildLayouts(), w.spacing, w.runSpacing);
+        _layoutNode = wrap;
+        return _layoutNode;
+    }
+}
+
+private final class GridElement : MultiChildElement
+{
+    this(Grid widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget[] widgetChildren()
+    {
+        return (cast(Grid) widget).children;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        const w = cast(Grid) widget;
+        auto grid = new layout.Grid(buildChildLayouts(), w.columns, w.columnGap, w.rowGap);
+        _layoutNode = grid;
+        return _layoutNode;
+    }
+}
+
+private final class ConstrainedBoxElement : SingleChildElement
+{
+    this(ConstrainedBox widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget childWidget()
+    {
+        return (cast(ConstrainedBox) widget).child;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        const w = cast(ConstrainedBox) widget;
+        _layoutNode = new layout.ConstrainedBox(childLayout(), w.minWidth,
+                w.maxWidth, w.minHeight, w.maxHeight);
+        return _layoutNode;
+    }
+}
+
+private final class AspectRatioElement : SingleChildElement
+{
+    this(AspectRatio widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget childWidget()
+    {
+        return (cast(AspectRatio) widget).child;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        const w = cast(AspectRatio) widget;
+        _layoutNode = new layout.AspectRatio(childLayout(), w.ratio);
+        return _layoutNode;
     }
 }
 
@@ -795,6 +1209,11 @@ private final class ScrollViewElement : SingleChildElement
         super(widget);
     }
 
+    @property override bool canFocus() const
+    {
+        return true;
+    }
+
     override protected Widget childWidget()
     {
         return (cast(ScrollView) widget).child;
@@ -807,6 +1226,65 @@ private final class ScrollViewElement : SingleChildElement
         _scrollNode.scrollOffset = w.controller !is null ? w.controller.offset : _offset;
         _layoutNode = _scrollNode;
         return _layoutNode;
+    }
+
+    private double currentOffset()
+    {
+        const w = cast(ScrollView) widget;
+        return w.controller !is null ? w.controller.offset : _offset;
+    }
+
+    private void setOffset(double value)
+    {
+        auto w = cast(ScrollView) widget;
+        if (value < 0)
+            value = 0;
+        if (_scrollNode !is null && value > _scrollNode.maxOffset)
+            value = _scrollNode.maxOffset;
+        if (w.controller !is null)
+            w.controller.offset = value;
+        else
+            _offset = value;
+        requestPump();
+    }
+
+    private double maxOffset()
+    {
+        return _scrollNode !is null ? _scrollNode.maxOffset : 0;
+    }
+
+    override bool onKeyDown(KeyEvent ev)
+    {
+        if (ev.action == KeyAction.release)
+            return false;
+        const double page = _scrollNode !is null ? _scrollNode.viewportExtent * 0.9 : 100;
+        const double step = 48;
+        double delta;
+        switch (ev.key)
+        {
+        case Key.pageUp:
+            delta = -page;
+            break;
+        case Key.pageDown:
+            delta = page;
+            break;
+        case Key.up:
+            delta = -step;
+            break;
+        case Key.down:
+            delta = step;
+            break;
+        case Key.home:
+            setOffset(0);
+            return true;
+        case Key.end:
+            setOffset(maxOffset());
+            return true;
+        default:
+            return false;
+        }
+        setOffset(currentOffset() + delta);
+        return true;
     }
 
     override Element hitTest(Vec2 point)
@@ -824,6 +1302,15 @@ private final class ScrollViewElement : SingleChildElement
 
     override void paint(ref DisplayList list, Theme theme)
     {
+        auto w = cast(ScrollView) widget;
+        if (w.controller !is null && _scrollNode !is null)
+        {
+            const content = _scrollNode.contentSize;
+            const bool vertical = w.axis == Axis.vertical;
+            w.controller.contentExtent = vertical ? content.height : content.width;
+            w.controller.viewportExtent = vertical ? bounds.height : bounds.width;
+            w.controller.maxOffset = _scrollNode.maxOffset;
+        }
         list.pushClipRect(bounds);
         super.paint(list, theme);
         list.popClip();
@@ -993,8 +1480,10 @@ private final class ButtonElement : RenderElement
         list.fillRoundedRect(rect, radius, Paint.solid(fillColor));
         if (w.style == ButtonStyle.secondary)
             list.strokeRoundedRect(rect, radius, Paint.solid(colors.outline.withAlpha(0.7f)), 1);
+        if (enabled && hovered)
+            list.fillRoundedRect(rect, radius, Paint.solid(Color(1, 1, 1, 0.07f)));
         if (_pressed && enabled)
-            list.fillRoundedRect(rect, radius, Paint.solid(Color(0, 0, 0, 0.08f)));
+            list.fillRoundedRect(rect, radius, Paint.solid(Color(0, 0, 0, 0.12f)));
         if (_focused && enabled)
         {
             const Color ring = w.style == ButtonStyle.primary
@@ -1016,9 +1505,22 @@ private final class ButtonElement : RenderElement
         requestPump();
     }
 
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        requestPump();
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        const w = cast(Button) widget;
+        return w.onClick !is null && bounds.contains(point) ? CursorShape.hand : CursorShape.arrow;
+    }
+
     override bool onPointerDown(PointerEvent ev)
     {
-        if ((cast(Button) widget).onClick is null || !bounds.contains(ev.position))
+        if ((cast(Button) widget).onClick is null
+                || !bounds.contains(ev.position) || ev.button != PointerButton.left)
             return false;
         _pressed = true;
         requestPump();
@@ -1064,11 +1566,23 @@ private final class ButtonElement : RenderElement
     }
 }
 
+private @trusted string checkboxError(const Checkbox w)
+{
+    if (w.errorText.length > 0)
+        return w.errorText;
+    if (w.validator !is null)
+        return w.validator(w.value);
+    return "";
+}
+
 private final class CheckboxNode : layout.LayoutNode
 {
     private CheckboxElement _owner;
     private Theme _theme;
     ShapedText shaped;
+    ShapedText helperShaped;
+    string error = "";
+    double rowHeight = 28;
 
     this(CheckboxElement owner, Theme theme)
     {
@@ -1076,19 +1590,31 @@ private final class CheckboxNode : layout.LayoutNode
         _theme = theme;
     }
 
-    override Size measure(Constraints constraints)
+    @trusted override Size measure(Constraints constraints)
     {
         const w = cast(Checkbox) _owner.widget;
         shaped = shapeText(_theme.textStyle(TextRole.label), w.label, double.infinity);
         double width = 20;
-        double height = 20;
+        rowHeight = 20;
         if (w.label.length > 0)
             width += 10 + shaped.width;
-        if (shaped.height > height)
-            height = shaped.height;
-        if (height < 28)
-            height = 28;
-        return constraints.constrain(Size(width, height));
+        if (shaped.height > rowHeight)
+            rowHeight = shaped.height;
+        if (rowHeight < 28)
+            rowHeight = 28;
+        error = checkboxError(w);
+        const string caption = error.length > 0 ? error : w.helperText;
+        double captionHeight = 0;
+        helperShaped = ShapedText.init;
+        if (caption.length > 0)
+        {
+            auto captionStyle = _theme.textStyle(TextRole.caption);
+            const double maxCaption = constraints.maxWidth != double.infinity
+                ? constraints.maxWidth : width;
+            helperShaped = shapeText(captionStyle, caption, maxCaption);
+            captionHeight = helperShaped.height + 4;
+        }
+        return constraints.constrain(Size(width, rowHeight + captionHeight));
     }
 
     override void arrange(Rect rect)
@@ -1134,7 +1660,7 @@ private final class CheckboxElement : RenderElement
         const colors = theme.colors;
         const rect = bounds;
         const double boxX = rect.x;
-        const double boxY = rect.y + (rect.height - 20) / 2;
+        const double boxY = rect.y + (node.rowHeight - 20) / 2;
         const double cx = boxX + 10;
         const double cy = boxY + 10;
         if (w.value)
@@ -1151,9 +1677,10 @@ private final class CheckboxElement : RenderElement
         }
         else
         {
-            list.fillRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(colors.surface));
-            list.strokeRoundedRect(Rect(boxX, boxY, 20, 20), 4,
-                    Paint.solid(_focused ? colors.primary : colors.outline), 1.5);
+            const Color fill = hovered ? colors.surfaceVariant : colors.surface;
+            const Color border = _focused || hovered ? colors.primary : colors.outline;
+            list.fillRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(fill));
+            list.strokeRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(border), 1.5);
         }
         if (_focused)
             list.strokeRoundedRect(Rect(boxX - 2, boxY - 2, 24, 24), 6,
@@ -1161,8 +1688,15 @@ private final class CheckboxElement : RenderElement
         if (!node.shaped.empty)
         {
             const double textX = boxX + 30;
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
+            const double textY = rect.y + (node.rowHeight - node.shaped.height) / 2;
             list.drawText(node.shaped, Vec2(textX, textY), Paint.solid(colors.onSurface));
+        }
+        if (!node.helperShaped.empty)
+        {
+            const Color captionColor = node.error.length > 0 ? colors.error
+                : colors.onSurfaceVariant;
+            list.drawText(node.helperShaped, Vec2(rect.x + 4,
+                    rect.y + node.rowHeight + 4), Paint.solid(captionColor));
         }
     }
 
@@ -1172,9 +1706,23 @@ private final class CheckboxElement : RenderElement
         requestPump();
     }
 
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        requestPump();
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        const w = cast(Checkbox) widget;
+        return w.onChanged !is null && bounds.contains(point) ? CursorShape.hand : CursorShape
+            .arrow;
+    }
+
     override bool onPointerDown(PointerEvent ev)
     {
-        if ((cast(Checkbox) widget).onChanged is null || !bounds.contains(ev.position))
+        if ((cast(Checkbox) widget).onChanged is null
+                || !bounds.contains(ev.position) || ev.button != PointerButton.left)
             return false;
         _pressed = true;
         return true;
@@ -1324,6 +1872,11 @@ private final class TextFieldNode : layout.LayoutNode
     private Theme _theme;
     ShapedText shaped;
     ShapedText placeholder;
+    ShapedText helperShaped;
+    string error = "";
+    double boxHeight;
+    double lineHeight;
+    double captionHeight;
 
     this(TextFieldElement owner, Theme theme)
     {
@@ -1331,23 +1884,142 @@ private final class TextFieldNode : layout.LayoutNode
         _theme = theme;
     }
 
-    override Size measure(Constraints constraints)
+    @trusted override Size measure(Constraints constraints)
     {
-        const w = cast(TextField) _owner.widget;
+        auto w = cast(TextField) _owner.widget;
         auto style = _theme.textStyle(TextRole.body);
-        shaped = shapeText(style, w.value, double.infinity);
+        lineHeight = style.font.lineHeight(style.size);
+        const string display = w.obscure ? obscureText(w.value) : w.value;
+        shaped = shapeText(style, display, double.infinity);
         placeholder = shapeText(style, w.placeholder, double.infinity);
+        error = textFieldError(w);
+        const string caption = error.length > 0 ? error : w.helperText;
         const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 220;
-        double height = _theme.controlHeight;
-        if (height < shaped.height + 16)
-            height = shaped.height + 16;
-        return constraints.constrain(Size(width, height));
+        captionHeight = 0;
+        helperShaped = ShapedText.init;
+        if (caption.length > 0)
+        {
+            auto captionStyle = _theme.textStyle(TextRole.caption);
+            helperShaped = shapeText(captionStyle, caption, width > 8 ? width - 8 : width);
+            captionHeight = helperShaped.height + 4;
+        }
+        boxHeight = _theme.controlHeight;
+        if (boxHeight < lineHeight + 16)
+            boxHeight = lineHeight + 16;
+        return constraints.constrain(Size(width, boxHeight + captionHeight));
     }
 
     override void arrange(Rect rect)
     {
         setBounds(rect);
     }
+}
+
+@trusted private string textFieldError(TextField w)
+{
+    if (w.errorText.length > 0)
+        return w.errorText;
+    if (w.validator !is null)
+        return w.validator(w.value);
+    return "";
+}
+
+@trusted private size_t countCodepoints(string text)
+{
+    size_t count = 0;
+    size_t i = 0;
+    while (i < text.length)
+    {
+        i = nextCodepoint(text, i);
+        count++;
+    }
+    return count;
+}
+
+@trusted private size_t byteOffsetAtCodepoint(string text, size_t target)
+{
+    size_t i = 0;
+    size_t seen = 0;
+    while (i < text.length && seen < target)
+    {
+        i = nextCodepoint(text, i);
+        seen++;
+    }
+    return i;
+}
+
+@trusted private string obscureText(string text)
+{
+    string result;
+    const size_t count = countCodepoints(text);
+    result.reserve(count);
+    foreach (_; 0 .. count)
+        result ~= '*';
+    return result;
+}
+
+@trusted private size_t displayIndexForX(Theme theme, string display, double x)
+{
+    auto style = theme.textStyle(TextRole.body);
+    if (x <= 0)
+        return 0;
+    size_t best = 0;
+    double bestDistance = x;
+    size_t i = 0;
+    while (i < display.length)
+    {
+        i = nextCodepoint(display, i);
+        const double width = shapeText(style, display[0 .. i], double.infinity).width;
+        const double distance = x > width ? x - width : width - x;
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = i;
+        }
+        if (x < width)
+            break;
+    }
+    return best;
+}
+
+@trusted private double prefixWidth(Theme theme, string text, size_t bytes)
+{
+    auto style = theme.textStyle(TextRole.body);
+    if (bytes == 0)
+        return 0;
+    const size_t clamped = clampCodepoint(text, bytes);
+    return shapeText(style, text[0 .. clamped], double.infinity).width;
+}
+
+@trusted private bool isWordChar(char c)
+{
+    const ubyte b = cast(ubyte) c;
+    return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0'
+            && b <= '9') || b == '_' || b >= 0x80;
+}
+
+@trusted private void wordRangeAt(string text, size_t index, out size_t start, out size_t end)
+{
+    index = clampCodepoint(text, index);
+    start = index;
+    end = index;
+    if (index >= text.length)
+    {
+        while (start > 0 && isWordChar(text[start - 1]))
+            start = previousCodepoint(text, start);
+        return;
+    }
+    if (!isWordChar(text[index]))
+    {
+        end = nextCodepoint(text, index);
+        while (start > 0 && !isWordChar(text[start - 1]) && start == index)
+            break;
+        return;
+    }
+    while (start > 0 && isWordChar(text[start - 1]))
+        start = previousCodepoint(text, start);
+    while (end < text.length && isWordChar(text[end]))
+        end = nextCodepoint(text, end);
 }
 
 private size_t previousCodepoint(string text, size_t index)
@@ -1382,7 +2054,11 @@ private size_t clampCodepoint(string text, size_t index)
 private final class TextFieldElement : RenderElement
 {
     private size_t _cursor;
+    private size_t _anchor;
     private bool _focused;
+    private bool _dragging;
+    private double _scroll = 0;
+    private string _text = "";
 
     this(TextField widget)
     {
@@ -1397,13 +2073,17 @@ private final class TextFieldElement : RenderElement
     override void mount(UiRuntime runtime, Element parent)
     {
         super.mount(runtime, parent);
-        _cursor = (cast(TextField) widget).value.length;
+        _text = (cast(TextField) widget).value;
+        _cursor = _text.length;
+        _anchor = _cursor;
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        _cursor = clampCodepoint((cast(TextField) widget).value, _cursor);
+        _text = (cast(TextField) widget).value;
+        _cursor = clampCodepoint(_text, _cursor);
+        _anchor = clampCodepoint(_text, _anchor);
     }
 
     override LayoutNode buildLayout()
@@ -1412,39 +2092,225 @@ private final class TextFieldElement : RenderElement
         return _layoutNode;
     }
 
-    private void emitChanged(string newText)
+    private void selectionRange(out size_t start, out size_t end) const
+    {
+        start = _cursor < _anchor ? _cursor : _anchor;
+        end = _cursor < _anchor ? _anchor : _cursor;
+    }
+
+    private bool hasSelection() const
+    {
+        return _cursor != _anchor;
+    }
+
+    private string formatted(string proposed)
     {
         const w = cast(TextField) widget;
+        if (w.formatter !is null)
+            proposed = w.formatter(proposed);
+        return proposed;
+    }
+
+    private void emitChanged(string proposed, size_t cursor, size_t anchor)
+    {
+        auto w = cast(TextField) widget;
+        proposed = formatted(proposed);
+        _text = proposed;
+        _cursor = clampCodepoint(proposed, cursor);
+        _anchor = clampCodepoint(proposed, anchor);
         if (w.onChanged !is null)
-            w.onChanged(newText);
+            w.onChanged(proposed);
         requestPump();
+    }
+
+    private size_t actualIndexFromDisplay(size_t displayIndex, string display) const
+    {
+        const w = cast(TextField) widget;
+        if (!w.obscure)
+            return clampCodepoint(_text, displayIndex);
+        const size_t codepoints = countCodepoints(display[0 .. displayIndex]);
+        return byteOffsetAtCodepoint(_text, codepoints);
+    }
+
+    private size_t displayIndexFromActual(size_t actual, string display) const
+    {
+        const w = cast(TextField) widget;
+        const size_t clamped = clampCodepoint(_text, actual);
+        if (!w.obscure)
+            return clamped;
+        const size_t count = countCodepoints(_text[0 .. clamped]);
+        return count < display.length ? count : display.length;
+    }
+
+    private bool editingAllowed()
+    {
+        auto w = cast(TextField) widget;
+        return !w.readOnly && w.onChanged !is null;
+    }
+
+    private void copySelection()
+    {
+        if (!hasSelection())
+            return;
+        size_t start, end;
+        selectionRange(start, end);
+        runtime.setClipboardText(_text[start .. end]);
+    }
+
+    private void cutSelection()
+    {
+        if (!editingAllowed() || !hasSelection())
+            return;
+        copySelection();
+        size_t start, end;
+        selectionRange(start, end);
+        const string updated = _text[0 .. start] ~ _text[end .. $];
+        emitChanged(updated, start, start);
+    }
+
+    private void pasteClipboard()
+    {
+        if (!editingAllowed())
+            return;
+        const string clip = runtime.clipboardText();
+        if (clip.length == 0)
+            return;
+        size_t start = _cursor;
+        size_t end = _cursor;
+        if (hasSelection())
+            selectionRange(start, end);
+        const string updated = _text[0 .. start] ~ clip ~ _text[end .. $];
+        emitChanged(updated, start + clip.length, start + clip.length);
+    }
+
+    private bool deleteBackward()
+    {
+        if (!editingAllowed())
+            return false;
+        if (hasSelection())
+        {
+            size_t start, end;
+            selectionRange(start, end);
+            const string updated = _text[0 .. start] ~ _text[end .. $];
+            emitChanged(updated, start, start);
+            return true;
+        }
+        if (_cursor == 0)
+            return true;
+        const size_t previous = previousCodepoint(_text, _cursor);
+        const string updated = _text[0 .. previous] ~ _text[_cursor .. $];
+        emitChanged(updated, previous, previous);
+        return true;
+    }
+
+    private bool deleteForward()
+    {
+        if (!editingAllowed())
+            return false;
+        if (hasSelection())
+        {
+            size_t start, end;
+            selectionRange(start, end);
+            const string updated = _text[0 .. start] ~ _text[end .. $];
+            emitChanged(updated, start, start);
+            return true;
+        }
+        if (_cursor >= _text.length)
+            return true;
+        const size_t next = nextCodepoint(_text, _cursor);
+        const string updated = _text[0 .. _cursor] ~ _text[next .. $];
+        emitChanged(updated, _cursor, _cursor);
+        return true;
     }
 
     override void onFocusChanged(bool focused)
     {
         _focused = focused;
         if (focused)
-            _cursor = (cast(TextField) widget).value.length;
+        {
+            _cursor = _text.length;
+            _anchor = _cursor;
+        }
+        else
+            _dragging = false;
         requestPump();
+    }
+
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        requestPump();
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        return bounds.contains(point) ? CursorShape.text : CursorShape.arrow;
+    }
+
+    private void updateCursorFromPointer(Vec2 position, bool extendSelection)
+    {
+        auto node = cast(TextFieldNode) _layoutNode;
+        if (node is null)
+            return;
+        const w = cast(TextField) widget;
+        const string display = w.obscure ? obscureText(_text) : _text;
+        const double localX = position.x - (bounds.x + 12) + _scroll;
+        const size_t displayIndex = displayIndexForX(runtime.theme, display, localX);
+        const size_t index = actualIndexFromDisplay(displayIndex, display);
+        _cursor = clampCodepoint(_text, index);
+        if (!extendSelection)
+            _anchor = _cursor;
     }
 
     override bool onPointerDown(PointerEvent ev)
     {
-        if (!bounds.contains(ev.position))
+        if (!bounds.contains(ev.position) || ev.button != PointerButton.left)
             return false;
         runtime.focus.requestFocus(this);
-        _cursor = (cast(TextField) widget).value.length;
+        auto node = cast(TextFieldNode) _layoutNode;
+        if (node !is null && ev.position.y > bounds.y + node.boxHeight)
+            return true;
+        updateCursorFromPointer(ev.position, ev.modifiers.shift);
+        if (ev.clickCount >= 3)
+        {
+            _anchor = 0;
+            _cursor = _text.length;
+        }
+        else if (ev.clickCount == 2)
+        {
+            size_t start, end;
+            wordRangeAt(_text, _cursor, start, end);
+            _anchor = start;
+            _cursor = end;
+        }
+        _dragging = true;
+        requestPump();
+        return true;
+    }
+
+    override bool onPointerMove(PointerEvent ev)
+    {
+        if (!_dragging)
+            return false;
+        updateCursorFromPointer(ev.position, true);
         requestPump();
         return true;
     }
 
     override bool onPointerUp(PointerEvent ev)
     {
+        cast(void) ev;
+        if (!_dragging)
+            return false;
+        _dragging = false;
+        requestPump();
         return true;
     }
 
     override bool onPointerCancel(PointerEvent ev)
     {
+        cast(void) ev;
+        _dragging = false;
         return true;
     }
 
@@ -1452,53 +2318,82 @@ private final class TextFieldElement : RenderElement
     {
         if (ev.action == KeyAction.release)
             return false;
-        const w = cast(TextField) widget;
-        const string text = w.value;
+        auto w = cast(TextField) widget;
+        const bool shortcut = ev.modifiers.meta || ev.modifiers.ctrl;
+        if (shortcut)
+        {
+            switch (ev.key)
+            {
+            case Key.a:
+                _anchor = 0;
+                _cursor = _text.length;
+                requestPump();
+                return true;
+            case Key.c:
+                copySelection();
+                return true;
+            case Key.x:
+                cutSelection();
+                return true;
+            case Key.v:
+                pasteClipboard();
+                return true;
+            default:
+                break;
+            }
+        }
         switch (ev.key)
         {
+        case Key.enter:
+            if (w.onSubmitted !is null)
+                w.onSubmitted(_text);
+            return true;
         case Key.backspace:
-            if (w.onChanged is null)
-                return false;
-            if (_cursor == 0)
-                return true;
-            {
-                const size_t previous = previousCodepoint(text, _cursor);
-                const string updated = text[0 .. previous] ~ text[_cursor .. $];
-                _cursor = previous;
-                emitChanged(updated);
-            }
-            return true;
+            return deleteBackward();
         case Key.deleteKey:
-            if (w.onChanged is null)
-                return false;
-            if (_cursor >= text.length)
-                return true;
-            {
-                const size_t next = nextCodepoint(text, _cursor);
-                const string updated = text[0 .. _cursor] ~ text[next .. $];
-                emitChanged(updated);
-            }
-            return true;
+            return deleteForward();
         case Key.left:
-            if (_cursor > 0)
+            if (hasSelection() && !ev.modifiers.shift)
             {
-                _cursor = previousCodepoint(text, _cursor);
-                requestPump();
+                size_t start, end;
+                selectionRange(start, end);
+                _cursor = start;
+                _anchor = start;
             }
+            else if (_cursor > 0)
+            {
+                _cursor = previousCodepoint(_text, _cursor);
+                if (!ev.modifiers.shift)
+                    _anchor = _cursor;
+            }
+            requestPump();
             return true;
         case Key.right:
-            if (_cursor < text.length)
+            if (hasSelection() && !ev.modifiers.shift)
             {
-                _cursor = nextCodepoint(text, _cursor);
-                requestPump();
+                size_t start, end;
+                selectionRange(start, end);
+                _cursor = end;
+                _anchor = end;
             }
+            else if (_cursor < _text.length)
+            {
+                _cursor = nextCodepoint(_text, _cursor);
+                if (!ev.modifiers.shift)
+                    _anchor = _cursor;
+            }
+            requestPump();
             return true;
         case Key.home:
             _cursor = 0;
+            if (!ev.modifiers.shift)
+                _anchor = _cursor;
             requestPump();
             return true;
         case Key.end:
-            _cursor = text.length;
+            _cursor = _text.length;
+            if (!ev.modifiers.shift)
+                _anchor = _cursor;
             requestPump();
             return true;
         default:
@@ -1508,16 +2403,27 @@ private final class TextFieldElement : RenderElement
 
     override bool onTextInput(string text)
     {
-        if (text.length == 0)
+        if (text.length == 0 || !editingAllowed())
             return false;
-        const w = cast(TextField) widget;
-        if (w.onChanged is null)
-            return false;
-        const size_t cursor = clampCodepoint(w.value, _cursor);
-        const string updated = w.value[0 .. cursor] ~ text ~ w.value[cursor .. $];
-        _cursor = cursor + text.length;
-        emitChanged(updated);
+        size_t start = _cursor;
+        size_t end = _cursor;
+        if (hasSelection())
+            selectionRange(start, end);
+        const string updated = _text[0 .. start] ~ text ~ _text[end .. $];
+        emitChanged(updated, start + text.length, start + text.length);
         return true;
+    }
+
+    private void ensureCaretVisible(string display, double innerWidth)
+    {
+        const size_t cursorDisplay = displayIndexFromActual(_cursor, display);
+        const double width = prefixWidth(runtime.theme, display, cursorDisplay);
+        if (width - _scroll > innerWidth - 2)
+            _scroll = width - innerWidth + 2;
+        if (width - _scroll < 0)
+            _scroll = width;
+        if (_scroll < 0)
+            _scroll = 0;
     }
 
     override void paint(ref DisplayList list, Theme theme)
@@ -1525,44 +2431,66 @@ private final class TextFieldElement : RenderElement
         auto node = cast(TextFieldNode) _layoutNode;
         if (node is null)
             return;
-        const w = cast(TextField) widget;
+        auto w = cast(TextField) widget;
         const colors = theme.colors;
         const rect = bounds;
+        const Rect boxRect = Rect(rect.x, rect.y, rect.width, node.boxHeight);
         const double radius = theme.radius;
-        list.fillRoundedRect(rect, radius, Paint.solid(colors.surface));
-        list.strokeRoundedRect(rect, radius, Paint.solid(_focused
-                ? colors.primary : colors.outline), _focused ? 2.0 : 1.0);
+        const bool hasError = node.error.length > 0;
+        const Color borderColor = hasError ? colors.error : (_focused
+                ? colors.primary : (hovered ? colors.outline : colors.outline));
+        list.fillRoundedRect(boxRect, radius, Paint.solid(w.readOnly
+                ? colors.surfaceVariant : colors.surface));
+        list.strokeRoundedRect(boxRect, radius, Paint.solid(borderColor), _focused ? 2.0 : 1.0);
 
         const double padX = 12;
-        const double innerX = rect.x + padX;
-        const double innerWidth = rect.width - 2 * padX;
+        const double innerX = boxRect.x + padX;
+        const double innerWidth = boxRect.width - 2 * padX;
         if (innerWidth <= 0)
             return;
-        list.pushClipRect(Rect(innerX, rect.y + 2, innerWidth, rect.height - 4));
-        if (w.value.length == 0)
+        const string display = w.obscure ? obscureText(w.value) : w.value;
+        ensureCaretVisible(display, innerWidth);
+        list.pushClipRect(Rect(innerX, boxRect.y + 2, innerWidth, boxRect.height - 4));
+        if (display.length == 0)
         {
             if (!node.placeholder.empty)
             {
-                const double placeholderY = rect.y + (rect.height - node.placeholder.height) / 2;
+                const double placeholderY = boxRect.y + (boxRect.height - node.placeholder.height) / 2;
                 list.drawText(node.placeholder, Vec2(innerX, placeholderY),
                         Paint.solid(colors.onSurfaceVariant.withAlpha(0.7f)));
             }
         }
         else if (!node.shaped.empty)
         {
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
-            list.drawText(node.shaped, Vec2(innerX, textY), Paint.solid(colors.onSurface));
+            if (hasSelection())
+            {
+                size_t selStart, selEnd;
+                selectionRange(selStart, selEnd);
+                const size_t displayStart = displayIndexFromActual(selStart, display);
+                const size_t displayEnd = displayIndexFromActual(selEnd, display);
+                const double x1 = prefixWidth(theme, display, displayStart);
+                const double x2 = prefixWidth(theme, display, displayEnd);
+                list.fillRect(Rect(innerX + x1 - _scroll, boxRect.y + 4, x2 - x1,
+                        boxRect.height - 8), Paint.solid(colors.primary.withAlpha(0.32f)));
+            }
+            const double textY = boxRect.y + (boxRect.height - node.shaped.height) / 2;
+            list.drawText(node.shaped, Vec2(innerX - _scroll, textY),
+                    Paint.solid(colors.onSurface));
         }
         if (_focused)
         {
-            const size_t cursor = clampCodepoint(w.value, _cursor);
-            auto style = theme.textStyle(TextRole.body);
-            const prefix = shapeText(style, w.value[0 .. cursor], double.infinity);
-            const double caretX = innerX + prefix.width;
-            const double lineHeight = style.font.lineHeight(style.size);
-            const double caretTop = rect.y + (rect.height - lineHeight) / 2;
-            list.fillRect(Rect(caretX, caretTop, 1.5, lineHeight), Paint.solid(colors.primary));
+            const size_t cursorDisplay = displayIndexFromActual(_cursor, display);
+            const double caretX = innerX + prefixWidth(theme, display, cursorDisplay) - _scroll;
+            const double caretTop = boxRect.y + (boxRect.height - node.lineHeight) / 2;
+            list.fillRect(Rect(caretX, caretTop, 1.5, node.lineHeight),
+                    Paint.solid(colors.primary));
         }
         list.popClip();
+        if (!node.helperShaped.empty)
+        {
+            const Color captionColor = hasError ? colors.error : colors.onSurfaceVariant;
+            list.drawText(node.helperShaped, Vec2(rect.x + 4,
+                    boxRect.y + boxRect.height + 4), Paint.solid(captionColor));
+        }
     }
 }

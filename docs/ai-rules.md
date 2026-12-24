@@ -169,6 +169,55 @@ fully responsible for everything they submit.
 - Loop-closure capture (see UI rules) applies to animations/callbacks in
   lists too: bind per-row values through a helper method call.
 
+## Extended widget, overlay, and interaction rules (post-M6)
+
+- New modules `dgui.controls`, `dgui.overlays`, `dgui.pickers` have explicit
+  layering rules in `architecture.d`; controls may use widgets/ui/image/
+  platform/animation/reactive/render, overlays may use widgets/ui/platform
+  etc, pickers stay independent of widgets/controls. Update the table when
+  adding imports.
+- **Overlay layer**: declarative `Dialog`/`AlertDialog`/`Drawer`/`Toast`
+  widgets are transparent elements with null layout that mount content via
+  `UiRuntime.showOverlay`; they must close on unmount and update content via
+  `OverlayHandle.update`. Modal overlays own pointer routing, Escape/barrier
+  dismissal, Tab focus trapping, and focus restoration. Overlay content needs
+  a callback that removes the widget from state (controlled pattern).
+- **Hover/cursor**: implement `Element.onHoverChanged` (request a pump) and
+  `Element.cursorAt(point)` on interactive elements; runtime maintains the
+  hover chain and `UiRuntime.cursorShape`; `App` syncs it to the platform.
+  `WidgetTester` tests assert `runtime.cursorShape` and `element.hovered`.
+- **Text editing/clipboard**: keyboard shortcuts use `Key.a`/`c`/`v`/`x`
+  with `modifiers.meta || modifiers.ctrl`; printable input still arrives via
+  `onTextInput`. Clipboard access goes through `UiRuntime.clipboardText`/
+  `setClipboardText` (SDL backend wired by `App`; fallback string for tests).
+  Keep per-element `_text` mirrors so multiple keys/edits between pumps see
+  the proposed value; clamp cursor/anchor on every update.
+- **Images**: `ImageView` uploads through `Renderer.addImage` (interface
+  method) and caches the handle while RGBA slice pointer/length are unchanged.
+  Keep image drawing backend-agnostic through `DisplayList.drawImage`.
+- **Virtualized lists**: `ListView` relies on fixed `itemExtent`; sync only
+  visible + overscan rows and reconcile elements by item index; do not
+  implement virtualization by eagerly building all items. `GridView`/`Table`
+  compose `ListView`. They need bounded viewport height (use `Expanded` or
+  `SizedBox(child, w, h)`).
+- **Scroll**: `ScrollView`/`Scrollbar` share `ScrollController` metrics
+  (`viewportExtent`, `contentExtent`, `maxOffset`); `animateTo` must register
+  its `AnimationController` with the runtime so `App` and
+  `WidgetTester.pump(dt)` tick it. Scrollbar drag maps pointer positions into
+  offsets and clamps.
+- **Validation**: `TextField`/`TextArea`/`Checkbox` captions use
+  `errorText` > `validator(value)` > `helperText`; callbacks and validators
+  must remain pure for headless tests. `FormController` stores named
+  validators and exposes `validate()`/`errors()`/`errorFor`.
+- **Numeric initialization**: local `double` variables also default to NaN;
+  initialize layout accumulators (`double x = 0;`) — NaN coordinates broke
+  Wrap/Grid until initialized.
+- **No loop closures**: build per-item callbacks in helper methods taking the
+  item/index as parameters (demo uses `tagChip(i, ...)`, `buildPage(i, ...)`,
+  `virtualRow(i, ...)`).
+- Keep `tests/golden/` generated only through Cairo; new widget tests in
+  `advanced_tests.d` must be deterministic/headless and lint-clean.
+
 ## UI runtime and widget rules
 
 - Widgets are descriptions; components own persistent state. Read reactive

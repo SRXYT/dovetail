@@ -19,8 +19,10 @@ import dgui.events : Key, KeyAction, KeyEvent, PointerEvent, PointerPhase,
     TextInputEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
+import dgui.platform : CursorShape;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
 import dgui.render.displaylist : DisplayList;
+import dgui.render.renderer : Renderer;
 import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
 import std.format : format;
@@ -317,6 +319,41 @@ abstract class Element
         return false;
     }
 
+    private bool _hovered;
+
+    /// True while the pointer is over this element or one of its descendants.
+    @property bool hovered() const
+    {
+        return _hovered;
+    }
+
+    package(dgui) bool setHovered(bool value)
+    {
+        if (_hovered == value)
+            return false;
+        _hovered = value;
+        onHoverChanged(value);
+        return true;
+    }
+
+    /// Called when the pointer enters or leaves this element. Override to
+    /// update hover visuals or show tooltips.
+    void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+    }
+
+    /**
+     * Cursor shape requested when `point` (logical pixels) is over this
+     * element. The runtime walks from the hit target up until a shape other
+     * than `CursorShape.arrow` is found.
+     */
+    CursorShape cursorAt(Vec2 point) const
+    {
+        cast(void) point;
+        return CursorShape.arrow;
+    }
+
     /// Notifies the runtime that visuals changed and a pump is needed.
     package(dgui) void requestPump()
     {
@@ -587,9 +624,19 @@ final class FocusTree
     /// wrapping around. Returns false when no focusable elements exist.
     bool focusNext(Element root, bool reverse = false)
     {
+        return focusNextIn(root is null ? null : [root], reverse);
+    }
+
+    /**
+     * Moves focus through focusable elements collected from `roots` in order,
+     * wrapping around. Returns false when no focusable elements exist.
+     */
+    bool focusNextIn(Element[] roots, bool reverse = false)
+    {
         Element[] list;
-        if (root !is null)
-            root.collectFocusable(list);
+        foreach (root; roots)
+            if (root !is null && root.mounted)
+                root.collectFocusable(list);
         if (list.length == 0)
         {
             if (_focused !is null)
@@ -628,6 +675,124 @@ final class FocusTree
     }
 }
 
+/// Placement of an overlay relative to the viewport or its anchor rectangle.
+enum OverlayPlacement
+{
+    /// Centered in the viewport.
+    center,
+    /// Top-left corner with a small margin.
+    topLeft,
+    /// Top-right corner with a small margin.
+    topRight,
+    /// Bottom-left corner with a small margin.
+    bottomLeft,
+    /// Bottom-right corner with a small margin.
+    bottomRight,
+    /// Top edge, horizontally centered.
+    topCenter,
+    /// Bottom edge, horizontally centered.
+    bottomCenter,
+    /// Left edge stretched to the full viewport height.
+    leftFullHeight,
+    /// Right edge stretched to the full viewport height.
+    rightFullHeight,
+    /// Top-left corner exactly at `anchor` plus offsets.
+    atAnchor,
+    /// Below `anchor` horizontally aligned to its left edge.
+    belowAnchor,
+    /// Above `anchor` horizontally aligned to its left edge.
+    aboveAnchor,
+}
+
+/// Configuration for an overlay shown through `UiRuntime.showOverlay`.
+struct OverlaySpec
+{
+    /// Blocks interaction with elements below and paints a barrier.
+    bool modal = true;
+    /// Clicking the barrier outside the overlay dismisses it.
+    bool dismissOnBarrier = true;
+    /// Pressing Escape dismisses the overlay.
+    bool dismissOnEscape = true;
+    /// Whether the modal barrier dims the underlying UI.
+    bool dimBarrier = true;
+    /// Where the overlay content is placed.
+    OverlayPlacement placement = OverlayPlacement.center;
+    /// Anchor rectangle for anchored placements.
+    Rect anchor;
+    /// Horizontal offset added for anchored placements.
+    double offsetX = 0;
+    /// Vertical offset added for anchored placements.
+    double offsetY = 0;
+    /// When true pointer hit testing passes through to elements below.
+    bool passthrough = false;
+    /// When true focus moves to the first focusable overlay element on open.
+    bool focusFirst = true;
+    /// Called when the user dismisses the overlay (barrier click or Escape).
+    void delegate() onDismiss;
+}
+
+/**
+ * Handle to an overlay hosted by {@link UiRuntime}. Use {@link close} to
+ * dismiss it or {@link update} to replace its content widget.
+ */
+final class OverlayHandle
+{
+    private UiRuntime _runtime;
+    private Widget _widget;
+    private OverlaySpec _spec;
+    private Element _element;
+    private bool _open = true;
+    private bool _focusSaved;
+    private Element _savedFocus;
+    private Rect _bounds;
+
+    package(dgui) this(UiRuntime runtime, Widget widget, OverlaySpec spec)
+    {
+        _runtime = runtime;
+        _widget = widget;
+        _spec = spec;
+    }
+
+    /// True while the overlay is still shown.
+    @property bool isOpen() const
+    {
+        return _open && _runtime !is null;
+    }
+
+    /// Last arranged bounds of the overlay content in logical pixels.
+    @property Rect bounds() const
+    {
+        return _bounds;
+    }
+
+    /// Removes the overlay. Idempotent.
+    void close()
+    {
+        if (_runtime !is null && _open)
+            _runtime.closeOverlay(this);
+    }
+
+    /// Replaces the overlay content with `content` and requests a pump.
+    void update(Widget content)
+    {
+        assert(content !is null, "dgui.ui: OverlayHandle.update requires a widget");
+        if (!isOpen)
+            return;
+        _widget = content;
+        _runtime.updateOverlay(this, content);
+    }
+
+    package(dgui) Element contentElement()
+    {
+        return _element;
+    }
+
+    package(dgui) OverlaySpec spec()
+    {
+        return _spec;
+    }
+}
+
 /**
  * Owns the element tree, reactive scheduling, focus, layout, and painting.
  *
@@ -653,8 +818,17 @@ final class UiRuntime
     private Element _pointerCapture;
     private AnimationController[] _animations;
     private bool _debugOverlay;
+    private OverlayHandle[] _overlays;
+    private Element[] _hoverChain;
+    private CursorShape _cursorShape = CursorShape.arrow;
+    private string delegate() _clipboardRead;
+    private void delegate(string) _clipboardWrite;
+    private string _fallbackClipboard = "";
+    private bool _hasPointer;
+    private Vec2 _lastPointer = Vec2(0, 0);
     package(dgui) bool _needsPump = true;
     package(dgui) ulong _componentBuilds;
+    package(dgui) Renderer renderer;
 
     /// Mounts `rootWidget` and prepares the runtime for a first pump.
     this(Widget rootWidget, Theme theme, Size viewportSize)
@@ -720,9 +894,161 @@ final class UiRuntime
             }
             root.paint(_displayList, theme);
         }
+        layoutAndPaintOverlays();
         if (_debugOverlay)
             paintDebugOverlay();
         _needsPump = false;
+    }
+
+    /// Current cursor shape requested by the element under the pointer.
+    @property CursorShape cursorShape() const
+    {
+        return _cursorShape;
+    }
+
+    /// Number of currently shown overlays.
+    @property size_t overlayCount() const
+    {
+        return _overlays.length;
+    }
+
+    /**
+     * Installs platform clipboard callbacks used by text editing shortcuts.
+     * Passing null callbacks falls back to an in-memory clipboard.
+     */
+    void setClipboardBackend(string delegate() read, void delegate(string) write)
+    {
+        _clipboardRead = read;
+        _clipboardWrite = write;
+    }
+
+    /// Reads clipboard text (empty when unavailable or empty).
+    string clipboardText()
+    {
+        if (_clipboardRead !is null)
+        {
+            const text = _clipboardRead();
+            return text is null ? "" : text;
+        }
+        return _fallbackClipboard;
+    }
+
+    /// Replaces clipboard text through the installed backend or fallback.
+    void setClipboardText(string text)
+    {
+        _fallbackClipboard = text;
+        if (_clipboardWrite !is null)
+            _clipboardWrite(text);
+    }
+
+    /**
+     * Shows `content` in an overlay above the root tree. Returns a handle
+     * used to update or close it.
+     */
+    OverlayHandle showOverlay(Widget content, OverlaySpec spec = OverlaySpec.init)
+    {
+        assert(content !is null, "dgui.ui: showOverlay requires a widget");
+        auto handle = new OverlayHandle(this, content, spec);
+        handle._element = mountChild(content, null);
+        if (spec.modal)
+        {
+            handle._savedFocus = focus.focused;
+            handle._focusSaved = true;
+        }
+        _overlays ~= handle;
+        if (spec.focusFirst && handle._element !is null)
+        {
+            Element[] candidates;
+            handle._element.collectFocusable(candidates);
+            if (candidates.length > 0)
+                focus.requestFocus(candidates[0]);
+        }
+        markNeedsPump();
+        return handle;
+    }
+
+    package(dgui) void updateOverlay(OverlayHandle handle, Widget content)
+    {
+        if (!handle._open)
+            return;
+        size_t found = size_t.max;
+        foreach (i, entry; _overlays)
+        {
+            if (entry is handle)
+            {
+                found = i;
+                break;
+            }
+        }
+        if (found == size_t.max)
+            return;
+        handle._element = reconcileChild(handle._element, content, null);
+        markNeedsPump();
+    }
+
+    package(dgui) void closeOverlay(OverlayHandle handle)
+    {
+        size_t found = size_t.max;
+        foreach (i, entry; _overlays)
+        {
+            if (entry is handle)
+            {
+                found = i;
+                break;
+            }
+        }
+        if (found == size_t.max)
+        {
+            handle._open = false;
+            return;
+        }
+        handle._open = false;
+        _overlays = _overlays[0 .. found] ~ _overlays[found + 1 .. $];
+        if (handle._element !is null)
+        {
+            if (_pointerCapture !is null)
+            {
+                for (auto e = _pointerCapture; e !is null; e = e.parent)
+                    if (e is handle._element)
+                    {
+                        _pointerCapture = null;
+                        break;
+                    }
+            }
+            handle._element.unmount();
+            handle._element = null;
+        }
+        if (handle._focusSaved && handle._savedFocus !is null && handle._savedFocus.mounted)
+            focus.requestFocus(handle._savedFocus);
+        handle._savedFocus = null;
+        handle._focusSaved = false;
+        refreshHover();
+        markNeedsPump();
+    }
+
+    private void dismissOverlay(OverlayHandle handle)
+    {
+        if (!handle._open)
+            return;
+        auto callback = handle._spec.onDismiss;
+        closeOverlay(handle);
+        if (callback !is null)
+            callback();
+    }
+
+    /// Open overlays in bottom-to-top order.
+    OverlayHandle[] openOverlays()
+    {
+        return _overlays.dup;
+    }
+
+    /// Returns the topmost open overlay, or null.
+    OverlayHandle topOverlay()
+    {
+        foreach_reverse (handle; _overlays)
+            if (handle._open)
+                return handle;
+        return null;
     }
 
     /**
@@ -815,6 +1141,17 @@ final class UiRuntime
     /// Unmounts the tree and clears pending work.
     void dispose()
     {
+        auto overlays = _overlays;
+        _overlays = null;
+        foreach_reverse (handle; overlays)
+        {
+            handle._open = false;
+            if (handle._element !is null)
+            {
+                handle._element.unmount();
+                handle._element = null;
+            }
+        }
         if (root !is null)
         {
             root.unmount();
@@ -822,7 +1159,9 @@ final class UiRuntime
         }
         _dirtyComponents = null;
         _pointerCapture = null;
+        _hoverChain = null;
         _animations = null;
+        _cursorShape = CursorShape.arrow;
         _needsPump = false;
     }
 
@@ -873,39 +1212,171 @@ final class UiRuntime
                 Paint.solid(Color(1, 1, 1, 0.95f)));
     }
 
-    /// Dispatches a pointer event through hit testing and pointer capture.
+    private void layoutAndPaintOverlays()
+    {
+        const double margin = 8;
+        const double viewW = viewportSize.width;
+        const double viewH = viewportSize.height;
+        foreach (handle; _overlays)
+        {
+            if (!handle._open || handle._element is null)
+                continue;
+            const spec = handle._spec;
+            if (spec.modal && spec.dimBarrier)
+                _displayList.fillRect(Rect(0, 0, viewW, viewH), Paint.solid(Color(0, 0, 0, 0.45f)));
+            auto node = handle._element.buildLayout();
+            if (node is null)
+            {
+                handle._bounds = Rect.init;
+                continue;
+            }
+            Rect rect;
+            if (spec.placement == OverlayPlacement.leftFullHeight
+                    || spec.placement == OverlayPlacement.rightFullHeight)
+            {
+                const size = node.measure(Constraints(0, viewW, viewH, viewH));
+                const double width = size.width > 0 ? size.width : viewW;
+                rect = spec.placement == OverlayPlacement.leftFullHeight ? Rect(0,
+                        0, width, viewH) : Rect(viewW - width, 0, width, viewH);
+                node.arrange(rect);
+            }
+            else
+            {
+                const size = node.measure(Constraints.loose(Size(viewW, viewH)));
+                double x, y;
+                final switch (spec.placement)
+                {
+                case OverlayPlacement.center:
+                    x = (viewW - size.width) / 2;
+                    y = (viewH - size.height) / 2;
+                    break;
+                case OverlayPlacement.topLeft:
+                    x = margin;
+                    y = margin;
+                    break;
+                case OverlayPlacement.topRight:
+                    x = viewW - size.width - margin;
+                    y = margin;
+                    break;
+                case OverlayPlacement.bottomLeft:
+                    x = margin;
+                    y = viewH - size.height - margin;
+                    break;
+                case OverlayPlacement.bottomRight:
+                    x = viewW - size.width - margin;
+                    y = viewH - size.height - margin;
+                    break;
+                case OverlayPlacement.topCenter:
+                    x = (viewW - size.width) / 2;
+                    y = margin;
+                    break;
+                case OverlayPlacement.bottomCenter:
+                    x = (viewW - size.width) / 2;
+                    y = viewH - size.height - margin;
+                    break;
+                case OverlayPlacement.atAnchor:
+                    x = spec.anchor.x + spec.offsetX;
+                    y = spec.anchor.y + spec.offsetY;
+                    break;
+                case OverlayPlacement.belowAnchor:
+                    x = spec.anchor.x + spec.offsetX;
+                    y = spec.anchor.y + spec.anchor.height + spec.offsetY;
+                    break;
+                case OverlayPlacement.aboveAnchor:
+                    x = spec.anchor.x + spec.offsetX;
+                    y = spec.anchor.y - size.height - spec.offsetY;
+                    break;
+                case OverlayPlacement.leftFullHeight:
+                case OverlayPlacement.rightFullHeight:
+                    assert(false);
+                }
+                if (x > viewW - size.width)
+                    x = viewW - size.width;
+                if (y > viewH - size.height)
+                    y = viewH - size.height;
+                if (x < 0)
+                    x = 0;
+                if (y < 0)
+                    y = 0;
+                rect = Rect(x, y, size.width, size.height);
+                node.arrange(rect);
+            }
+            handle._bounds = rect;
+            handle._element.paint(_displayList, theme);
+        }
+    }
+
+    private void routePointerDown(Element target, PointerEvent ev)
+    {
+        _pointerCapture = null;
+        Element focusTarget;
+        for (auto element = target; element !is null; element = element.parent)
+        {
+            if (element.canFocus)
+            {
+                focusTarget = element;
+                break;
+            }
+        }
+        focus.requestFocus(focusTarget);
+        for (auto element = target; element !is null; element = element.parent)
+        {
+            if (element.onPointerDown(ev))
+            {
+                _pointerCapture = element;
+                markNeedsPump();
+                break;
+            }
+        }
+    }
+
+    /// Dispatches a pointer event through hit testing, overlays, and pointer capture.
     void dispatchPointer(PointerEvent ev)
     {
-        if (root is null)
+        if (ev.phase == PointerPhase.down || ev.phase == PointerPhase.move)
+        {
+            _lastPointer = ev.position;
+            _hasPointer = true;
+        }
+        if (root is null && _overlays.length == 0)
             return;
         if (ev.phase == PointerPhase.down)
         {
-            auto target = root.hitTest(ev.position);
-            _pointerCapture = null;
-            Element focusTarget;
-            for (auto element = target; element !is null; element = element.parent)
+            updateHover(ev.position);
+            foreach_reverse (handle; _overlays)
             {
-                if (element.canFocus)
+                if (!handle._open || handle._element is null || handle._spec.passthrough)
+                    continue;
+                if (handle._bounds.contains(ev.position))
                 {
-                    focusTarget = element;
-                    break;
+                    auto target = handle._element.hitTest(ev.position);
+                    if (target !is null)
+                    {
+                        routePointerDown(target, ev);
+                        return;
+                    }
+                    if (handle._spec.modal)
+                        return;
+                }
+                else if (handle._spec.modal)
+                {
+                    if (handle._spec.dismissOnBarrier)
+                        dismissOverlay(handle);
+                    return;
                 }
             }
-            focus.requestFocus(focusTarget);
-            for (auto element = target; element !is null; element = element.parent)
-            {
-                if (element.onPointerDown(ev))
-                {
-                    _pointerCapture = element;
-                    markNeedsPump();
-                    break;
-                }
-            }
-            target = null;
+            if (root !is null)
+                routePointerDown(root.hitTest(ev.position), ev);
         }
         else if (ev.phase == PointerPhase.move)
         {
-            if (_pointerCapture !is null && _pointerCapture.onPointerMove(ev))
+            const bool hoverChanged = updateHover(ev.position);
+            if (_pointerCapture !is null)
+            {
+                if (_pointerCapture.onPointerMove(ev))
+                    markNeedsPump();
+            }
+            else if (hoverChanged)
                 markNeedsPump();
         }
         else if (ev.phase == PointerPhase.up || ev.phase == PointerPhase.cancel)
@@ -919,15 +1390,33 @@ final class UiRuntime
                 if (handled)
                     markNeedsPump();
             }
+            if (updateHover(ev.position))
+                markNeedsPump();
         }
     }
 
     /// Dispatches a wheel event, bubbling from the hit target to ancestors.
     void dispatchWheel(WheelEvent ev)
     {
-        if (root is null)
-            return;
-        for (auto element = root.hitTest(ev.position); element !is null; element = element.parent)
+        Element target;
+        foreach_reverse (handle; _overlays)
+        {
+            if (!handle._open || handle._element is null || handle._spec.passthrough)
+                continue;
+            if (handle._bounds.contains(ev.position))
+            {
+                target = handle._element.hitTest(ev.position);
+                if (target !is null)
+                    break;
+                if (handle._spec.modal)
+                    return;
+            }
+            else if (handle._spec.modal)
+                return;
+        }
+        if (target is null)
+            target = root !is null ? root.hitTest(ev.position) : null;
+        for (auto element = target; element !is null; element = element.parent)
         {
             if (element.onWheel(ev))
             {
@@ -942,8 +1431,19 @@ final class UiRuntime
     {
         if (ev.action != KeyAction.release && ev.key == Key.tab)
         {
-            focus.focusNext(root, ev.modifiers.shift);
+            focus.focusNextIn(focusRoots(), ev.modifiers.shift);
             return;
+        }
+        if (ev.action != KeyAction.release && ev.key == Key.escape)
+        {
+            foreach_reverse (handle; _overlays)
+            {
+                if (handle._open && handle._spec.dismissOnEscape && !handle._spec.passthrough)
+                {
+                    dismissOverlay(handle);
+                    return;
+                }
+            }
         }
         auto focused = focus.focused;
         if (focused is null)
@@ -952,6 +1452,88 @@ final class UiRuntime
                 ev);
         if (handled)
             markNeedsPump();
+    }
+
+    private Element[] focusRoots()
+    {
+        foreach_reverse (handle; _overlays)
+        {
+            if (handle._open && handle._spec.modal && handle._element !is null)
+                return [handle._element];
+        }
+        Element[] roots;
+        if (root !is null)
+            roots ~= root;
+        foreach (handle; _overlays)
+        {
+            if (handle._open && handle._element !is null && !handle._spec.passthrough)
+                roots ~= handle._element;
+        }
+        return roots;
+    }
+
+    private Element hoverTarget(Vec2 position)
+    {
+        foreach_reverse (handle; _overlays)
+        {
+            if (!handle._open || handle._element is null || handle._spec.passthrough)
+                continue;
+            if (handle._bounds.contains(position))
+            {
+                auto hit = handle._element.hitTest(position);
+                if (hit !is null)
+                    return hit;
+                if (handle._spec.modal)
+                    return null;
+            }
+            else if (handle._spec.modal)
+                return null;
+        }
+        return root !is null ? root.hitTest(position) : null;
+    }
+
+    private bool updateHover(Vec2 position)
+    {
+        Element[] chain;
+        for (auto element = hoverTarget(position); element !is null; element = element.parent)
+            chain ~= element;
+        bool changed;
+        foreach (old; _hoverChain)
+        {
+            bool still = false;
+            foreach (item; chain)
+                if (item is old)
+                {
+                    still = true;
+                    break;
+                }
+            if (!still && old.mounted && old.setHovered(false))
+                changed = true;
+        }
+        foreach (item; chain)
+        {
+            if (item.setHovered(true))
+                changed = true;
+        }
+        _hoverChain = chain;
+        CursorShape shape = CursorShape.arrow;
+        foreach (element; chain)
+        {
+            const candidate = element.cursorAt(position);
+            if (candidate != CursorShape.arrow)
+            {
+                shape = candidate;
+                break;
+            }
+        }
+        _cursorShape = shape;
+        return changed;
+    }
+
+    private void refreshHover()
+    {
+        if (_hasPointer)
+            updateHover(_lastPointer);
     }
 
     /// Dispatches committed UTF-8 text to the focused element.

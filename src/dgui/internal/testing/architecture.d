@@ -235,7 +235,8 @@ version (unittest)
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
                 "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
                 "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
-                "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.controls", "dgui.overlays", "dgui.pickers", "dgui.platform",
+                "dgui.render.displaylist", "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -255,15 +256,36 @@ version (unittest)
             return ["dgui.reactive"];
         case "dgui.image":
             return ["dgui.geometry"];
+        case "dgui.controls":
+            return [
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.image", "dgui.layout", "dgui.platform", "dgui.reactive",
+                "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui",
+                "dgui.widgets"
+            ];
+        case "dgui.overlays":
+            return [
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.layout", "dgui.platform", "dgui.render.displaylist",
+                "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets"
+            ];
+        case "dgui.pickers":
+            return [
+                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
+                "dgui.platform", "dgui.render.displaylist", "dgui.text",
+                "dgui.theme", "dgui.ui"
+            ];
         case "dgui.ui":
             return [
                 "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
-                "dgui.layout", "dgui.reactive", "dgui.render.displaylist",
-                "dgui.text", "dgui.theme"
+                "dgui.layout", "dgui.platform", "dgui.reactive",
+                "dgui.render.displaylist", "dgui.render.renderer", "dgui.text",
+                "dgui.theme"
             ];
         case "dgui.widgets":
             return [
-                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.layout", "dgui.platform", "dgui.reactive",
                 "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui"
             ];
         case "dgui.testing":
@@ -414,9 +436,10 @@ version (unittest)
         assert(foundPackage);
         foreach (expected; [
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-            "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
-            "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
-            "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
+            "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets", "dgui.testing",
+            "dgui.app", "dgui.animation", "dgui.image", "dgui.controls",
+            "dgui.overlays", "dgui.pickers", "dgui.platform",
+            "dgui.render.displaylist", "dgui.render.renderer"
         ])
         {
             assert(packageInfo.imports.canFind(expected), format("dgui must import %s", expected));

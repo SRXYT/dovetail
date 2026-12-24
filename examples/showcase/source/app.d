@@ -1,7 +1,9 @@
 /**
- * Interactive dgui showcase: every built-in widget, animations, a custom
- * widget, live theme switching, the debug overlay, and both renderer
- * backends in one scrollable dashboard.
+ * Interactive dgui showcase: every built-in widget and view, animations,
+ * custom widgets, images, virtualized lists/table, tabs/pages, split panes,
+ * overlays (dialogs, drawer, tooltips, toasts, menus/dropdowns, context
+ * menus), date/time pickers, theme switching, debug overlay, and both
+ * renderer backends.
  *
  * Run:
  *   cd examples/showcase
@@ -21,12 +23,11 @@ import std.math : PI, sin;
 import std.stdio : stderr, writeln;
 import std.string : startsWith;
 
-private string findTestFont()
+private string findAsset(string relative)
 {
-    foreach (candidate; [
-        "tests/fonts/DejaVuSans.ttf", "../../tests/fonts/DejaVuSans.ttf"
-    ])
+    foreach (prefix; ["", "../../"])
     {
+        const candidate = prefix ~ relative;
         if (exists(candidate))
             return candidate;
     }
@@ -34,9 +35,8 @@ private string findTestFont()
 }
 
 /**
- * Custom widget demonstrating the public measure/paint protocol: a themed
- * panel with a wave of dots and a travelling thumb driven by `phase` in
- * [0, 1].
+ * Custom widget demonstrating measure/paint: a themed panel with a wave of
+ * dots and a travelling thumb driven by `phase` in [0, 1].
  */
 private final class PulseCanvas : CustomWidget
 {
@@ -52,7 +52,7 @@ private final class PulseCanvas : CustomWidget
     {
         cast(void) theme;
         const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 320;
-        return constraints.constrain(Size(width, 108));
+        return constraints.constrain(Size(width, 96));
     }
 
     override void paint(ref DisplayList list, Rect bounds, Theme theme)
@@ -69,7 +69,6 @@ private final class PulseCanvas : CustomWidget
         list.fillRoundedRect(Rect(left, cy - 2, trackWidth, 4), 2,
                 Paint.solid(colors.outline.withAlpha(0.55f)));
 
-        // Wave of dots that shifts with the animation phase.
         foreach (i; 0 .. 9)
         {
             const double fraction = cast(double) i / 8.0;
@@ -82,7 +81,6 @@ private final class PulseCanvas : CustomWidget
                     radius * 2), radius, Paint.solid(dot.withAlpha(0.65f)));
         }
 
-        // Travelling thumb with halo.
         const double cx = left + trackWidth * _phase;
         list.fillRoundedRect(Rect(cx - 18, cy - 18, 36, 36), 18,
                 Paint.solid(colors.primary.withAlpha(0.22f)));
@@ -103,7 +101,7 @@ private final class PaletteSwatches : CustomWidget
     {
         cast(void) theme;
         const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 260;
-        return constraints.constrain(Size(width, 42));
+        return constraints.constrain(Size(width, 40));
     }
 
     override void paint(ref DisplayList list, Rect bounds, Theme theme)
@@ -125,10 +123,7 @@ private final class PaletteSwatches : CustomWidget
     }
 }
 
-/**
- * Child component observing only the animation controller: its reactive
- * `value` read rebuilds just this subtree each frame.
- */
+/// Child component observing only the animation controller.
 private final class PulsePanel : Component
 {
     private AnimationController _controller;
@@ -148,14 +143,15 @@ private final class PulsePanel : Component
             new Row([
                 new Expanded(new ProgressBar(value, 12)),
                 new Padding(new Label(format("%.0f%%", value * 100),
-                        TextRole.label, theme.colors.primary), Insets(8, 0, 0, 0))
+                        TextRole.label, theme.colors.primary), Insets(8, 0, 0, 0)),
 
-            ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
-            MainAxisSize.max), new SizedBox(0, 12), new PulseCanvas(value),
-            new SizedBox(0, 8),
-            new Label(format("AnimationController · Easing.easeInOutCubic · linear progress %.2f",
-                    _controller.progress), TextRole.caption)
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
+
+
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
+            new SizedBox(0, 10), new PulseCanvas(value), new SizedBox(0,
+                    6), new Label(format("AnimationController · Easing.easeInOutCubic · progress %.2f",
+                    _controller.progress), TextRole.caption),], 0, MainAxisAlignment.start,
+            CrossAxisAlignment.stretch, MainAxisSize.min);
     }
 }
 
@@ -163,28 +159,78 @@ private final class PulsePanel : Component
 private final class ShowcaseApp : Component
 {
     private FontFace _font;
+    private Image _image;
     private string _backend;
+    private string[] _tags;
     private Signal!bool _dark;
     private Signal!bool _debug;
     private Signal!bool _notifications;
+    private Signal!bool _emailUpdates;
     private Signal!bool _pulseRunning;
+    private Signal!bool _drawerOpen;
+    private Signal!bool _dialogOpen;
+    private Signal!bool _toastVisible;
     private Signal!string _name;
+    private Signal!string _email;
+    private Signal!string _notes;
+    private Signal!string _password;
+    private Signal!string _role;
+    private Signal!string _plan;
+    private Signal!string _formMessage;
     private Signal!int _clicks;
+    private Signal!int _tab;
+    private Signal!int _page;
+    private Signal!int _tag;
+    private Signal!int _pageTaps;
     private Signal!double _manualProgress;
+    private Signal!double _volume;
+    private Signal!double _split;
     private AnimationController _pulse;
+    private ScrollController _mainScroll;
+    private ScrollController _sideScroll;
+    private ScrollController _listScroll;
+    private ScrollController _tableScroll;
+    private FormController _form;
     private UiRuntime _runtime;
 
-    this(FontFace font, string backend, bool startDark, bool startDebug)
+    this(FontFace font, Image image, string backend, bool startDark, bool startDebug)
     {
         _font = font;
+        _image = image;
         _backend = backend;
+        _tags = ["Controls", "Text", "Layout", "Data", "Overlays"];
         _dark = new Signal!bool(startDark);
         _debug = new Signal!bool(startDebug);
         _notifications = new Signal!bool(true);
+        _emailUpdates = new Signal!bool(false);
         _pulseRunning = new Signal!bool(true);
-        _name = new Signal!string("");
+        _drawerOpen = new Signal!bool(false);
+        _dialogOpen = new Signal!bool(false);
+        _toastVisible = new Signal!bool(false);
+        _name = new Signal!string("Ada Lovelace");
+        _email = new Signal!string("ada@example.com");
+        _notes = new Signal!string("Prefer dark mode");
+        _password = new Signal!string("");
+        _role = new Signal!string("Developer");
+        _plan = new Signal!string("Pro");
+        _formMessage = new Signal!string("");
         _clicks = new Signal!int(0);
+        _tab = new Signal!int(0);
+        _page = new Signal!int(0);
+        _tag = new Signal!int(1);
+        _pageTaps = new Signal!int(0);
         _manualProgress = new Signal!double(0.35);
+        _volume = new Signal!double(40);
+        _split = new Signal!double(0.45);
+        _mainScroll = new ScrollController();
+        _sideScroll = new ScrollController();
+        _listScroll = new ScrollController();
+        _tableScroll = new ScrollController();
+        _form = new FormController();
+        _form.register("name", () => validateRequired(_name.value, "Name is required"));
+        _form.register("email", () => validateEmail(_email.value));
+        _form.register("notes", () => validateMinLength(_notes.value, 3,
+                "Notes need at least 3 characters"));
 
         _pulse = new AnimationController(2.4, Easing.easeInOutCubic);
         _pulse.onCompleted = () {
@@ -210,41 +256,6 @@ private final class ShowcaseApp : Component
         _runtime.setDebugOverlay(next);
     }
 
-    private void setNotifications(bool value)
-    {
-        _notifications.value = value;
-    }
-
-    private void setName(string value)
-    {
-        _name.value = value;
-    }
-
-    private void addClick()
-    {
-        _clicks.value = _clicks.value + 1;
-    }
-
-    private void resetClicks()
-    {
-        _clicks.value = 0;
-    }
-
-    private void adjustProgress(double delta)
-    {
-        double next = _manualProgress.value + delta;
-        if (next < 0)
-            next = 0;
-        if (next > 1)
-            next = 1;
-        _manualProgress.value = next;
-    }
-
-    private void resetProgress()
-    {
-        _manualProgress.value = 0.35;
-    }
-
     private void togglePulse()
     {
         if (_pulseRunning.value)
@@ -262,225 +273,522 @@ private final class ShowcaseApp : Component
         }
     }
 
+    private void adjustProgress(double delta)
+    {
+        double next = _manualProgress.value + delta;
+        if (next < 0)
+            next = 0;
+        if (next > 1)
+            next = 1;
+        _manualProgress.value = next;
+    }
+
+    private void submitForm()
+    {
+        if (_form.validate())
+            _formMessage.value = "Form validation passed";
+        else
+            _formMessage.value = _form.errors()[0];
+    }
+
+    private void resetForm()
+    {
+        _name.value = "Ada Lovelace";
+        _email.value = "ada@example.com";
+        _notes.value = "Prefer dark mode";
+        _password.value = "";
+        _formMessage.value = "";
+        _toastVisible.value = true;
+    }
+
     private Widget card(const Theme theme, string title, string caption, Widget body)
     {
         const colors = theme.colors;
-        return new Container(new Column([
+        return new Card(new Column([
             new Label(title, TextRole.heading), new SizedBox(0, 4),
-            new Label(caption, TextRole.caption), new SizedBox(0, 12), body
+            new Label(caption, TextRole.caption), new SizedBox(0, 12), body,
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min),
-            Insets.all(18), colors.surface, colors.outline.withAlpha(0.7f), 1, 16);
+            Insets.all(16), 16, colors.surface, colors.outline.withAlpha(0.7f));
     }
 
-    override Widget build(BuildContext context)
+    private Widget tagChip(int index, string label, const Theme theme)
     {
-        _runtime = context.runtime;
-        const theme = context.theme;
+        cast(void) theme;
+        return new Chip(label, _tag.value == index, () { _tag.value = index; },
+                format("tag-%d", index));
+    }
+
+    private Widget buildPage(int index, const Theme theme)
+    {
+        const colors = theme.colors;
+        return new Container(new Column([
+            new Label(format("Page %d", index + 1), TextRole.heading, Color(0, 0,
+                    0, 0), format("page-label-%d", index)), new SizedBox(0, 6),
+            new Label([
+                "Tabs and PageView share one selection signal.",
+                "Switch pages with the tab bar, wheel, drag, or arrow keys.",
+                "Each page keeps its own widget subtree."
+            ][index], TextRole.caption), new SizedBox(0, 12),
+            new Button(format("Tap page %d", index + 1), () {
+                _pageTaps.value = _pageTaps.value + 1;
+            }, ButtonStyle.secondary, format("page-button-%d", index)),
+            new SizedBox(0, 6),
+            new Label(format("Page taps: %d", _pageTaps.value),
+                    TextRole.caption, Color(0, 0, 0, 0), "page-taps"),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min),
+            Insets.all(14), colors.surfaceVariant, colors.outline.withAlpha(0.6f), 1, 10);
+    }
+
+    private Widget virtualRow(int index, ColorScheme colors)
+    {
+        const Color rowColor = index % 2 == 0 ? colors.surfaceVariant
+            : colors.surfaceVariant.withAlpha(0.55f);
+        return new Container(new Row([
+            new Label(format("%04d", index + 1), TextRole.caption,
+                    colors.onSurfaceVariant), new SizedBox(8, 0),
+            new Label(format("Virtual row %d", index + 1), TextRole.caption),
+        ], 6, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
+            Insets(8, 3, 8, 3), rowColor, Color(0, 0, 0, 0), 0, 6);
+    }
+
+    private Widget tableCell(int row, int col, ColorScheme colors)
+    {
+        if (col == 0)
+            return new Label(format("Member %02d", row + 1), TextRole.caption);
+        if (col == 1)
+            return new Label(["Designer", "Developer", "Manager"][row % 3],
+                    TextRole.caption, colors.onSurfaceVariant);
+        return new Label(format("%d", 70 + (row * 7) % 30), TextRole.caption,
+                colors.onSurfaceVariant);
+    }
+
+    private Widget drawerContent(const Theme theme)
+    {
+        const colors = theme.colors;
+        return new Column([
+            new Row([
+                new Avatar("DG", 40, colors.primary, colors.onPrimary),
+                new SizedBox(10, 0),
+                new Column([
+                    new Label("dgui", TextRole.heading),
+                    new Label("Widget showcase", TextRole.caption),
+                ], 0, MainAxisAlignment.start, CrossAxisAlignment.start,
+                MainAxisSize.min),
+            ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
+            MainAxisSize.min), new SizedBox(0, 14), new Divider(1),
+            new SizedBox(0, 12),
+            new Label("Explore tabs, virtual lists, a table, a split pane, dialogs, tooltips and context menus.",
+                    TextRole.body), new SizedBox(0, 12),
+            new Wrap([
+                new Chip("Drawer", true), new Chip("Modal overlay"),
+                new Chip("Focus trap"),
+            ], 6, 6), new SizedBox(0, 16), new Button("Close drawer", () {
+                _drawerOpen.value = false;
+            }, ButtonStyle.primary, "close-drawer"),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.max);
+    }
+
+    private Widget header(const Theme theme)
+    {
         const colors = theme.colors;
         const bool dark = _dark.value;
         const bool debugOn = _debug.value;
-        const bool notifications = _notifications.value;
-        const bool pulseRunning = _pulseRunning.value;
-        const string name = _name.value;
-        const int clicks = _clicks.value;
-        const double manual = _manualProgress.value;
-
-        Widget header = new Row([
+        return new Row([
+            new Button("Menu", () { _drawerOpen.value = true; }, ButtonStyle.secondary, "menu"),
+            new SizedBox(10, 0),
+            new Avatar("DG", 44, colors.primary, colors.onPrimary),
+            new SizedBox(12, 0),
             new Expanded(new Column([
                 new Row([
-                    new Label("dgui", TextRole.title),
-                    new Padding(new Container(new Label("showcase",
-                            TextRole.caption), Insets(8, 4, 8, 4), colors.primary.withAlpha(0.18f),
-                            colors.primary.withAlpha(0.45f), 1, 8), Insets(10, 6, 0, 0))
-                ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
-                MainAxisSize.min),
-                new Label("Interactive tour of built-in widgets, animations, theming and custom drawing.",
-                        TextRole.caption)
-            ], 2, MainAxisAlignment.start, CrossAxisAlignment.start,
-            MainAxisSize.min)),
+                    new Label("dgui showcase", TextRole.heading),
+                    new Padding(new Badge("M7", colors.primary,
+                            colors.onPrimary, "version-badge"), Insets(8, 6, 0, 0)),
+
+
+
+            ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
+            MainAxisSize.min),
+            new Label("Widgets, overlays, virtual lists, images, pickers and custom drawing.",
+                    TextRole.caption),
+        ], 2, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min)),
             new Row([
-                new Button(dark ? "Light theme" : "Dark theme", () {
-                    toggleTheme();
-                }, ButtonStyle.secondary, "theme"),
-                new Button(debugOn ? "Hide debug" : "Show debug", () {
-                    toggleDebug();
-                }, ButtonStyle.secondary, "debug")
-            ], 10, MainAxisAlignment.end, CrossAxisAlignment.center,
-            MainAxisSize.min)
-        ], 16, MainAxisAlignment.spaceBetween, CrossAxisAlignment.center, MainAxisSize.max);
-        Widget controlsCard = card(theme, "Buttons & selection",
-                "Primary, secondary and disabled buttons, clickable checkboxes, and reactive labels.",
+                new Tooltip(new Button(dark ? "Light" : "Dark", () {
+                        toggleTheme();
+                    }, ButtonStyle.secondary, "theme"), "Toggle dark / light theme", 6, "theme-tip"),
+                new Button(debugOn ? "Hide debug" : "Debug", () { toggleDebug(); },
+                        ButtonStyle.secondary, "debug"), new Button("Alert", () {
+                    _dialogOpen.value = true;
+                }, ButtonStyle.secondary, "open-alert"), new Button("Toast", () {
+                    _toastVisible.value = true;
+                }, ButtonStyle.secondary, "open-toast"),
+        ], 8, MainAxisAlignment.end, CrossAxisAlignment.center, MainAxisSize.min),], 0,
+            MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max);
+    }
+
+    private Widget controlsCard(const Theme theme)
+    {
+        const bool notifications = _notifications.value;
+        const bool updates = _emailUpdates.value;
+        const string role = _role.value;
+        const string plan = _plan.value;
+        const int clicks = _clicks.value;
+        const double volume = _volume.value;
+        Widget[] chips;
+        foreach (i, tag; _tags)
+            chips ~= tagChip(cast(int) i, tag, theme);
+        return card(theme, "Buttons, selection controls & inputs",
+                "Primary/secondary/disabled buttons, checkboxes, switch, radios, slider, chips and a dropdown.",
                 new Column([
                     new Row([
-                        new Button("Primary", () { addClick(); },
-                            ButtonStyle.primary, "btn-primary"),
-                        new Button("Secondary", () { addClick(); },
-                            ButtonStyle.secondary, "btn-secondary"),
-                        new Button("Disabled", null, ButtonStyle.secondary, "btn-disabled")
+                        new Button("Primary", () {
+                            _clicks.value = _clicks.value + 1;
+                        }, ButtonStyle.primary, "btn-primary"),
+                        new Button("Secondary", () {
+                            _clicks.value = _clicks.value + 1;
+                        }, ButtonStyle.secondary, "btn-secondary"),
+                        new Button("Disabled", null, ButtonStyle.secondary, "btn-disabled"),
+                        new Label(format("Clicks: %d", clicks),
+                            TextRole.label), new Button("Reset", () {
+                            _clicks.value = 0;
+                        }, ButtonStyle.secondary, "reset-clicks"),
                     ], 10, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.min), new SizedBox(0, 14),
-                    new Row([
-                        new Label(format("Clicks: %d", clicks), TextRole.label),
-                        new Button("Reset", () { resetClicks(); },
-                            ButtonStyle.secondary, "reset-clicks")
-                    ], 12, MainAxisAlignment.start, CrossAxisAlignment.center,
                     MainAxisSize.min), new SizedBox(0, 14), new Divider(1),
                     new SizedBox(0, 12),
                     new Row([
-                        new Checkbox("Notifications", notifications, (bool value) {
-                            setNotifications(value);
+                        new Checkbox("Notifications", notifications, (bool v) {
+                            _notifications.value = v;
                         }, "notifications"),
-                        new Checkbox("", notifications, (bool value) {
-                            setNotifications(value);
-                        }, "bare-checkbox"),
-                        new Label(notifications ? "enabled" : "disabled", TextRole.caption)
-                    ], 14, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.max)
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget inputCard = card(theme, "TextField",
-                "Controlled input: edits call onChanged, the parent updates state and rebuilds.",
+                        new Switch("Email updates", updates, (bool v) {
+                            _emailUpdates.value = v;
+                        }, "updates"),
+                        new Label(notifications
+                            ? "notifications on" : "notifications off", TextRole.caption),
+
+
+
+        ], 16, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), new SizedBox(0, 10),
+            new Row([
+                new Label("Plan", TextRole.label),
+                new RadioGroup!string(["Starter", "Pro", "Team"], plan, (string s) => s, (string s) {
+                    _plan.value = s;
+                }, Axis.horizontal, 12, "plan-group"),
+        ], 14, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min), new SizedBox(0, 10),
+            new Row([
+                new Label("Volume", TextRole.label),
+                new Expanded(new Slider(volume, 0, 100, 5, (double v) {
+                        _volume.value = v;
+                    }, "volume")),
+                new Label(format("%.0f%%", volume), TextRole.caption, Color(0,
+                        0, 0, 0), "volume-label"),
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
+            new SizedBox(0, 10), new Wrap(chips, 6, 6), new SizedBox(0, 10),
+            new Row([
+                new DropdownButton(["Designer", "Developer", "Manager"], role, (string v) {
+                    _role.value = v;
+                }, "Pick role", "role-dropdown"),
+                new Label(format("Role: %s", role), TextRole.caption, Color(0,
+                    0, 0, 0), "role-label"),
+        ], 12, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),], 0,
+            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+    }
+
+    private Widget inputCard(const Theme theme)
+    {
+        const colors = theme.colors;
+        auto nameField = new TextField(_name.value, "Your name", (string v) {
+            _name.value = v;
+        }, "name-input");
+        nameField.helperText = "Display name";
+        nameField.validator = (string v) => validateRequired(v, "Name is required");
+        auto emailField = new TextField(_email.value, "name@example.com", (string v) {
+            _email.value = v;
+        }, "email-input");
+        emailField.helperText = "Work email";
+        emailField.validator = (string v) => validateEmail(v);
+        auto passwordField = new TextField(_password.value, "Password", (string v) {
+            _password.value = v;
+        }, "password-input");
+        passwordField.obscure = true;
+        passwordField.helperText = "Obscured input";
+        auto notesArea = new TextArea(_notes.value, "Notes...", (string v) {
+            _notes.value = v;
+        }, "notes-area", 64, 110);
+        notesArea.helperText = "Notes (min 3 characters)";
+        notesArea.validator = (string v) => validateMinLength(v, 3,
+                "Notes need at least 3 characters");
+        Widget body = new Form(new Column([
+            nameField, new SizedBox(0, 10), emailField, new SizedBox(0, 10),
+            passwordField, new SizedBox(0, 10), notesArea, new SizedBox(0, 12),
+            new Row([
+                new Button("Validate form", () { submitForm(); },
+                        ButtonStyle.primary, "validate-form"),
+                new Button("Reset", () { resetForm(); }, ButtonStyle.secondary, "reset-form"),
+                new Label(_formMessage.value, TextRole.caption, colors.primary, "form-message"),
+
+
+
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),], 0,
+            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min), _form, "form");
+        return card(theme, "TextField, TextArea & form validation",
+                "Controlled fields with selection/clipboard, obscured passwords, helper text and validator errors.",
+                body);
+    }
+
+    private Widget pulseCard(const Theme theme)
+    {
+        const bool pulseRunning = _pulseRunning.value;
+        const double manual = _manualProgress.value;
+        return card(theme, "Animation & custom widget",
+                "An AnimationController drives a ProgressBar and CustomWidget; the manual bar is plain state.",
                 new Column([
-                    new TextField(name, "Type your name...", (string value) {
-                        setName(value);
-                    }, "name-input"), new SizedBox(0, 10),
-                    new Label(name.length == 0 ? "Hello, stranger!" : format("Hello, %s!",
-                        name), TextRole.body, colors.primary)
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget pulseCard = card(theme, "Animation & custom widget",
-                "An AnimationController drives a ProgressBar and CustomWidget.",
-                new Column([
-                    new PulsePanel(_pulse, "pulse-panel"), new SizedBox(0, 12),
+                    new PulsePanel(_pulse, "pulse-panel"), new SizedBox(0, 10),
                     new Row([
                         new Button(pulseRunning ? "Pause animation" : "Resume animation", () {
                             togglePulse();
                         }, ButtonStyle.primary, "toggle-pulse"),
                         new Label(pulseRunning
-                            ? "App renders continuously while active" : "Paused: on-demand rendering",
-                            TextRole.caption)
+                            ? "Continuous frames while active" : "Paused: on-demand rendering",
+                            TextRole.caption),
                     ], 12, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.min), new SizedBox(0, 14), new Divider(1),
-                    new SizedBox(0, 12),
+                    MainAxisSize.min), new SizedBox(0, 12), new Divider(1),
+                    new SizedBox(0, 10),
                     new Row([
                         new Expanded(new Column([
                             new Label(format("Manual ProgressBar: %.0f%%", manual * 100),
                                 TextRole.label), new SizedBox(0, 6),
-                            new ProgressBar(manual, 10)
+                            new ProgressBar(manual, 10),
                         ], 0, MainAxisAlignment.start,
                         CrossAxisAlignment.stretch, MainAxisSize.min)),
                         new Button("-10%", () { adjustProgress(-0.1); },
                             ButtonStyle.secondary, "progress-down"),
                         new Button("+10%", () { adjustProgress(0.1); },
                             ButtonStyle.secondary, "progress-up"),
-                        new Button("Reset", () { resetProgress(); },
-                            ButtonStyle.secondary, "progress-reset")
+                        new Button("Reset", () { _manualProgress.value = 0.35; },
+                            ButtonStyle.secondary, "progress-reset"),
                     ], 10, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.max)
+                    MainAxisSize.max),
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget layoutCard = card(theme, "Layout primitives",
-                "Expanded flex shares, a loose Stack, Align, Padding, SizedBox and Divider.",
+    }
+
+    private Widget layoutCard(const Theme theme)
+    {
+        const colors = theme.colors;
+        Widget gridCell(string title) => new Container(new Align(new Label(title,
+                TextRole.caption), Alignment.center), Insets(10, 12, 10, 12),
+                colors.primary.withAlpha(0.22f), colors.primary.withAlpha(0.55f), 1, 10);
+        return card(theme, "Layout primitives",
+                "Expanded, Grid, Stack, Align, Container, SizedBox, ConstrainedBox, AspectRatio, Spacer, Divider, Wrap",
                 new Column([
                     new Row([
-                        new Expanded(new Container(new Align(new Label("flex 1",
-                            TextRole.caption), Alignment.center), Insets(10, 12, 10, 12),
-                            colors.primary.withAlpha(0.22f), colors.primary.withAlpha(0.55f), 1, 10),
-                            1),
-                        new Expanded(new Container(new Align(new Label("flex 2",
-                            TextRole.caption), Alignment.center), Insets(10, 12, 10, 12),
-                            colors.primary.withAlpha(0.32f), colors.primary.withAlpha(0.65f), 1, 10),
-                            2),
-                        new Expanded(new Container(new Align(new Label("flex 1",
-                            TextRole.caption), Alignment.center), Insets(10, 12, 10, 12),
-                            colors.primary.withAlpha(0.22f), colors.primary.withAlpha(0.55f), 1, 10),
-                            1)
+                        new Expanded(gridCell("flex 1"), 1),
+                        new Expanded(gridCell("flex 2"), 2),
+                        new Expanded(gridCell("flex 1"), 1), new Spacer(1),
                     ], 8, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.max), new SizedBox(0, 14),
-                    new Row([
-                        new Stack([
-                            new SizedBox(164, 104),
-                            new Container(new Label("Stack layer 1", TextRole.caption,
-                                colors.onPrimary), Insets(14, 10, 14, 10),
-                                colors.primary.withAlpha(0.55f),
-                                colors.primary.withAlpha(0.8f), 1, 12),
-                            new Padding(new Container(new Label("layer 2",
-                                TextRole.caption, colors.onPrimary), Insets(10, 5, 10, 5),
-                                colors.error.withAlpha(0.75f), colors.error, 1, 8),
-                                Insets(42, 42, 0, 0))
-                        ], Alignment.center, StackFit.loose), new SizedBox(14, 0),
-                        new Expanded(new Column([
-                            new Label("Stack", TextRole.label),
-                            new Label(
-                                "Loose children overlay at the stack's alignment; the largest child sizes the stack.",
-                                TextRole.caption), new SizedBox(0, 6),
-                            new Label("SizedBox provides explicit gaps and spacer boxes.",
-                                TextRole.caption)
-                        ], 0, MainAxisAlignment.start,
-                        CrossAxisAlignment.stretch, MainAxisSize.min))
+                    MainAxisSize.max), new SizedBox(0, 10),
+                    new Grid([
+                        gridCell("Grid 1"), gridCell("Grid 2"), gridCell("Grid 3"),
 
-                    ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
-                    MainAxisSize.max)
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget paletteCard = card(theme, "Theme tokens", dark
-                ? "ColorScheme.dark() via UiRuntime.theme; toggled live from the header."
-                : "ColorScheme.light() via UiRuntime.theme; toggled live from the header.",
+
+
+        ], 3, 8, 8), new SizedBox(0, 12), new Row([
+            new Stack([
+                new SizedBox(150, 96),
+                new Container(new Label("Stack layer 1", TextRole.caption,
+                        colors.onPrimary), Insets(14, 10, 14, 10),
+                        colors.primary.withAlpha(0.55f), colors.primary.withAlpha(0.8f), 1, 12),
+                new Padding(new Container(new Label("layer 2", TextRole.caption,
+                        colors.onPrimary), Insets(10, 5, 10, 5),
+                        colors.error.withAlpha(0.75f), colors.error, 1, 8), Insets(42, 42, 0, 0)),
+
+
+
+        ], Alignment.center, StackFit.loose), new SizedBox(12, 0),
+            new Expanded(new Column([
+                new Label("Stack, AspectRatio & ConstrainedBox", TextRole.label),
+                new SizedBox(0, 8),
+                new Row([
+                    new SizedBox(new AspectRatio(new Container(new Align(new Label("2:1",
+                            TextRole.caption), Alignment.center), Insets.all(4),
+                            colors.surfaceVariant, colors.outline, 1, 8), 2.0, "ratio-content"),
+                            96, 0, "ratio-box"), new SizedBox(8, 0),
+                    new ConstrainedBox(new Padding(new Label("ConstrainedBox max width 180",
+                            TextRole.caption), Insets.all(8)), 0, 180, 0,
+                            double.infinity, "constrained-label"),
+                ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
+                MainAxisSize.min), new SizedBox(0, 6),
+                new Label("Spacer and SizedBox add flexible or fixed gaps.", TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min)),], 0,
+            MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),], 0,
+            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+    }
+
+    private Widget tabsCard(const Theme theme)
+    {
+        const int tab = _tab.value;
+        const int page = _page.value;
+        return card(theme, "Tabs & PageView",
+                "Sync a TabBar with a swipeable PageView; only the current page receives pointer input.",
                 new Column([
-            new PaletteSwatches("palette"), new SizedBox(0, 10),
-            new Label("background · surface · variant · primary · error · onSurface",
-                TextRole.caption)
+                    new TabBar(["Overview", "Activity", "Settings"], tab, (int i) {
+                        _tab.value = i;
+                        _page.value = i;
+                    }, "tabs"), new SizedBox(0, 10),
+                    new SizedBox(new PageView([
+                        buildPage(0, theme), buildPage(1, theme),
+                        buildPage(2, theme),
+                    ], page, Axis.horizontal, (int i) {
+                        _page.value = i;
+                        _tab.value = i;
+                    }, "pages"), 0, 148, "pages-frame"),
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget[] chipWidgets;
-        foreach (i; 0 .. 12)
-        {
-            const Color accent = i % 3 == 0 ? colors.primary : (i % 3 == 1
-                    ? colors.error : colors.onSurfaceVariant);
-            chipWidgets ~= new Container(new Label(format("Chip %02d", i + 1),
-                    TextRole.caption), Insets(12, 6, 12, 6),
-                    accent.withAlpha(0.18f), accent.withAlpha(0.55f), 1, 8);
-        }
-        Widget horizontalCard = card(theme, "ScrollView (horizontal)",
-                "The row is wider than the pane and clipped to the viewport; scroll horizontally over it.",
-                new ScrollView(new Row(chipWidgets, 8, MainAxisAlignment.start,
-                    CrossAxisAlignment.center, MainAxisSize.min),
-                    Axis.horizontal, null, "chip-scroll"));
+    }
 
-        Widget[] listRows;
-        foreach (i; 0 .. 24)
-        {
-            const Color rowColor = i % 2 == 0 ? colors.surfaceVariant
-                : colors.surfaceVariant.withAlpha(0.55f);
-            listRows ~= new Container(new Row([
-                new Label(format("%02d", i + 1), TextRole.caption,
-                        colors.onSurfaceVariant), new SizedBox(8, 0),
-                new Expanded(new Label(format("Scrollable list item %d", i + 1),
-                        TextRole.body)),
-                new Container(new Label(i % 4 == 0 ? "new" : "ok",
-                        TextRole.caption), Insets(6, 2, 6, 2), i % 4 == 0
-                        ? colors.primary.withAlpha(0.25f) : colors.outline.withAlpha(0.35f),
-                        Color(0, 0, 0, 0), 0, 6)
-            ], 8, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
-                Insets(10, 7, 10, 7), rowColor, Color(0, 0, 0, 0), 0, 8);
-        }
-        Widget listCard = card(theme, "ScrollView (vertical)",
-                "The right pane scrolls vertically; the left pane scrolls independently.",
-                new Column(listRows, 6, MainAxisAlignment.start,
-                    CrossAxisAlignment.stretch, MainAxisSize.min));
-        Widget mainColumn = new Column([
-            controlsCard, inputCard, pulseCard, layoutCard
+    private Widget splitCard(const Theme theme)
+    {
+        const colors = theme.colors;
+        Widget pane(string title, string caption) => new Container(new Column([
+            new Label(title, TextRole.label), new SizedBox(0, 4),
+            new Label(caption, TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min),
+            Insets.all(10), colors.surfaceVariant, colors.outline.withAlpha(0.5f), 1, 10);
+        return card(theme, "SplitPane", "Drag the divider or focus it and use arrow keys to resize the panes.",
+                new SizedBox(new SplitPane(pane("Left pane",
+                    "Drag or use arrow keys"), pane("Right pane", format("Ratio: %.2f",
+                    _split.value)), Axis.horizontal, _split.value, 60, 60, 8, (double ratio) {
+                        _split.value = ratio;
+                    }, "split-demo"), 0, 150, "split-frame"));
+    }
+
+    private Widget sideColumn(const Theme theme)
+    {
+        const colors = theme.colors;
+        const bool dark = _dark.value;
+        Widget paletteCard = card(theme, "Theme tokens", dark
+                ? "ColorScheme.dark(); toggled live through UiRuntime.theme."
+                : "ColorScheme.light(); toggled live through UiRuntime.theme.",
+                new Column([
+            new PaletteSwatches("palette"), new SizedBox(0, 8),
+            new Label("background · surface · variant · primary · error · onSurface",
+                TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+
+        Widget imageCard = card(theme, "Image decoding & ImageView",
+                "stb_image decodes PNG/JPEG/BMP; ImageView uploads once and fits into its box.",
+                new Column([
+                    new SizedBox(new ImageView(_image, ImageFit.contain, 0, 0,
+                        "showcase-image"), 0, 118, "image-frame"),
+                    new SizedBox(0, 6),
+                    new Label("tests/golden/shapes.png rendered with ImageFit.contain",
+                        TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+
+        Widget listCard = card(theme, "ListView & Scrollbar",
+                "1,000 rows virtualized: only visible rows plus overscan mount.",
+                new Column([
+                    new SizedBox(new Row([
+                        new Expanded(new ListView(1000, (int i) => virtualRow(i,
+                            colors), 30, Axis.vertical, _listScroll, 2, "demo-list")),
+                        new Scrollbar(_listScroll, Axis.vertical, 10, 26, "list-bar"),
+
+
+
+        ], 4, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max),
+            0, 170, "list-frame"), new SizedBox(0, 6),
+            new Label("Built rows are recycled while scrolling; drag the scrollbar.",
+                    TextRole.caption),], 0, MainAxisAlignment.start,
+            CrossAxisAlignment.stretch, MainAxisSize.min));
+
+        Widget tableCard = card(theme, "Table", "Fixed header with a virtualized, scrollable body.",
+                new SizedBox(new Table(["Name", "Role", "Score"], 40, (int r,
+                    int c) => tableCell(r, c, colors), [2.0, 1.2, 0.8], 30, 36,
+                    8, _tableScroll, "demo-table"), 0, 196, "table-frame"));
+
+        Widget contextCard = card(theme, "ContextMenuRegion",
+                "Right-click the panel to open a PopupMenu at the pointer.",
+                new ContextMenuRegion(new Container(new Column([
+                    new Label("Right-click me", TextRole.label), new SizedBox(0, 4),
+                    new Label("Copy name, show a toast, or reset the form.", TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min),
+            Insets.all(12), colors.surfaceVariant, colors.outline.withAlpha(0.6f), 1, 10),
+            [
+                PopupMenuItem("Copy name", () {
+                    _runtime.setClipboardText(_name.value);
+                    _toastVisible.value = true;
+                }), PopupMenuItem("Show toast", () { _toastVisible.value = true; }),
+                PopupMenuItem("Reset form", () { resetForm(); }),
+                PopupMenuItem("Disabled item", null, false),
+        ], "context-region"));
+
+        Widget scrollHint = card(theme, "Horizontal ScrollView", "Scroll the chip strip horizontally.",
+                new ScrollView(new Row([
+                    new Chip("Chip 01"), new Chip("Chip 02"), new Chip("Chip 03"),
+                    new Chip("Chip 04"), new Chip("Chip 05"), new Chip("Chip 06"),
+                    new Chip("Chip 07"), new Chip("Chip 08"),
+                    new Chip("Chip 09"), new Chip("Chip 10"),
+        ], 8, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
+            Axis.horizontal, null, "chip-scroll"));
+
+        return new Column([
+            paletteCard, imageCard, listCard, tableCard, contextCard, scrollHint,
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
-        Widget sideColumn = new Column([paletteCard, horizontalCard, listCard], 14,
-                MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
+    }
+
+    override Widget build(BuildContext context)
+    {
+        _runtime = context.runtime;
+        const theme = context.theme;
+        const bool drawerOpen = _drawerOpen.value;
+        const bool dialogOpen = _dialogOpen.value;
+        const bool toastVisible = _toastVisible.value;
+
+        Widget main = new Column([
+            controlsCard(theme), inputCard(theme), pulseCard(theme),
+            layoutCard(theme), tabsCard(theme), splitCard(theme),
+        ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
+        Widget side = sideColumn(theme);
         Widget footer = new Align(new Label(format(
-                "Backend: %s · scroll either pane · Tab/Shift+Tab moves focus · Enter/Space activates controls",
+                "Backend: %s · scroll panes independently · Tab moves focus · Enter/Space activates",
                 _backend), TextRole.caption), Alignment.center);
-        return new Padding(new Column([
-            header, new SizedBox(0, 12), new Divider(1), new SizedBox(0, 12),
+
+        Widget[] children = [
+            header(theme), new SizedBox(0, 12), new Divider(1), new SizedBox(0,
+                    12),
             new Expanded(new Row([
-                new Expanded(new ScrollView(mainColumn, Axis.vertical, null, "main-scroll"),
-                        3),
-                new Expanded(new ScrollView(sideColumn, Axis.vertical, null, "side-scroll"), 2)
-            ], 18, MainAxisAlignment.start, CrossAxisAlignment.start,
-            MainAxisSize.max)), new SizedBox(0, 10), footer
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.max),
-            Insets(24, 18, 24, 14));
+                new Expanded(new Row([
+                    new Expanded(new ScrollView(main, Axis.vertical, _mainScroll, "main-scroll")),
+                    new Scrollbar(_mainScroll, Axis.vertical, 10, 28, "main-bar"),
+
+
+
+            ], 4, MainAxisAlignment.start, CrossAxisAlignment.start,
+            MainAxisSize.max), 3),
+            new Expanded(new Row([
+                new Expanded(new ScrollView(side, Axis.vertical, _sideScroll, "side-scroll")),
+                new Scrollbar(_sideScroll, Axis.vertical, 10, 28, "side-bar"),
+            ], 4, MainAxisAlignment.start, CrossAxisAlignment.start,
+            MainAxisSize.max), 2),
+        ], 14, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max)),
+            new SizedBox(0, 10), footer,];
+        if (drawerOpen)
+            children ~= new Drawer(drawerContent(theme), true, () {
+                _drawerOpen.value = false;
+            }, 300, "showcase-drawer");
+        if (dialogOpen)
+            children ~= new AlertDialog("Modal alert",
+                    "Overlays paint above the UI, trap focus, dim the background, and dismiss via Escape or barrier.",
+                    [
+                        new Button("Cancel", () { _dialogOpen.value = false; },
+                            ButtonStyle.secondary, "dialog-cancel"),
+                        new Button("Nice!", () { _dialogOpen.value = false; },
+                            ButtonStyle.primary, "dialog-ok"),
+        ], () { _dialogOpen.value = false; }, true, true, "showcase-dialog");
+        if (toastVisible)
+            children ~= new Toast("Saved successfully", 2.0, () {
+                _toastVisible.value = false;
+            }, "showcase-toast");
+
+        return new Padding(new Column(children, 0, MainAxisAlignment.start,
+                CrossAxisAlignment.stretch, MainAxisSize.max), Insets(20, 16, 20, 12));
     }
 }
 
@@ -513,15 +821,22 @@ int main(string[] args)
         stderr.writeln("showcase: unknown backend: ", backend, " (expected cairo or wgpu)");
         return 2;
     }
-    const fontPath = findTestFont();
+    const fontPath = findAsset("tests/fonts/DejaVuSans.ttf");
     if (fontPath is null)
     {
         stderr.writeln("showcase: could not find tests/fonts/DejaVuSans.ttf");
         return 1;
     }
+    const imagePath = findAsset("tests/golden/shapes.png");
+    if (imagePath is null)
+    {
+        stderr.writeln("showcase: could not find tests/golden/shapes.png");
+        return 1;
+    }
     auto font = FontFace.load(fontPath);
+    auto image = loadImage(imagePath);
     auto theme = startLight ? Theme.light(font) : Theme.dark(font);
-    runApp(new ShowcaseApp(font, backend, !startLight, showDebug), theme,
-            WindowSpec("dgui — widget showcase", 1080, 760), backend, true, showDebug);
+    runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug), theme,
+            WindowSpec("dgui — widget showcase", 1160, 820), backend, true, showDebug);
     return 0;
 }

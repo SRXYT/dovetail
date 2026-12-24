@@ -15,7 +15,7 @@ module dgui.app;
 
 import core.time : MonoTime;
 import dgui.events : FocusPhase;
-import dgui.platform : Platform, PlatformEvent, PlatformEventKind, WindowSpec;
+import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind, WindowSpec;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.cairo : CairoRenderer;
 import dgui.render.gpu : GpuRenderer;
@@ -87,6 +87,7 @@ final class App
     UiRuntime runtime;
     private Platform _platform;
     private Renderer _renderer;
+    private CursorShape _lastCursor = CursorShape.arrow;
 
     /// Creates an app for an already-open `platform` and `renderer`.
     this(Widget root, Theme theme, Platform platform, Renderer renderer, bool debugOverlay = false)
@@ -97,6 +98,10 @@ final class App
         _platform = platform;
         _renderer = renderer;
         runtime = new UiRuntime(root, theme, platform.logicalSize());
+        runtime.renderer = renderer;
+        runtime.setClipboardBackend(() => _platform.clipboardText(), (string text) {
+            _platform.setClipboardText(text);
+        });
         if (debugOverlay)
             runtime.setDebugOverlay(true);
     }
@@ -146,6 +151,11 @@ final class App
             }
             if (!running)
                 break;
+            if (runtime.cursorShape != _lastCursor)
+            {
+                _lastCursor = runtime.cursorShape;
+                _platform.setCursor(_lastCursor);
+            }
             if (runtime.animationsActive())
             {
                 const auto now = MonoTime.currTime;

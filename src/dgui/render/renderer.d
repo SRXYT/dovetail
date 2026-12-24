@@ -51,6 +51,13 @@ interface Renderer
     /// Finishes the frame and presents the surface.
     void endFrame();
 
+    /**
+     * Registers an RGBA8 image (straight alpha, row-major) and returns an
+     * opaque handle for `DisplayList.drawImage`. The image remains valid
+     * until the renderer is closed.
+     */
+    uint addImage(int width, int height, const(ubyte)[] rgba);
+
     /// Releases backend resources. Idempotent; called before the platform closes.
     void close();
 }
@@ -93,6 +100,15 @@ unittest
         }
 
         int closes;
+
+        uint nextImageId = 1;
+        uint addImage(int width, int height, const(ubyte)[] rgba)
+        {
+            cast(void) width;
+            cast(void) height;
+            cast(void) rgba;
+            return nextImageId++;
+        }
     }
 
     Renderer renderer = new FakeRenderer();
@@ -103,6 +119,8 @@ unittest
     renderer.draw(list);
     renderer.endFrame();
 
+    const imageId = renderer.addImage(1, 1, cast(const(ubyte)[])[1, 2, 3, 4]);
+    assert(imageId == 1);
     auto fake = cast(FakeRenderer) renderer;
     assert(fake.begins == 1 && fake.draws == 1 && fake.ends == 1);
     assert(fake.lastPixelSize == Size(200, 100));

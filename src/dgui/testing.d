@@ -124,6 +124,7 @@ struct WidgetTester
         if (_runtime !is null)
             _runtime.dispose();
         _runtime = new UiRuntime(root, _theme, _viewport);
+        _runtime.renderer = _renderer;
         pump();
     }
 
@@ -159,7 +160,7 @@ struct WidgetTester
         if (predicate is null)
             return null;
         Element[] list;
-        collectElements(_runtime.root, list);
+        collectAllElements(list);
         foreach (element; list)
         {
             if (predicate(element.widget))
@@ -176,7 +177,7 @@ struct WidgetTester
         if (predicate is null)
             return result;
         Element[] list;
-        collectElements(_runtime.root, list);
+        collectAllElements(list);
         foreach (element; list)
             if (predicate(element.widget))
                 result ~= element;
@@ -207,14 +208,16 @@ struct WidgetTester
     }
 
     /// Synthesizes a pointer press at `position`.
-    void pointerDown(Vec2 position, PointerButton button = PointerButton.left)
+    void pointerDown(Vec2 position, PointerButton button = PointerButton.left,
+            int clickCount = 1, Modifiers modifiers = Modifiers.init)
     {
         ensureMounted();
         PointerEvent ev;
         ev.position = position;
         ev.phase = PointerPhase.down;
         ev.button = button;
-        ev.clickCount = 1;
+        ev.clickCount = clickCount;
+        ev.modifiers = modifiers;
         _runtime.dispatchPointer(ev);
     }
 
@@ -344,6 +347,16 @@ struct WidgetTester
         {
             foreach (child; children)
                 collectElements(child, list);
+        }
+    }
+
+    private void collectAllElements(ref Element[] list)
+    {
+        collectElements(_runtime.root, list);
+        foreach (handle; _runtime.openOverlays())
+        {
+            if (handle.contentElement() !is null)
+                collectElements(handle.contentElement(), list);
         }
     }
 }

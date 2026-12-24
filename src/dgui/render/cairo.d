@@ -164,7 +164,7 @@ final class CairoRenderer : Renderer
      * returns its opaque handle for {@link DisplayList.drawImage}. Throws
      * {@link RenderException} for invalid dimensions or truncated data.
      */
-    uint addImage(int width, int height, const(ubyte)[] rgba)
+    @trusted uint addImage(int width, int height, const(ubyte)[] rgba)
     {
         if (width <= 0 || height <= 0)
             throw new RenderException("image dimensions must be positive");

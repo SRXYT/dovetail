@@ -149,20 +149,32 @@ abstract class LayoutNode
 }
 
 /**
- * An empty leaf that requests a fixed size, subject to the parent's
- * constraints.
+ * An empty leaf that requests a fixed size, or a wrapper that constrains a
+ * single child to `width`/`height` when those are positive.
  */
 final class SizedBox : LayoutNode
 {
-    /// Requested width in logical pixels.
+    /// Requested width in logical pixels (0 leaves the width unconstrained).
     double width;
-    /// Requested height in logical pixels.
+    /// Requested height in logical pixels (0 leaves the height unconstrained).
     double height;
+    /// Optional wrapped child; null makes this an empty spacer leaf.
+    LayoutNode child;
 
     /// Creates a box requesting `width` x `height` logical pixels.
     this(double width = 0, double height = 0)
     {
         assert(width >= 0 && height >= 0, "dgui.layout: SizedBox dimensions must be non-negative");
+        this.width = width;
+        this.height = height;
+    }
+
+    /// Wraps `child` and constrains its dimensions where positive.
+    this(LayoutNode child, double width, double height)
+    {
+        assert(child !is null, "dgui.layout: SizedBox wrapper requires a child");
+        assert(width >= 0 && height >= 0, "dgui.layout: SizedBox dimensions must be non-negative");
+        this.child = child;
         this.width = width;
         this.height = height;
     }
@@ -176,13 +188,350 @@ final class SizedBox : LayoutNode
     /// Returns the requested size clamped by the parent's constraints.
     override Size measure(Constraints constraints)
     {
-        return constraints.constrain(Size(width, height));
+        if (child is null)
+            return constraints.constrain(Size(width, height));
+        double minW = constraints.minWidth;
+        double maxW = constraints.maxWidth;
+        if (width > 0)
+        {
+            const double target = constraints.constrain(Size(width, 0)).width;
+            minW = target;
+            maxW = target;
+        }
+        double minH = constraints.minHeight;
+        double maxH = constraints.maxHeight;
+        if (height > 0)
+        {
+            const double target = constraints.constrain(Size(0, height)).height;
+            minH = target;
+            maxH = target;
+        }
+        const childSize = child.measure(Constraints(minW, maxW, minH, maxH));
+        return constraints.constrain(childSize);
     }
 
-    /// Stores the assigned rectangle; a SizedBox has no children.
+    /// Stores the assigned rectangle and arranges the optional child inside it.
     override void arrange(Rect rect)
     {
         setBounds(rect);
+        if (child !is null)
+            child.arrange(rect);
+    }
+}
+
+/**
+ * Flows children left to right and wraps to new lines when the next child
+ * would exceed the available width. `spacing` separates items on a line and
+ * `runSpacing` separates lines.
+ */
+final class Wrap : LayoutNode
+{
+    /// Children in flow order.
+    LayoutNode[] children;
+    /// Horizontal gap between items on the same line.
+    double spacing;
+    /// Vertical gap between lines.
+    double runSpacing;
+
+    /// Creates a wrap layout around `children`.
+    this(LayoutNode[] children = null, double spacing = 0, double runSpacing = 0)
+    {
+        this.children = children.dup;
+        this.spacing = spacing;
+        this.runSpacing = runSpacing;
+    }
+
+    private Size[] _sizes;
+    private Rect[] _rects;
+    private Size _own;
+
+    /// Measures children and assigns wrapped relative positions.
+    override Size measure(Constraints constraints)
+    {
+        if (children.length == 0)
+        {
+            _sizes = null;
+            _rects = null;
+            _own = constraints.constrain(Size(0, 0));
+            return _own;
+        }
+        _sizes = new Size[children.length];
+        _rects = new Rect[children.length];
+        const double available = constraints.maxWidth;
+        double x = 0;
+        double y = 0;
+        double lineHeight = 0;
+        double maxLineWidth = 0;
+        foreach (i, child; children)
+        {
+            assert(child !is null, "dgui.layout: Wrap children must not be null");
+            const size = child.measure(Constraints.loose(Size(available, constraints.maxHeight)));
+            _sizes[i] = size;
+            if (x > 0 && available != double.infinity && x + size.width > available)
+            {
+                if (x - spacing > maxLineWidth)
+                    maxLineWidth = x - spacing;
+                x = 0;
+                y += lineHeight + runSpacing;
+                lineHeight = 0;
+            }
+            _rects[i] = Rect(x, y, size.width, size.height);
+            x += size.width + spacing;
+            if (size.height > lineHeight)
+                lineHeight = size.height;
+        }
+        if (x - spacing > maxLineWidth)
+            maxLineWidth = x - spacing;
+        const double totalHeight = y + lineHeight;
+        const double ownWidth = constraints.maxWidth != double.infinity
+            ? constraints.maxWidth : maxLineWidth;
+        _own = constraints.constrain(Size(ownWidth, totalHeight));
+        return _own;
+    }
+
+    /// Arranges each child at its wrapped position offset by `rect`.
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+        if (_rects is null)
+            return;
+        foreach (i, child; children)
+        {
+            const r = _rects[i];
+            child.arrange(Rect(rect.x + r.x, rect.y + r.y, r.width, r.height));
+        }
+    }
+}
+
+/**
+ * Places children in a uniform-column grid. Columns share the available width
+ * (or shrink-wrap to their natural widths when width is unbounded); rows take
+ * the height of their tallest child.
+ */
+final class Grid : LayoutNode
+{
+    /// Children in row-major order.
+    LayoutNode[] children;
+    /// Number of columns; must be positive.
+    int columns;
+    /// Gap between columns.
+    double columnGap;
+    /// Gap between rows.
+    double rowGap;
+
+    /// Creates a grid with `columns` columns around `children`.
+    this(LayoutNode[] children = null, int columns = 1, double columnGap = 0, double rowGap = 0)
+    {
+        assert(columns > 0, "dgui.layout: Grid.columns must be positive");
+        this.children = children.dup;
+        this.columns = columns;
+        this.columnGap = columnGap;
+        this.rowGap = rowGap;
+    }
+
+    private Rect[] _rects;
+    private Size _own;
+
+    /// Measures grid cells and computes row heights.
+    override Size measure(Constraints constraints)
+    {
+        if (children.length == 0)
+        {
+            _rects = null;
+            _own = constraints.constrain(Size(0, 0));
+            return _own;
+        }
+        _rects = new Rect[children.length];
+        const size_t colCount = cast(size_t) columns;
+        const size_t rows = (children.length + colCount - 1) / colCount;
+        const double totalColGaps = columnGap * cast(double)(colCount - 1);
+        const bool bounded = constraints.maxWidth != double.infinity;
+        double[] colWidths = new double[colCount];
+        foreach (c; 0 .. colCount)
+            colWidths[c] = 0;
+        Size[] sizes = new Size[children.length];
+        if (bounded)
+        {
+            double cell = (constraints.maxWidth - totalColGaps) / cast(double) colCount;
+            if (cell < 0)
+                cell = 0;
+            foreach (i, child; children)
+            {
+                assert(child !is null, "dgui.layout: Grid children must not be null");
+                sizes[i] = child.measure(Constraints(cell, cell, 0, constraints.maxHeight));
+            }
+            foreach (c; 0 .. colCount)
+                colWidths[c] = cell;
+        }
+        else
+        {
+            foreach (i, child; children)
+            {
+                assert(child !is null, "dgui.layout: Grid children must not be null");
+                sizes[i] = child.measure(Constraints.loose(Size(constraints.maxWidth,
+                        constraints.maxHeight)));
+                const size_t col = i % colCount;
+                if (sizes[i].width > colWidths[col])
+                    colWidths[col] = sizes[i].width;
+            }
+        }
+        double[] rowHeights = new double[rows];
+        foreach (r; 0 .. rows)
+            rowHeights[r] = 0;
+        foreach (i; 0 .. children.length)
+        {
+            const size_t row = i / colCount;
+            if (sizes[i].height > rowHeights[row])
+                rowHeights[row] = sizes[i].height;
+        }
+        double ownWidth = totalColGaps;
+        foreach (c; 0 .. colCount)
+            ownWidth += colWidths[c];
+        double ownHeight = rowGap * (rows > 0 ? cast(double)(rows - 1) : 0);
+        foreach (h; rowHeights)
+            ownHeight += h;
+        double[] colX = new double[colCount];
+        double cursorX = 0;
+        foreach (c; 0 .. colCount)
+        {
+            colX[c] = cursorX;
+            cursorX += colWidths[c] + columnGap;
+        }
+        double cursorY = 0;
+        foreach (row; 0 .. rows)
+        {
+            foreach (c; 0 .. colCount)
+            {
+                const size_t index = row * colCount + c;
+                if (index >= children.length)
+                    break;
+                _rects[index] = Rect(colX[c], cursorY, colWidths[c], rowHeights[row]);
+            }
+            cursorY += rowHeights[row] + rowGap;
+        }
+        _own = constraints.constrain(Size(ownWidth, ownHeight));
+        return _own;
+    }
+
+    /// Arranges each child into its grid cell.
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+        if (_rects is null)
+            return;
+        foreach (i, child; children)
+        {
+            const r = _rects[i];
+            child.arrange(Rect(rect.x + r.x, rect.y + r.y, r.width, r.height));
+        }
+    }
+}
+
+/**
+ * Applies additional minimum/maximum size constraints around a single child.
+ */
+final class ConstrainedBox : LayoutNode
+{
+    /// Wrapped child.
+    LayoutNode child;
+    /// Minimum width.
+    double minWidth;
+    /// Maximum width.
+    double maxWidth;
+    /// Minimum height.
+    double minHeight;
+    /// Maximum height.
+    double maxHeight;
+
+    /// Wraps `child` with the given constraint bounds.
+    this(LayoutNode child, double minWidth = 0, double maxWidth = double.infinity,
+            double minHeight = 0, double maxHeight = double.infinity)
+    {
+        assert(child !is null, "dgui.layout: ConstrainedBox requires a child");
+        this.child = child;
+        this.minWidth = minWidth;
+        this.maxWidth = maxWidth;
+        this.minHeight = minHeight;
+        this.maxHeight = maxHeight;
+    }
+
+    /// Measures the child under the combined constraints.
+    override Size measure(Constraints constraints)
+    {
+        double minW = minWidth > constraints.minWidth ? minWidth : constraints.minWidth;
+        const double maxW = maxWidth < constraints.maxWidth ? maxWidth : constraints.maxWidth;
+        if (minW > maxW)
+            minW = maxW;
+        double minH = minHeight > constraints.minHeight ? minHeight : constraints.minHeight;
+        const double maxH = maxHeight < constraints.maxHeight ? maxHeight : constraints.maxHeight;
+        if (minH > maxH)
+            minH = maxH;
+        const size = child.measure(Constraints(minW, maxW, minH, maxH));
+        return constraints.constrain(size);
+    }
+
+    /// Arranges the child in the assigned rectangle.
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+        child.arrange(rect);
+    }
+}
+
+/**
+ * Sizes a child to the given width/height ratio, fitting inside constraints.
+ */
+final class AspectRatio : LayoutNode
+{
+    /// Wrapped child.
+    LayoutNode child;
+    /// Width divided by height; must be positive.
+    double ratio;
+
+    /// Wraps `child` at `ratio`.
+    this(LayoutNode child, double ratio)
+    {
+        assert(child !is null, "dgui.layout: AspectRatio requires a child");
+        assert(ratio > 0, "dgui.layout: AspectRatio.ratio must be positive");
+        this.child = child;
+        this.ratio = ratio;
+    }
+
+    /// Computes the largest box with `ratio` that fits the constraints.
+    override Size measure(Constraints constraints)
+    {
+        double width = constraints.maxWidth;
+        double height = constraints.maxHeight;
+        if (width == double.infinity && height == double.infinity)
+        {
+            const natural = child.measure(Constraints.loose(Size(width, height)));
+            width = natural.width;
+            height = width / ratio;
+        }
+        else if (width == double.infinity)
+        {
+            height = constraints.maxHeight;
+            width = height * ratio;
+        }
+        else
+        {
+            height = width / ratio;
+            if (height > constraints.maxHeight)
+            {
+                height = constraints.maxHeight;
+                width = height * ratio;
+            }
+        }
+        const own = constraints.constrain(Size(width, height));
+        child.measure(Constraints.tight(own));
+        return own;
+    }
+
+    /// Arranges the child to fill the computed box.
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+        child.arrange(rect);
     }
 }
 
@@ -648,6 +997,13 @@ final class Scroll : LayoutNode
         this.axis = axis;
     }
 
+    /// Viewport extent along `axis` measured in the latest layout pass.
+    double viewportExtent = 0;
+    /// Content extent along `axis` measured in the latest layout pass.
+    double contentExtent = 0;
+    /// Maximum scroll offset (`max(0, contentExtent - viewportExtent)`).
+    double maxOffset = 0;
+
     private Size _childSize;
     private double _clampedOffset;
 
@@ -677,7 +1033,9 @@ final class Scroll : LayoutNode
 
         const double viewportMain = axis == Axis.vertical ? own.height : own.width;
         const double contentMain = axis == Axis.vertical ? _childSize.height : _childSize.width;
-        const double maxOffset = contentMain > viewportMain ? contentMain - viewportMain : 0;
+        viewportExtent = viewportMain;
+        contentExtent = contentMain;
+        maxOffset = contentMain > viewportMain ? contentMain - viewportMain : 0;
         _clampedOffset = scrollOffset < 0 ? 0 : (scrollOffset > maxOffset ? maxOffset : scrollOffset);
         return own;
     }

@@ -10,6 +10,44 @@ and this project adheres to
 
 ### Added
 
+- **Extended widgets, views, overlays, and runtime polish (post-M6):**
+  - `dgui.controls`: `Slider`, `Switch`, generic `Radio!T`/`RadioGroup!T`,
+    `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`/`ImageFit` (lazy upload via
+    `Renderer.addImage`, cached handles, contain/cover/fill/none/scaleDown),
+    `Scrollbar`, fixed-extent virtualized `ListView`, `GridView`, `Table`,
+    `SplitPane`, `TabBar`, `PageView`, `FormController` + `validateRequired`/
+    `validateEmail`/`validateMinLength` + `Form`, and multiline `TextArea`.
+  - `dgui.overlays`: modal `Dialog`/`AlertDialog`, side `Drawer`, `Tooltip`,
+    auto-dismissing `Toast`, `PopupMenu`/`PopupMenuItem`, `DropdownButton`,
+    and right-click `ContextMenuRegion`.
+  - `dgui.pickers`: `CalendarDate`/`TimeValue`, calendar math helpers,
+    `DatePicker`, and `TimePicker`.
+  - `dgui.layout`: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`, wrapper
+    support in `SizedBox(child, w, h)`, and `Scroll` measured extent fields.
+  - `dgui.widgets`: `Spacer`, layout widgets for the new layout nodes,
+    `TextField` selection (mouse click/drag, double/triple click, Shift
+    arrows/Home/End), clipboard Cmd/Ctrl+A/C/X/V, `obscure`, `readOnly`,
+    `formatter`/`validator`/`helperText`/`errorText`, `onSubmitted`;
+    `Checkbox` helper/error/validator captions; `ScrollController`
+    `jumpTo`/`animateTo`/`stopAnimation` and `isAnimating`; focusable
+    `ScrollView` with keyboard scrolling; hover/pressed/cursor visuals.
+  - `dgui.ui`: overlay layer (`showOverlay`, `OverlaySpec`, `OverlayPlacement`,
+    `OverlayHandle`, focus trap, barrier/Escape dismissal, passthrough,
+    restore focus), hover chain/cursor routing (`Element.hovered`,
+    `cursorAt`, `UiRuntime.cursorShape`, `App` platform cursor sync), and
+    clipboard backend hooks with fallback.
+  - `dgui.events`: letter keys `a`–`z` for shortcuts; SDL maps letter keycodes.
+  - `Renderer.addImage` added to the backend interface; `UiRuntime.renderer`
+    wired by `App` and `WidgetTester`.
+  - Tests in `advanced_tests.d` cover every new control/view/API (selection,
+    editing, virtualization build counts, overlays, validation, pickers,
+    layout geometry, hover/cursor); coverage 91.5%.
+  - `examples/showcase` rebuilt as a complete interactive dashboard (overlays,
+    drawer, toasts, tooltips, context menu, dropdown, tabs/pages, split pane,
+    image preview, virtualized list + scrollbar, table, validated form,
+    radios/switch/slider/chips, layout showcase, theme/debug toggles).
+  - ADR 0008 and cookbook `docs/cookbook/widgets-and-overlays.md`.
+
 - **M6 GPU backend, animations, images, debug:** `dgui.render.gpu.GpuRenderer`
   (wgpu-native v29.0.1.1, Metal first): single WGSL pipeline with SDF shapes,
   anti-aliasing, up-to-4-stop gradients, 2048² R8 glyph atlas (physical DPR

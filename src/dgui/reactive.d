@@ -416,7 +416,7 @@ private void flushPending()
  * reactive source read (Signal/Computed) during the call. Component elements
  * use this to discover which sources their build depends on.
  */
-package(dgui) void trackReads(ReactiveObserver observer, scope void delegate() 
+package(dgui) void trackReads(ReactiveObserver observer, scope void delegate()
         body)
 {
     auto previous = _currentObserver;

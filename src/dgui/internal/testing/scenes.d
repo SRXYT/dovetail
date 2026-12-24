@@ -175,7 +175,7 @@ version (unittest)
                 new Checkbox("Checked", true, (bool value) { cast(void) value; }, "g-checked"),
                 new Checkbox("Unchecked", false, (bool value) { cast(void) value; }, "g-unchecked"),
 
-            
+
 
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
             new TextField("Hello, dgui", "Placeholder", null,

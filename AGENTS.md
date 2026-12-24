@@ -41,7 +41,7 @@ third-party D packages.
   to new D files.
 - Update `CHANGELOG.md` (`[Unreleased]`), the relevant docs, and an ADR in
   `docs/decisions/` for significant design decisions.
-- Current milestone is **M6** (complete); next work is post-M6 polish / accessibility/IME follow-ups (see `docs/roadmap.md`).
+- Milestones M0–M6 plus the post-M6 extended widgets/overlays pass are complete; next work is accessibility/IME and other roadmap follow-ups (see `docs/roadmap.md`).
 - Adding a new public module requires a layering rule in
   `src/dgui/internal/testing/architecture.d`.
 - Golden images live in `tests/golden/`; never hand-edit them. Run
@@ -62,8 +62,17 @@ third-party D packages.
   `context.runtime.animate(controller)` in `build`, use `pump(elapsedSeconds)`
   in tests. Debug overlay: `runtime.setDebugOverlay(true)`,
   `runtime.describeTree()`, examples accept `--debug` and `--backend=wgpu`.
-- D numeric fields default to NaN, not 0: initialize doubles explicitly in
-  classes/structs (e.g. `_progress = 0`, `_offset = 0`).
+- D numeric fields and locals default to NaN, not 0: initialize doubles
+  explicitly (`_progress = 0`, `double x = 0;`) including layout accumulators.
+- New widget surface (`dgui.controls`, `dgui.overlays`, `dgui.pickers`):
+  controlled inputs report via callbacks; overlay widgets (`Dialog`,
+  `AlertDialog`, `Drawer`, `Toast`) are declarative zero-layout elements that
+  mount overlays while present — remove them from state in `onDismiss`/
+  `onClose`. `ListView`/`GridView`/`Table` require fixed extents and a bounded
+  viewport; use `WidgetTester.pump(elapsedSeconds)` for `ScrollController
+  .animateTo` and timed `Toast`. `ImageView` needs `runtime.renderer` (set by
+  `App`/`WidgetTester`). See ADR 0008 and
+  `docs/cookbook/widgets-and-overlays.md`.
 - Components: read `Signal`/`Computed` in `build` only; initialize reference
   fields (`Signal`, `Computed`, controllers) in constructors — D class field
   initializers are stored in the shared class `.init` and are NOT per-instance.

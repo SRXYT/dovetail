@@ -363,6 +363,11 @@ private Key keyFrom(SDL_Keycode code)
         const int offset = cast(int)(code - SDLK_F1);
         return cast(Key)(cast(int) Key.f1 + offset);
     }
+    if (code >= SDLK_A && code <= SDLK_Z)
+    {
+        const int offset = cast(int)(code - SDLK_A);
+        return cast(Key)(cast(int) Key.a + offset);
+    }
     return Key.unknown;
 }
 
@@ -636,7 +641,8 @@ unittest
     assert(event.key.action == KeyAction.release);
 
     assert(platform.pollEvent(event));
-    assert(event.key.key == Key.unknown, "printable keys arrive via text input");
+    assert(event.key.key == Key.a,
+            "letter keys are reported for shortcuts; text arrives via text input");
 
     assert(platform.pollEvent(event));
     assert(event.kind == PlatformEventKind.textInput);

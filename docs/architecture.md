@@ -104,22 +104,26 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.render.displaylist`       | Display-list commands (shapes, gradients, text, transforms, images) | Done (M1/M4) |
 | `dgui.render.renderer`          | `Renderer` interface, `RenderException`          | Done (M1/M4) |
 | `dgui.internal.testing.architecture` | Import-scanning layering tests (unittest only) | Done (M1) |
-| `dgui.layout`                   | Layout protocol, `Row`/`Column`/`Stack`/`Padding`/`Align`/`SizedBox`/`Scroll`/`Expanded`, `TextMeasurer`/`TextBlock` | Done (M2) |
+| `dgui.layout`                   | Layout protocol, flex/stack/padding/align/scroll/expanded + `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio`/wrapper `SizedBox`, `TextMeasurer`/`TextBlock` | Done (M2/post-M6) |
 | `dgui.text`                     | `FontFace`, `TextStyle`, `ShapedText`, `shapeText`, `GlyphBitmap`, wrapping | Done (M4) |
 | `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
 | `dgui.internal.testing.golden`  | Golden PNG comparison helper (library, used by tests + `dgui.testing`) | Done (M4/M5) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
-| `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime`, `FocusTree`, `CustomWidget` protocol | Done (M5) |
-| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox`, `TextField`, `ProgressBar`, `Divider`, `Container`, `ScrollView` | Done (M5) |
+| `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime` (+ overlay layer, hover/cursor/clipboard), `FocusTree`, `CustomWidget` protocol | Done (M5/M6/post-M6) |
+| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `TextField` (selection/clipboard/obscure/validation), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |
 | `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
 | `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
 | `dgui.app`                      | `App` event loop, `runApp`, `RendererRegistry` (`cairo`, `wgpu`), debug overlay flag | Done (M5/M6) |
 | `dgui.animation`                | `Easing`, `AnimationController`, `applyEasing`   | Done (M6) |
 | `dgui.image`                    | `Image`, `decodeImage`, `loadImage` (PNG/JPEG/BMP via stb_image shim) | Done (M6) |
 | `dgui.render.gpu`               | GPU renderer backend (wgpu-native, Metal first)  | Done (M6) |
+| `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Scrollbar`, `ListView`, `GridView`, `Table`, `SplitPane`, `TabBar`, `PageView`, `FormController`/`Form`, `TextArea` | Done (post-M6) |
+| `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `ContextMenuRegion` | Done (post-M6) |
+| `dgui.pickers`                  | `CalendarDate`/`TimeValue`, date math, `DatePicker`, `TimePicker` | Done (post-M6) |
 | `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
 | `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
+| `dgui.internal.testing.advanced_tests` | Post-M6 widget/overlay/picker/list/layout/editing tests (unittest only) | Done (post-M6) |
 
 ## Text
 
@@ -252,8 +256,8 @@ M4 implementation (`dgui.text`):
 - M6 complete: GPU backend, animations, images, debug overlay —
   - `dgui.render.gpu`: single WGSL pipeline over wgpu-native v29 (Metal), SDF
     shapes/strokes with linear AA coverage, 4-stop gradients, physical-DPR
-    glyph atlas (2048² R8Unorm), RGBA8 images, transforms, scissor-based
-    scissor clipping, offscreen BGRA8 readback and SDL window presentation
+    glyph atlas (2048² R8Unorm), RGBA8 images, transforms, scissor clipping,
+    offscreen BGRA8 readback and SDL window presentation
     (`WindowSpec.metal` + `CAMetalLayer.setDevice:` + occluded retry).
     Passes the same golden suite as Cairo within tolerance (ADR 0007).
   - `dgui.animation`: `Easing`, `AnimationController` (reactive value),
@@ -271,5 +275,31 @@ M4 implementation (`dgui.text`):
   - See [ADR 0007](decisions/0007-gpu-backend-animations-images-debug.md) and
     [cookbook/animations-and-debugging.md](cookbook/animations-and-debugging.md).
 
-Next: post-M6 polish; deep accessibility (screen-reader semantics) and full
-IME composition support are tracked follow-ups (see `docs/roadmap.md`).
+- Post-M6 widgets/views pass complete (see ADR 0008):
+  - `dgui.controls`: selection controls (`Slider`, `Switch`, `Radio!T`,
+    `RadioGroup!T`), `Chip`/`Badge`/`Avatar`/`Card`, `ImageView` with fit
+    modes and cached uploads via `Renderer.addImage`, `Scrollbar` +
+    `ScrollController.jumpTo`/`animateTo`, fixed-extent virtualized
+    `ListView`/`GridView`/`Table`, `SplitPane`, `TabBar`/`PageView`,
+    `FormController` + validators + `Form`, and multiline `TextArea`.
+  - `dgui.overlays`: overlay layer (`OverlaySpec`/`OverlayHandle`/placements,
+    focus trap, barrier/Escape dismissal, focus restore, passthrough) backing
+    `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`,
+    `DropdownButton`, and `ContextMenuRegion`.
+  - `dgui.pickers`: `DatePicker`, `TimePicker`.
+  - `dgui.ui`: hover chain + cursor routing (`Element.hovered`/`cursorAt`,
+    `UiRuntime.cursorShape`, `App` platform cursor sync), clipboard backend
+    hooks, overlay layer, renderer access.
+  - `dgui.layout`: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`,
+    `SizedBox(child, w, h)` wrapper.
+  - `dgui.events`: letter keys mapped for Cmd/Ctrl shortcuts (text still via
+    text input).
+  - Tests: `advanced_tests.d` covers every new public widget/API; coverage
+    remains above the 90% gate (91.5% at the time of writing).
+  - Demo: `examples/showcase` rebuilt as a full dashboard on both backends;
+    cookbook `docs/cookbook/widgets-and-overlays.md`; ADR 0008.
+
+Next: deeper accessibility semantics (screen-reader trees) and full IME
+composition remain tracked follow-ups (see `docs/roadmap.md`). Additional
+future work: variable-height virtualized lists, animated page transitions,
+popup date/time dialogs, drag-and-drop.

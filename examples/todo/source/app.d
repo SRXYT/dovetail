@@ -128,7 +128,7 @@ private final class TodoApp : Component
                         draft.value = value;
                     }, "draft")), new Button("Add", () { addItem(); }, ButtonStyle.primary, "add"),
 
-            
+
 
         ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), new Divider(1, Color(0, 0,
                 0, 0)), new Expanded(new ScrollView(listContent, Axis.vertical, null, "list")),

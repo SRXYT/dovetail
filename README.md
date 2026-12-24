@@ -3,12 +3,16 @@
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
 
-> **Status: M6 — GPU backend and polish (pre-1.0).** All planned milestones
-> M0–M6 are implemented: declarative UI runtime, widgets, headless testing
-> toolkit, Cairo reference renderer, wgpu-native GPU backend (Metal first),
-> FreeType/HarfBuzz text, animations, PNG/JPEG/BMP decoding via stb_image,
-> and a debug overlay/inspector. The API remains pre-1.0; accessibility and
-> deep IME composition are tracked follow-ups. See
+> **Status: M6 complete + extended widget/overlay pass (pre-1.0).** All planned
+> milestones M0–M6 are implemented, plus a broad widget/view expansion:
+> declarative UI runtime, selection controls, rich TextField/TextArea editing,
+> images, virtualized ListView/GridView/Table, overlays (dialogs, drawer,
+> tooltips, toasts, dropdown/popup/context menus), tabs/PageView, SplitPane,
+> date/time pickers, form validation, layout helpers (Wrap/Grid/ConstrainedBox/
+> AspectRatio/SizedBox wrapper), Cairo reference renderer, wgpu-native GPU
+> backend (Metal first), FreeType/HarfBuzz text, animations, PNG/JPEG/BMP
+> decoding via stb_image, and a debug overlay/inspector. The API remains
+> pre-1.0; accessibility and deep IME composition are tracked follow-ups. See
 > [docs/roadmap.md](docs/roadmap.md).
 
 ## Platform support
@@ -55,7 +59,7 @@ cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
 cd examples/counter && dub run --compiler=ldc2       # declarative counter app
 cd examples/todo && dub run --compiler=ldc2          # todo app (TextField/Checkbox/ScrollView)
 cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug
-cd examples/showcase && dub run --compiler=ldc2  # interactive tour of all widgets
+cd examples/showcase && dub run --compiler=ldc2  # full interactive dashboard
 cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug
 cd bench && dub run -b release --compiler=ldc2   # layout + render + GPU benchmarks
 ```
@@ -69,7 +73,7 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, testing, app, animation, image |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, pickers, testing, app, animation, image |
 | `src/dgui/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
 | `third_party/wgpu-native/` | Vendored wgpu-native headers/licenses (dylib fetched by script) |
 | `scripts/fetch-wgpu.sh`, `scripts/build-stb.sh` | Pinned GPU library fetch + stb_image shim build |
@@ -77,7 +81,7 @@ Esc) to exit.
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
 | `examples/counter/`, `examples/todo/` | M5 declarative apps               |
-| `examples/showcase/`            | Interactive tour of all widgets, themes, animations, debug overlay |
+| `examples/showcase/`            | Full interactive dashboard: all widgets/views, overlays, lists, table, pickers, images, theme/debug |
 | `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
 | `tests/fonts/`          | DejaVu Sans test-only font + license             |
 | `bench/`                | Layout and render microbenchmarks                |
@@ -112,6 +116,7 @@ the same gates on macOS with LDC.
 - [Cookbook: testing with `dgui.testing`](docs/cookbook/testing.md)
 - [Cookbook: custom widgets & renderer backends](docs/cookbook/custom-widgets.md)
 - [Cookbook: animations, images, debug and the GPU backend](docs/cookbook/animations-and-debugging.md)
+- [Cookbook: extended widgets, overlays, lists, and pickers](docs/cookbook/widgets-and-overlays.md)
 - [Third-party licenses](THIRD_PARTY_LICENSES.md)
 - [Changelog](CHANGELOG.md)
 

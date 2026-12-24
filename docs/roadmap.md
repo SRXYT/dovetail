@@ -15,6 +15,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | **Complete** |
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | **Complete** |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | **Complete** |
+| **Post-M6** | Extended widgets/views, overlays, virtual lists, pickers, rich text editing, demo dashboard | **Complete** |
 
 ## M0 — Foundation
 
@@ -262,3 +263,48 @@ design, parity measurements, and consequences. Acceptance: GPU backend passes
 the same golden suite as Cairo within tolerance; animations, image decoding,
 debug overlay, and both backends run the examples; `./scripts/check.sh` and
 `./scripts/coverage.sh` pass.
+
+## Post-M6 — Extended widgets, overlays, lists and pickers — Complete
+
+- [x] **Selection controls**: `Slider` (drag/snap/keyboard), `Switch`,
+      `Radio!T`/`RadioGroup!T`, `Chip` (selectable), `Badge`, `Avatar`,
+      `Card`.
+- [x] **Text editing**: `TextField` click/drag/double/triple selection,
+      Shift/Home/End selection, Cmd/Ctrl+A/C/X/V clipboard, obscure password
+      mode, read-only, formatter/validator/helper/error captions,
+      `onSubmitted`; multiline `TextArea` with caret visibility scrolling,
+      line navigation, selection/clipboard and validation.
+- [x] **Form validation**: `validateRequired`, `validateEmail`,
+      `validateMinLength`, `FormController`, `Form` wrapper, `Checkbox`
+      helper/error/validator captions.
+- [x] **Images in the tree**: `ImageView` + `ImageFit` (contain/cover/fill/
+      none/scaleDown), lazy `Renderer.addImage` uploads cached by pixel slice,
+      `UiRuntime.renderer` wired by `App`/`WidgetTester`.
+- [x] **Virtualized data views**: `ListView` (fixed extent, overscan row,
+      vertical/horizontal, shared controller), `GridView`, `Table` (fixed
+      header + virtualized body, flex columns).
+- [x] **Scroll UX**: `ScrollController.jumpTo`/`animateTo`/`stopAnimation`,
+      draggable `Scrollbar` (click-to-jump, drag, metrics), focusable
+      `ScrollView` with PageUp/PageDown/Up/Down/Home/End.
+- [x] **Overlay layer + widgets**: runtime `showOverlay`/`OverlayHandle`/
+      `OverlaySpec` (placements, modal barrier, Escape/barrier dismissal,
+      focus trap + restore, passthrough); `Dialog`/`AlertDialog`, `Drawer`,
+      `Tooltip`, auto-dismissing `Toast`, `PopupMenu`, `DropdownButton`,
+      `ContextMenuRegion`.
+- [x] **Navigation/panes**: `TabBar`, `PageView` (wheel/drag/keys, current
+      page hit testing), `SplitPane` (horizontal/vertical drag + keys).
+- [x] **Layout helpers**: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`,
+      `Spacer`, `SizedBox(child, w, h)` wrapper.
+- [x] **Pickers**: calendar `DatePicker` + date math, 24-hour `TimePicker`.
+- [x] **Interaction polish**: hover chain and cursor shapes (`Element.hovered`,
+      `cursorAt`, `UiRuntime.cursorShape`, SDL cursor sync), hover/focus/
+      pressed visuals for new and existing controls.
+- [x] **Demo & tests**: rebuilt full `examples/showcase` dashboard on Cairo
+      and wgpu; deterministic `advanced_tests.d` tests for every new widget/
+      API; lint clean; `./scripts/check.sh` passes; coverage 91.5%.
+- [x] **Docs**: ADR 0008, `docs/cookbook/widgets-and-overlays.md`, README,
+      architecture, AGENTS, ai-rules, CHANGELOG.
+
+Remaining follow-ups: screen-reader semantics/accessibility, full IME
+composition, variable-extent virtualization, animated page transitions,
+popup date/time pickers, drag-and-drop.
