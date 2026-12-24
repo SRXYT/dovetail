@@ -2140,4 +2140,104 @@ version (unittest)
             tester.pumpWidget(new Align(errorBox));
             assert(tester.boundsOf((Widget w) => w.key == "terms-error").height > 28);
         }
+
+        private final class NestedScrollHost : Component
+        {
+            ScrollController outer;
+            ScrollController inner;
+
+            this()
+            {
+                outer = new ScrollController();
+                inner = new ScrollController();
+            }
+
+            override Widget build(BuildContext context)
+            {
+                return new ScrollView(new Column([
+                    new SizedBox(0, 100, "top-filler"),
+                    new SizedBox(new ListView(50, (int i) => new Label(format("Nested row %d",
+                            i), TextRole.label, Color(0, 0, 0, 0), format("nested-row-%d", i)),
+                            30, Axis.vertical, inner, 0, "inner-list"), 0, 120, "inner-frame"),
+                    new SizedBox(0, 600, "bottom-filler"),
+                ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min),
+                    Axis.vertical, outer, "outer-scroll");
+            }
+        }
+
+        private final class StripInVerticalHost : Component
+        {
+            ScrollController outer;
+            ScrollController inner;
+
+            this()
+            {
+                outer = new ScrollController();
+                inner = new ScrollController();
+            }
+
+            override Widget build(BuildContext context)
+            {
+                Widget[] chips;
+                foreach (i; 0 .. 10)
+                    chips ~= new SizedBox(60, 30, format("strip-item-%d", i));
+                return new ScrollView(new Column([
+                    new SizedBox(0, 100, "top-filler"),
+                    new SizedBox(new ScrollView(new Row(chips, 8, MainAxisAlignment.start,
+                            CrossAxisAlignment.center, MainAxisSize.min),
+                            Axis.horizontal, inner, "strip"), 0, 50, "strip-frame"),
+                    new SizedBox(0, 600, "bottom-filler"),
+                ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min),
+                    Axis.vertical, outer, "outer-scroll");
+            }
+        }
+
+        unittest
+        {
+            // Scroll chaining: nested lists scroll first, then bubble at boundaries;
+            // cross-axis wheel over a horizontal strip bubbles to the vertical parent.
+            auto tester = WidgetTester(testTheme(), Size(300, 200));
+            auto host = new NestedScrollHost();
+            tester.pumpWidget(host);
+            assert(host.outer.maxOffset == 620);
+            assert(host.inner.maxOffset == 1380);
+
+            tester.wheel(Vec2(100, 150), Vec2(0, 60));
+            tester.pump();
+            assert(host.inner.offset == 60 && host.outer.offset == 0,
+                    "inner list consumes wheel while it can scroll");
+            tester.wheel(Vec2(100, 150), Vec2(0, 5000));
+            tester.pump();
+            assert(host.inner.offset == 1380 && host.outer.offset == 0,
+                    "clamping wheel consumed on the frame reaching the edge");
+            tester.wheel(Vec2(100, 150), Vec2(0, 60));
+            tester.pump();
+            assert(host.inner.offset == 1380 && host.outer.offset == 60,
+                    "wheel bubbles to outer scroll view at inner boundary");
+
+            host.inner.jumpTo(0);
+            tester.pump();
+            assert(host.outer.offset == 60);
+            tester.wheel(Vec2(100, 150), Vec2(0, -60));
+            tester.pump();
+            assert(host.inner.offset == 0 && host.outer.offset == 0,
+                    "upward wheel bubbles when inner list is already at the start");
+
+            auto stripTester = WidgetTester(testTheme(), Size(300, 200));
+            auto stripHost = new StripInVerticalHost();
+            stripTester.pumpWidget(stripHost);
+            const double stripMax = stripHost.inner.maxOffset;
+            assert(stripMax > 300);
+            stripTester.wheel(Vec2(100, 120), Vec2(0, 60));
+            stripTester.pump();
+            assert(stripHost.inner.offset == 0 && stripHost.outer.offset == 60,
+                    "vertical wheel over horizontal ScrollView bubbles to parent");
+            stripTester.wheel(Vec2(100, 70), Vec2(60, 0));
+            stripTester.pump();
+            assert(stripHost.inner.offset == 60 && stripHost.outer.offset == 60,
+                    "horizontal wheel scrolls the horizontal strip");
+            stripTester.wheel(Vec2(100, 70), Vec2(-60, 0));
+            stripTester.pump();
+            assert(stripHost.inner.offset == 0 && stripHost.outer.offset == 60);
+        }
     }

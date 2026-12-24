@@ -88,6 +88,11 @@ and this project adheres to
 - Popup/dropdown menu items now share one uniform width, and `DropdownButton`
   sizes itself from the widest option/placeholder so selecting a different
   label does not resize the control.
+- Wheel events now bubble through nested scrollables correctly: `ScrollView`
+  and `ListView` return false when the delta is off-axis or the clamped offset
+  does not change, and `PageView` returns false at page boundaries, so an
+  outer scroll view resumes scrolling once an inner one reaches its end (or
+  when scrolling vertically over a horizontal strip).
 
 ### Fixed (M6)
 

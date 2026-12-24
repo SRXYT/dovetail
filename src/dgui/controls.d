@@ -1829,9 +1829,8 @@ private final class ListViewElement : RenderElement
         list.popClip();
     }
 
-    private void scrollBy(double delta)
+    private bool scrollBy(double delta)
     {
-        auto w = cast(ListView) widget;
         if (_controller is null)
             ensureController();
         double next = _controller.offset + delta;
@@ -1839,20 +1838,18 @@ private final class ListViewElement : RenderElement
             next = 0;
         if (next > _lastMaxOffset)
             next = _lastMaxOffset;
-        if (next != _controller.offset)
-        {
-            _controller.offset = next;
-            requestPump();
-        }
-        cast(void) w;
+        if (next == _controller.offset)
+            return false;
+        _controller.offset = next;
+        requestPump();
+        return true;
     }
 
     override bool onWheel(WheelEvent ev)
     {
         auto w = cast(ListView) widget;
         const double delta = w.axis == Axis.vertical ? ev.delta.y : ev.delta.x;
-        scrollBy(delta);
-        return _lastMaxOffset > 0;
+        return scrollBy(delta);
     }
 
     override bool onKeyDown(KeyEvent ev)
@@ -2924,17 +2921,19 @@ private final class PageViewElement : RenderElement
         return true;
     }
 
-    private void requestPage(int next)
+    private bool requestPage(int next)
     {
         auto w = cast(PageView) widget;
         if (w.children.length == 0 || w.onPageChanged is null)
-            return;
+            return false;
         if (next < 0)
             next = 0;
         if (next >= cast(int) w.children.length)
             next = cast(int) w.children.length - 1;
-        if (next != currentIndex())
-            w.onPageChanged(next);
+        if (next == currentIndex())
+            return false;
+        w.onPageChanged(next);
+        return true;
     }
 
     override bool onWheel(WheelEvent ev)
@@ -2942,10 +2941,10 @@ private final class PageViewElement : RenderElement
         auto w = cast(PageView) widget;
         const double delta = w.axis == Axis.horizontal ? ev.delta.x : ev.delta.y;
         if (delta > 0)
-            requestPage(currentIndex() + 1);
-        else if (delta < 0)
-            requestPage(currentIndex() - 1);
-        return delta != 0 && w.onPageChanged !is null;
+            return requestPage(currentIndex() + 1);
+        if (delta < 0)
+            return requestPage(currentIndex() - 1);
+        return false;
     }
 
     override bool onKeyDown(KeyEvent ev)

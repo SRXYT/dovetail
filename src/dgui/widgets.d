@@ -1333,15 +1333,14 @@ private final class ScrollViewElement : SingleChildElement
             next = 0;
         if (next > maxOffset)
             next = maxOffset;
-        if (next != current)
-        {
-            if (w.controller !is null)
-                w.controller.offset = next;
-            else
-                _offset = next;
-            requestPump();
-        }
-        return maxOffset > 0;
+        if (next == current)
+            return false;
+        if (w.controller !is null)
+            w.controller.offset = next;
+        else
+            _offset = next;
+        requestPump();
+        return true;
     }
 }
 

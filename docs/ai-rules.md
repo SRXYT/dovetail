@@ -204,7 +204,9 @@ fully responsible for everything they submit.
   (`viewportExtent`, `contentExtent`, `maxOffset`); `animateTo` must register
   its `AnimationController` with the runtime so `App` and
   `WidgetTester.pump(dt)` tick it. Scrollbar drag maps pointer positions into
-  offsets and clamps.
+  offsets and clamps. `onWheel` handlers must return true only when the event
+  actually changed their scroll/page offset (off-axis or clamped-at-boundary
+  events return false) so wheel input chains to outer scroll views.
 - **Validation**: `TextField`/`TextArea`/`Checkbox` captions use
   `errorText` > `validator(value)` > `helperText`; callbacks and validators
   must remain pure for headless tests. `FormController` stores named
