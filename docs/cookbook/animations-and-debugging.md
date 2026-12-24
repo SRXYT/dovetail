@@ -103,6 +103,18 @@ In a custom `CustomWidget.paint` or a component, compute
 `list.drawImage(handle, srcRect, dstRect)`. Image handles live until the
 renderer is closed. Decode failures throw `ImageException`.
 
+## 3b. Full interactive widget showcase
+
+`examples/showcase` is a runnable tour of every built-in widget, a custom
+`PulseCanvas` widget, a looping animation in a child component, live
+dark/light theme switching through `UiRuntime.theme`, and the debug overlay:
+
+```sh
+cd examples/showcase && dub run --compiler=ldc2
+cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug
+cd examples/showcase && dub run --compiler=ldc2 -- --light
+```
+
 ## 4. Switching to the GPU (wgpu) backend
 
 `RendererRegistry` provides `"cairo"` (default, reference) and `"wgpu"`

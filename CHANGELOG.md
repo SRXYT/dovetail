@@ -36,6 +36,14 @@ and this project adheres to
   `widget_tests.d`; `image.d` decode tests; GPU benchmark in `bench/` (1.45
   ms/frame offscreen+readback at 1280x720 @2x).
 - Cookbook page `docs/cookbook/animations-and-debugging.md`; ADR 0007.
+- Interactive `examples/showcase`: scrollable two-pane dashboard exercising
+  every built-in widget (Row/Column/Expanded/SizedBox/Align/Stack/Padding/
+  Container/Divider/ScrollView, Label roles, primary/secondary/disabled
+  Button, Checkbox, controlled TextField, ProgressBar), a looping eased
+  `AnimationController` in a child component, custom `PulseCanvas` and
+  `PaletteSwatches` CustomWidgets, live dark/light theme switching via
+  `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
+  `--debug`, `--light` flags.
 
 ### Fixed (M6)
 

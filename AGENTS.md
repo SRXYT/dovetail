@@ -18,6 +18,7 @@ dub test --compiler=ldc2              # unit tests
 (cd examples/counter && dub run --compiler=ldc2)
 (cd examples/todo && dub run --compiler=ldc2)
 (cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug)
+(cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug)
 (cd bench && dub run -b release --compiler=ldc2)   # layout + render benchmarks
 ./scripts/update-goldens.sh           # only after intentional render changes
 ```

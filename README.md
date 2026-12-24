@@ -55,6 +55,8 @@ cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
 cd examples/counter && dub run --compiler=ldc2       # declarative counter app
 cd examples/todo && dub run --compiler=ldc2          # todo app (TextField/Checkbox/ScrollView)
 cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug
+cd examples/showcase && dub run --compiler=ldc2  # interactive tour of all widgets
+cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug
 cd bench && dub run -b release --compiler=ldc2   # layout + render + GPU benchmarks
 ```
 
@@ -75,6 +77,7 @@ Esc) to exit.
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
 | `examples/counter/`, `examples/todo/` | M5 declarative apps               |
+| `examples/showcase/`            | Interactive tour of all widgets, themes, animations, debug overlay |
 | `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
 | `tests/fonts/`          | DejaVu Sans test-only font + license             |
 | `bench/`                | Layout and render microbenchmarks                |
@@ -95,7 +98,7 @@ Esc) to exit.
 This runs the format check (`scripts/format.sh --check`),
 `dscanner --styleCheck`, `dub test` (unit, golden-image and headless widget
 tests), the library build, and every example build (`hello`, `events`,
-`render_demo`, `counter`, `todo`).
+`render_demo`, `counter`, `todo`, `showcase`).
 Set `DGUI_SMOKE=1` to also launch the hello window for three frames. CI runs
 the same gates on macOS with LDC.
 

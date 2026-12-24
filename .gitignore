@@ -6,6 +6,7 @@ examples/*/events
 examples/*/render_demo
 examples/*/counter
 examples/*/todo
+examples/*/showcase
 bench/dgui-layout-bench
 *.o
 *.obj

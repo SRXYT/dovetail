@@ -1,0 +1,12 @@
+{
+	"name": "showcase",
+	"description": "Interactive dgui widget showcase: all widgets, animations, custom widgets, theming, debug overlay, Cairo/wgpu backends.",
+	"authors": ["Liam Pegus"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../.." }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}
