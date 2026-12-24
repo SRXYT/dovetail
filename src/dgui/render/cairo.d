@@ -28,7 +28,7 @@ import dgui.platform.sdl : SdlPlatform;
 import dgui.render.displaylist : Command, CommandKind, DisplayList;
 import dgui.render.renderer : Renderer, RenderException;
 import dgui.text : FontFace, GlyphBitmap, ShapedText;
-import std.math : PI;
+import std.math : PI, round;
 import std.string : fromStringz, toStringz;
 
 /**
@@ -492,25 +492,37 @@ final class CairoRenderer : Renderer
         auto face = cast(FontFace) text.font;
         const color = command.paint.color;
         cairo_set_source_rgba(cr, color.r, color.g, color.b, color.a);
+        // Glyphs are rasterized at physical resolution (logical size * DPR)
+        // and drawn in a coordinate space scaled by 1/DPR, cancelling the
+        // frame's DPR scale so each bitmap pixel lands on one physical pixel.
+        const double physicalSize = text.size * _dpr;
         foreach (glyph; text.glyphs)
         {
-            GlyphEntry* entry = glyphSurface(face, glyph.glyphId, text.size);
+            GlyphEntry* entry = glyphSurface(face, glyph.glyphId, physicalSize);
             if (entry is null)
                 continue;
-            const double x = command.origin.x + glyph.x + entry.left;
-            const double y = command.origin.y + glyph.y - entry.top;
-            cairo_mask_surface(cr, entry.surface, x, y);
+            // Snap the pen/baseline to the physical pixel grid so the 1:1
+            // glyph bitmap is blitted without fractional resampling blur.
+            const double penX = round((command.origin.x + glyph.x) * _dpr) / _dpr;
+            const double penY = round((command.origin.y + glyph.y) * _dpr) / _dpr;
+            const double x = penX + entry.left / _dpr;
+            const double y = penY - entry.top / _dpr;
+            cairo_save(cr);
+            cairo_translate(cr, x, y);
+            cairo_scale(cr, 1.0 / _dpr, 1.0 / _dpr);
+            cairo_mask_surface(cr, entry.surface, 0, 0);
+            cairo_restore(cr);
         }
     }
 
-    private GlyphEntry* glyphSurface(FontFace face, uint glyphId, double sizePx)
+    private GlyphEntry* glyphSurface(FontFace face, uint glyphId, double physicalSizePx)
     {
-        const int pixelHeight = sizePx >= 1 ? cast(int)(sizePx + 0.5) : 1;
+        const int pixelHeight = physicalSizePx >= 1 ? cast(int)(physicalSizePx + 0.5) : 1;
         const GlyphKey key = GlyphKey(face.cacheId, pixelHeight, glyphId);
         if (auto existing = key in _glyphCache)
             return existing;
 
-        const GlyphBitmap bitmap = face.rasterizeGlyph(glyphId, sizePx);
+        const GlyphBitmap bitmap = face.rasterizeGlyph(glyphId, physicalSizePx);
         if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.coverage.length == 0)
             return null;
 

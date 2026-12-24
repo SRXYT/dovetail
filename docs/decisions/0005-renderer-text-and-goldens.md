@@ -76,9 +76,13 @@ M6 GPU backend to replace Cairo without changing callers.
     bearings, dimensions; empty for whitespace). Non-gray FreeType pixel
     modes are treated as empty bitmaps.
 - Cairo text rendering caches A8 alpha surfaces per (face cache id, integer
-  pixel height, glyph id) and draws each glyph with `cairo_mask_surface` in
-  the paint's solid color. Gradient text paints fall back to the paint's
-  solid color in M4. The cache is cleared on `close()`.
+  **physical** pixel height, glyph id) and draws each glyph with
+  `cairo_mask_surface` in the paint's solid color. Glyph bitmaps are
+  rasterized at `text.size * devicePixelRatio` and drawn under an inverse-DPR
+  local scale with pen/baseline snapped to the physical pixel grid, so
+  Retina/HiDPI text is true 2x-resolution glyphs blitted 1:1 (not logical-size
+  bitmaps stretched by Cairo's DPR transform). Gradient text paints fall back
+  to the paint's solid color in M4. The cache is cleared on `close()`.
 
 ### Golden-image testing
 

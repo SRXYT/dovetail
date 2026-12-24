@@ -17,7 +17,7 @@ module app;
 import core.time : MonoTime;
 import dgui.color : Color, GradientStop, Paint;
 import dgui.events : Key;
-import dgui.geometry : Mat2D, Rect, Vec2;
+import dgui.geometry : Mat2D, Rect, Size, Vec2;
 import dgui.platform : PlatformEvent, PlatformEventKind, WindowSpec;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.cairo : CairoRenderer;
@@ -119,12 +119,18 @@ int main(string[] args)
         const double t = cast(double)(MonoTime.currTime - start).total!"nsecs" / 1_000_000_000.0;
         list.clear();
 
-        // Backdrop.
-        list.fillRect(Rect(0, 0, width, height), Paint.linearGradient(Vec2(0,
-                0), Vec2(width, height), [
-                GradientStop(0, Color(0.07f, 0.08f, 0.13f)),
-                GradientStop(1, Color(0.025f, 0.03f, 0.05f))
+        // Backdrop fills the whole logical window; the scene stays at 1:1
+        // logical scale and is centered when the window is resized larger.
+        const Size logical = platform.logicalSize();
+        list.fillRect(Rect(0, 0, logical.width, logical.height),
+                Paint.linearGradient(Vec2(0, 0), Vec2(logical.width,
+                    logical.height), [
+                    GradientStop(0, Color(0.07f, 0.08f, 0.13f)),
+                    GradientStop(1, Color(0.025f, 0.03f, 0.05f))
         ]));
+        const double offsetX = logical.width > width ? (logical.width - width) / 2 : 0;
+        const double offsetY = logical.height > height ? (logical.height - height) / 2 : 0;
+        list.pushTransform(Mat2D.translation(offsetX, offsetY));
 
         // Main card.
         list.fillRoundedRect(Rect(40, 40, 680, 380), 28,
@@ -186,6 +192,7 @@ int main(string[] args)
         }
         list.fillRoundedRect(Rect(orbitCenter.x - 4, orbitCenter.y - 4, 8, 8), 4,
                 Paint.solid(Color(1, 1, 1, 0.85f)));
+        list.popTransform();
 
         renderer.beginFrame(platform.pixelSize, platform.devicePixelRatio);
         renderer.draw(list);

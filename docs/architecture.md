@@ -138,7 +138,10 @@ M4 implementation (`dgui.text`):
   `src/dgui/internal/c/harfbuzz_shim.h` (because `hb-ot.h` has a hyphen and
   cannot name a D module); `dgui.internal.c.harfbuzz` re-exports it.
 - The Cairo backend caches A8 alpha surfaces per (face cache id, integer
-  pixel height, glyph id) and renders each glyph with `cairo_mask_surface`.
+  physical pixel height, glyph id) and renders each glyph with
+  `cairo_mask_surface`. Glyphs are rasterized at `size * DPR` and drawn under
+  a 1/DPR local scale with the pen/baseline snapped to the physical pixel
+  grid, so HiDPI text blits 1:1 instead of upscaling logical-size bitmaps.
   Gradient text paints fall back to their solid color in M4.
 
 ## Rendering backend (M4)

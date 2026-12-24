@@ -60,6 +60,13 @@ and this project adheres to
   `dfmt`/`dscanner` enforcement, and a GitHub Actions CI workflow.
 - `docs/ai-rules.md` and `AGENTS.md` guardrails for AI-assisted development.
 
+### Fixed
+
+- HiDPI text sharpness: Cairo text glyphs are now rasterized at physical
+  pixel size (logical size * DPR), blitted with an inverse-DPR scale and
+  physical-pixel-grid snapping instead of stretching logical-size glyph
+  bitmaps by the frame's DPR transform. `text_hidpi.png` golden updated.
+
 ### Changed
 
 - Binding strategy: ImportC on system headers instead of third-party
