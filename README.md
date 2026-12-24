@@ -1,0 +1,84 @@
+# dgui
+
+A modern declarative GUI framework for the D programming language — native
+performance, fast iteration, and an ergonomic, testable API.
+
+> **Status: M0 — foundation.** The repository scaffold and Tier 1 toolchain
+> are in place; the framework's public API does not exist yet and will change
+> freely before 1.0. See [docs/roadmap.md](docs/roadmap.md).
+
+## Platform support
+
+| Tier | Platform           | Status                                   |
+| ---- | ------------------ | ---------------------------------------- |
+| 1    | macOS arm64        | **Supported** (current development focus) |
+| 2    | Linux x86_64, Windows x86_64 | Planned, not yet built or tested |
+
+Only macOS arm64 is supported for now. The core stays platform-agnostic, but
+Linux and Windows are explicitly out of scope until after the macOS MVP.
+
+## Prerequisites (macOS arm64)
+
+- [Homebrew](https://brew.sh)
+- LDC 1.43.0 or newer (DMD frontend 2.113.0 — the current minimum supported
+  compiler)
+- System libraries: SDL3, Cairo (FreeType and HarfBuzz are added in M4)
+- `dfmt` and `dscanner` for the quality gates
+
+```sh
+brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+```
+
+> **Why LDC and not DMD?** Homebrew's `dmd` formula is disabled on current
+> macOS, and the official DMD tarball is x86_64-only. LDC 1.43.0 is native
+> arm64 and carries a DMD 2.113.0 frontend. See
+> [ADR 0003](docs/decisions/0003-toolchain-baseline.md).
+
+## Quick start
+
+```sh
+dub test --compiler=ldc2        # run the test suite
+dub build --compiler=ldc2       # build the dgui library
+cd examples/hello && dub run --compiler=ldc2 -- --frames=120
+```
+
+`examples/hello` is the M0 spike: an SDL3 window presenting an animated,
+Cairo-rendered frame. Run it without `--frames` and close the window (or press
+Esc) to exit.
+
+## Project layout
+
+| Path                    | Contents                                         |
+| ----------------------- | ------------------------------------------------ |
+| `src/dgui/package.d`    | Public API entry point                           |
+| `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
+| `examples/hello/`       | M0 hello-window spike                            |
+| `docs/architecture.md`  | Module map, data flow, and design rules          |
+| `docs/roadmap.md`       | Milestones and acceptance criteria               |
+| `docs/decisions/`       | Architecture Decision Records (ADRs)             |
+| `docs/ai-rules.md`      | Guardrails for AI-assisted contributions         |
+| `scripts/check.sh`      | Local quality gates (same steps as CI)           |
+
+## Quality gates
+
+```sh
+./scripts/check.sh
+```
+
+This runs the format check (`scripts/format.sh --check`),
+`dscanner --styleCheck`, `dub test`, the library build, and the example build.
+Set `DGUI_SMOKE=1` to also launch the hello window for three frames. CI runs
+the same gates on macOS with LDC.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Roadmap](docs/roadmap.md)
+- [Contributing](CONTRIBUTING.md)
+- [AI-assisted development rules](docs/ai-rules.md)
+- [Third-party licenses](THIRD_PARTY_LICENSES.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+MIT © 2026 Liam Pegus. See [LICENSE](LICENSE).

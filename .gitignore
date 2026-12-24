@@ -1,0 +1,27 @@
+# D / dub build artifacts
+.dub/
+dgui-test-library
+examples/*/hello
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.dSYM/
+*.lst
+__main.d
+
+# Documentation / tooling output
+docs/api/
+coverage/
+*.lcov
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Local quality gates. Keep this in sync with .github/workflows/ci.yml.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+DC="${DC:-ldc2}"
+
+echo "==> format check (dfmt)"
+scripts/format.sh --check
+
+echo "==> lint (dscanner --styleCheck)"
+dscanner --styleCheck src examples
+
+echo "==> unit tests (dub test)"
+dub test --compiler="$DC"
+
+echo "==> library build"
+dub build --compiler="$DC"
+
+echo "==> example build (examples/hello)"
+(cd examples/hello && dub build --compiler="$DC")
+
+if [[ "${DGUI_SMOKE:-0}" == "1" ]]; then
+    echo "==> hello smoke run (3 frames)"
+    (cd examples/hello && ./hello --frames=3)
+fi
+
+echo "all checks passed"

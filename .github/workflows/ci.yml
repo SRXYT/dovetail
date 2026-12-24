@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    name: macOS arm64 (LDC)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: brew install ldc sdl3 cairo freetype harfbuzz dfmt dscanner
+
+      - name: Report versions
+        run: |
+          ldc2 --version | head -1
+          dub --version
+          dfmt --version
+          dscanner --version
+          pkg-config --modversion sdl3 cairo
+
+      - name: Quality gates
+        run: ./scripts/check.sh
+
+      - name: Release build (LDC)
+        run: dub build -b release --compiler=ldc2

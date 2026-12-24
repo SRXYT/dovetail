@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **M0 foundation:** repository scaffold, MIT license (© 2026 Liam Pegus),
+  README, architecture and roadmap documents, ADRs, contribution/community/
+  security policies, and third-party license notes.
+- ImportC interop modules for SDL3 and Cairo (`dgui.internal.c.sdl`,
+  `dgui.internal.c.cairo`) on macOS arm64.
+- `examples/hello`: SDL3 window presenting an animated Cairo-rendered frame,
+  with `--frames=N` for bounded smoke runs.
+- Quality gates: `scripts/format.sh`, `scripts/check.sh`,
+  `dfmt`/`dscanner` enforcement, and a GitHub Actions CI workflow.
+- `docs/ai-rules.md` and `AGENTS.md` guardrails for AI-assisted development.
+
+### Changed
+
+- Binding strategy: ImportC on system headers instead of third-party
+  bindings (see ADR 0002).
+- Toolchain baseline: LDC 1.43.0 (DMD 2.113.0 frontend); DMD is not
+  available natively on this macOS arm64 setup (see ADR 0003).
+
+[Unreleased]: https://example.invalid/dgui/compare/main...HEAD

@@ -1,0 +1,12 @@
+{
+	"name": "hello",
+	"description": "M0 hello-window spike: SDL3 window with a Cairo-rendered frame.",
+	"authors": ["Liam Pegus"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../.." }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}

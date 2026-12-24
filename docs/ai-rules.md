@@ -1,0 +1,132 @@
+# AI-assisted development rules
+
+These rules keep AI-generated contributions idiomatic, reviewable, and
+consistent with dgui's architecture. They apply to every contributor using
+AI tools, and to the framework authors themselves. Human contributors remain
+fully responsible for everything they submit.
+
+## Golden rules
+
+1. **Read before writing.** Read `docs/architecture.md` and the module you are
+   changing. Keep to the layering rules; do not invent new top-level
+   abstractions without an ADR.
+2. **One reviewable unit at a time.** Implement a single module or behavior
+   per change; run the quality gates after each unit.
+3. **The compiler and tests are the reviewer.** After every generated block
+   run `./scripts/check.sh` (or at minimum `dub test --compiler=ldc2` and the
+   example build). Nothing is "done" until the gates pass.
+4. **Public surface is sacred.** Every public symbol needs Ddoc, a test, and
+   a deliberate reason to exist. Keep helpers `private` or in
+   `dgui.internal.*`.
+5. **No new dependencies without an ADR.** Do not add `bindbc-*`, `arsd`, or
+   other packages. Use ImportC for C libraries and the existing
+   `dgui.internal.c.*` modules.
+
+## Language: modern D2 only
+
+- Use `std.stdio.writeln`/`writefln` (never `printf`), `std.algorithm`,
+  `std.range`, `std.file`, `std.json` etc. Do not emit D1 idioms
+  (`std.stream`, `toString()` overrides that rely on old behavior, etc.).
+- Templates use D syntax `!()`: `to!int("42")`, `Array!string`. Use UFCS where
+  it improves readability (`"42".to!int`), not as a puzzle.
+- Prefer `struct` for value types; use `class` only where identity,
+  inheritance, or shared mutable state is required.
+- Use `const`/`immutable` deliberately: D's `const` is transitive.
+- Use `scope(exit)` for cleanup in C-interop code.
+- Format with `dfmt` (`./scripts/format.sh`); the repository `.editorconfig`
+  (4 spaces, LF, UTF-8) is authoritative.
+- Pass `dscanner --styleCheck`; document every public declaration so the
+  `undocumented_declaration_check` stays quiet.
+- `-w` (warnings as errors) is on. Do not silence warnings with casts unless
+  the cast is correct and commented.
+
+## Module attributes and safety
+
+- Pure-D modules in `dgui.geometry`, `dgui.color`, `dgui.events`,
+  `dgui.reactive`, `dgui.layout`, `dgui.ui`, `dgui.widgets`, `dgui.theme`:
+  start with `@safe:` at module scope unless there is a documented reason.
+- Hot paths explicitly designated in the roadmap (layout measure/arrange,
+  display-list building, renderer draw loops when applicable): `@nogc:`.
+  Do not allocate GC memory inside `@nogc` code; do not call Phobos functions
+  that allocate without checking.
+- No `Object.factory`, runtime reflection, or `__traits(allMembers)` hacks
+  without a documented reason and tests.
+- Never swallow errors silently: return `null`/`false` with a logged reason or
+  throw a framework-defined exception type.
+
+## C interop (ImportC)
+
+- C headers are imported only in `src/dgui/internal/c/`:
+  `sdl.d`, `cairo.d`, and later `freetype.d`, `harfbuzz.d`.
+- Never `import SDL3.SDL`, `import cairo;`, or any C header outside those
+  modules. Never expose C types (`SDL_Window*`, `cairo_t*`, ...) in public
+  signatures or public fields.
+- Build flags live in the root `dub.json` (`dflags-ldc`, `libs`). If a new
+  system library or include path is needed, add it there and update
+  `THIRD_PARTY_LICENSES.md` and `docs/architecture.md`.
+- Macros that ImportC cannot fold (e.g. `SDL_UINT64_C(...)` token pasting)
+  get documented D constants in the wrapper module, named with the `dgui`
+  prefix, with the original macro in the doc comment. Add/keep a test or
+  example that exercises them.
+- Importing SDL brings C's `size_t` alias into scope and shadows D's; use
+  `ulong`/`ptrdiff_t` explicitly in code that imports SDL3.
+- Header flags note: C-preprocessor include paths must be passed with `-P-I`
+  for LDC; ImportC module resolution uses `-I=`.
+- When C calls return handles or errors, check for null/failure and report
+  through `SDL_GetError()` or `cairo_status_to_string` during development;
+  production framework code will surface errors through dgui's error type.
+
+## Testing rules
+
+- Every new behavior needs a `unittest` (or a scripted test) that fails
+  without the change.
+- Tests must be deterministic and must not require a visible window, display
+  server, network, or wall-clock sleeps. Use the headless platform/fake clock
+  (from M1/M3 onward) and synthetic events from `dgui.testing` (M5).
+- Golden images live under `tests/golden/` and are updated only through the
+  documented `--update-goldens` tool; never hand-edit them.
+- Do not weaken or delete an existing test to make a change pass.
+- Run `dub test --compiler=ldc2` after each change, and `./scripts/check.sh`
+  before finishing.
+
+## Documentation rules
+
+- Ddoc (`///`) on every public declaration with params/returns and, where
+  useful, a runnable `---` example block.
+- Update the relevant docs in the same change:
+  - `docs/architecture.md` for structure/data-flow changes,
+  - `docs/roadmap.md` status/checkboxes at milestone ends,
+  - `docs/decisions/NNNN-*.md` for significant decisions,
+  - cookbook/guide pages for user-facing behavior,
+  - `CHANGELOG.md` under `[Unreleased]` for every user-visible change.
+- License header on every new D file:
+  ```d
+  // Copyright (c) 2026 Liam Pegus
+  // SPDX-License-Identifier: MIT
+  ```
+
+## Prompting and context tips
+
+- Give the model the exact struct/interface definitions you want implemented
+  against, plus the relevant existing module, rather than relying on memory of
+  the repository.
+- For C library calls, include the exact function signatures or header names;
+  models frequently hallucinate outdated SDL2/bindbc APIs. SDL3 is the target.
+- Remind the model that this repository uses **LDC 1.43 + ImportC**, not
+  DMD on this machine, and that `size_t` is shadowed when SDL is imported.
+- Useful note: `Programming in D` idioms use `writeln`, `std.algorithm`,
+  `std.range`, `static if`, `mixin`, `__traits`; prefer simple templates and
+  `unittest` blocks over clever one-liners.
+
+## Quality-gate commands
+
+```sh
+./scripts/format.sh              # format all D sources in place
+./scripts/format.sh --check      # verify formatting without editing
+dscanner --styleCheck src examples
+dub test --compiler=ldc2         # unit tests
+dub build --compiler=ldc2        # library build
+(cd examples/hello && dub build --compiler=ldc2)
+./scripts/check.sh               # everything above
+DGUI_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames
+```
