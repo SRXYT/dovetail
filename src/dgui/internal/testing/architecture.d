@@ -233,7 +233,8 @@ version (unittest)
         case "dgui":
             return [
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-                "dgui.layout", "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.layout", "dgui.platform", "dgui.render.displaylist",
+                "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -245,6 +246,10 @@ version (unittest)
             return [];
         case "dgui.layout":
             return ["dgui.geometry"];
+        case "dgui.platform":
+            return ["dgui.events", "dgui.geometry"];
+        case "dgui.platform.sdl":
+            return ["dgui.events", "dgui.geometry", "dgui.platform"];
         case "dgui.render.displaylist":
             return ["dgui.geometry", "dgui.color"];
         case "dgui.render.renderer":
@@ -364,7 +369,8 @@ version (unittest)
         assert(foundPackage);
         foreach (expected; [
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
-            "dgui.render.displaylist", "dgui.render.renderer"
+            "dgui.layout", "dgui.platform", "dgui.render.displaylist",
+            "dgui.render.renderer"
         ])
         {
             assert(packageInfo.imports.canFind(expected), format("dgui must import %s", expected));

@@ -1,0 +1,585 @@
+/**
+ * Platform abstraction: windows, OS events, clipboard, cursors, and frame
+ * scheduling.
+ *
+ * `Platform` is the boundary between dgui and the operating system. The
+ * production implementation for Tier 1 is {@link dgui.platform.sdl.SdlPlatform}
+ * (SDL3); {@link HeadlessPlatform} is an in-memory implementation for tests
+ * and CI that never opens an OS window.
+ *
+ * Threading contract: a platform instance must be opened, polled, and closed
+ * on the main (UI) thread.
+ *
+ * Copyright (c) 2026 Liam Pegus
+ * SPDX-License-Identifier: MIT
+ */
+module dgui.platform;
+
+import dgui.events : FocusEvent, KeyEvent, PointerEvent, TextInputEvent, WheelEvent;
+import dgui.geometry : Size;
+
+@safe:
+
+/// Mouse cursor shapes that applications can request.
+enum CursorShape
+{
+    /// Standard arrow pointer.
+    arrow,
+    /// I-beam used for text selection.
+    text,
+    /// Pointing hand used for links and buttons.
+    hand,
+    /// Crosshair for precise selection.
+    crosshair,
+    /// Busy/wait indicator.
+    wait,
+    /// Four-way move cursor.
+    move,
+    /// Horizontal resize arrows.
+    resizeHorizontal,
+    /// Vertical resize arrows.
+    resizeVertical,
+    /// Diagonal north-west / south-east resize arrows.
+    resizeNwse,
+    /// Diagonal north-east / south-west resize arrows.
+    resizeNesw,
+    /// Forbidden / not-allowed indicator.
+    notAllowed,
+}
+
+/// Description of the window to open.
+struct WindowSpec
+{
+    /// Window title (UTF-8).
+    string title = "dgui";
+    /// Initial window width in logical pixels. Must be positive.
+    double width = 800;
+    /// Initial window height in logical pixels. Must be positive.
+    double height = 600;
+    /// Whether the user may resize the window.
+    bool resizable = true;
+    /// Whether to request a high pixel density (HiDPI/Retina) back buffer.
+    bool highPixelDensity = true;
+}
+
+/// Error raised by platform operations, such as a failed window creation.
+final class PlatformException : Exception
+{
+    /// Creates a platform exception with `message`.
+    this(string message, string file = __FILE__, size_t line = __LINE__, Throwable next = null) @safe
+    {
+        super(message, file, line, next);
+    }
+}
+
+/// Kind of a translated event produced by a {@link Platform}.
+enum PlatformEventKind
+{
+    /// The user or window manager requested that the application close.
+    quit,
+    /// The window size, pixel size, or display scale changed.
+    resized,
+    /// Pointer press, movement, release, or cancellation.
+    pointer,
+    /// Scroll wheel / trackpad scroll.
+    wheel,
+    /// Non-text keyboard press, release, or repeat.
+    key,
+    /// Committed text input (UTF-8, IME aware).
+    textInput,
+    /// Window gained or lost keyboard focus.
+    focus,
+}
+
+/**
+ * A translated platform event.
+ *
+ * `kind` selects which payload field is meaningful:
+ *
+ * | Kind        | Payload fields                                      |
+ * | ----------- | --------------------------------------------------- |
+ * | `quit`      | none                                                |
+ * | `resized`   | `logicalSize`, `pixelSize`, `devicePixelRatio`      |
+ * | `pointer`   | `pointer`                                           |
+ * | `wheel`     | `wheel`                                             |
+ * | `key`       | `key`                                               |
+ * | `textInput` | `textInput`                                         |
+ * | `focus`     | `focus`                                             |
+ */
+struct PlatformEvent
+{
+    /// Which payload is active.
+    PlatformEventKind kind = PlatformEventKind.quit;
+    /// Pointer payload (logical pixels).
+    PointerEvent pointer;
+    /// Wheel payload (logical pixels).
+    WheelEvent wheel;
+    /// Keyboard payload.
+    KeyEvent key;
+    /// Text input payload.
+    TextInputEvent textInput;
+    /// Focus payload.
+    FocusEvent focus;
+    /// New logical window size for `resized`.
+    Size logicalSize;
+    /// New physical drawable size for `resized`.
+    Size pixelSize;
+    /// New physical pixels per logical pixel for `resized`.
+    double devicePixelRatio = 1.0;
+}
+
+/**
+ * Operating-system window and event source.
+ *
+ * Events flow: the caller polls with {@link pollEvent} until it returns false;
+ * when idle, {@link waitEvents} blocks until an event may be available.
+ *
+ * Coordinate model: events and window dimensions are provided in both
+ * logical pixels (what layout and input APIs use) and physical pixels (the
+ * drawable buffer size); `devicePixelRatio` is the ratio between them.
+ */
+interface Platform
+{
+    /// Opens the window and begins receiving events. Opening an already-open
+    /// platform has no effect. Throws {@link PlatformException} on failure.
+    void open(WindowSpec spec = WindowSpec.init);
+
+    /// Closes the window and releases native resources. Idempotent; after
+    /// closing, methods treat the platform as having no window.
+    void close();
+
+    /// True while the window is open.
+    @property bool isOpen() const;
+
+    /// Current logical window size (physical size divided by DPR).
+    @property Size logicalSize() const;
+
+    /// Current drawable size in physical pixels.
+    @property Size pixelSize() const;
+
+    /// Physical pixels per logical pixel (for example 2.0 on a Retina display).
+    @property double devicePixelRatio() const;
+
+    /**
+     * Pumps the native event queue and translates the next event into
+     * `event`. Returns false when no events are currently available.
+     */
+    bool pollEvent(ref PlatformEvent event);
+
+    /**
+     * Waits until an event may be available or `timeoutMs` elapses.
+     * `timeoutMs < 0` waits indefinitely. Returns true when an event is (or
+     * may be) available, false on timeout or when the platform is closed.
+     * Does not remove events; call {@link pollEvent} afterwards.
+     */
+    bool waitEvents(int timeoutMs);
+
+    /// Current clipboard text, or null when unavailable/empty/closed.
+    string clipboardText();
+
+    /// Replaces clipboard contents with `text`. Returns false when closed or
+    /// the platform rejects the request.
+    bool setClipboardText(string text);
+
+    /// Changes the mouse cursor shape while the window is open.
+    void setCursor(CursorShape shape);
+}
+
+/**
+ * On-demand frame scheduling.
+ *
+ * The runtime renders only when a frame is requested (state changed, input
+ * handled) or when continuous animation mode is enabled. Requesting a frame
+ * multiple times before the next {@link beginFrame} coalesces into one frame.
+ * In continuous mode every `beginFrame` returns true, and presentation
+ * synchronization (vsync) paces the loop.
+ */
+final class FrameScheduler
+{
+    private bool _requested;
+    private bool _continuous;
+    private ulong _rendered;
+
+    /// Requests one frame on the next cycle. Coalesces with earlier requests.
+    void requestFrame()
+    {
+        _requested = true;
+    }
+
+    /// Enables or disables continuous animation frames.
+    void setContinuous(bool enabled)
+    {
+        _continuous = enabled;
+    }
+
+    /// True while continuous animation mode is enabled.
+    @property bool continuous() const
+    {
+        return _continuous;
+    }
+
+    /// True when {@link beginFrame} would currently start a frame.
+    @property bool framePending() const
+    {
+        return _requested || _continuous;
+    }
+
+    /**
+     * Consumes a pending request and returns true when the caller should
+     * render a frame now. Returns false when idle (nothing requested and not
+     * in continuous mode).
+     */
+    bool beginFrame()
+    {
+        if (!_requested && !_continuous)
+            return false;
+        _requested = false;
+        _rendered++;
+        return true;
+    }
+
+    /// Total number of frames started through this scheduler.
+    @property ulong renderedFrames() const
+    {
+        return _rendered;
+    }
+}
+
+/**
+ * In-memory {@link Platform} for deterministic tests and CI.
+ *
+ * It never opens an OS window. Tests inject translated events with
+ * {@link pushEvent} and simulate resize/DPR changes with {@link resize}.
+ * `waitEvents` never blocks and returns whether events are queued.
+ */
+final class HeadlessPlatform : Platform
+{
+    private bool _open;
+    private double _initialDpr;
+    private Size _logical;
+    private Size _pixel;
+    private double _dpr = 1.0;
+    private PlatformEvent[] _queue;
+    private string _clipboard;
+    private CursorShape _cursor = CursorShape.arrow;
+
+    /**
+     * Creates a headless platform that opens with the given initial device
+     * pixel ratio (used for both logical-to-physical conversion and
+     * `devicePixelRatio`). Must be positive.
+     */
+    this(double initialDevicePixelRatio = 1.0)
+    {
+        assert(initialDevicePixelRatio > 0,
+                "dgui.platform: initialDevicePixelRatio must be positive");
+        _initialDpr = initialDevicePixelRatio;
+    }
+
+    /// Opens a virtual window at `spec.width` x `spec.height` logical pixels.
+    /// Throws {@link PlatformException} for non-positive dimensions.
+    void open(WindowSpec spec = WindowSpec.init)
+    {
+        if (_open)
+            return;
+        if (!(spec.width > 0) || !(spec.height > 0))
+            throw new PlatformException("headless window dimensions must be positive");
+        _open = true;
+        _logical = Size(spec.width, spec.height);
+        _dpr = _initialDpr;
+        _pixel = Size(spec.width * _dpr, spec.height * _dpr);
+        _queue = null;
+    }
+
+    /// Closes the virtual window and drops queued events. Idempotent.
+    void close()
+    {
+        if (!_open)
+            return;
+        _open = false;
+        _logical = Size.init;
+        _pixel = Size.init;
+        _dpr = 1.0;
+        _queue = null;
+        _clipboard = null;
+        _cursor = CursorShape.arrow;
+    }
+
+    /// True while open.
+    @property bool isOpen() const
+    {
+        return _open;
+    }
+
+    /// Logical window size, or zero when closed.
+    @property Size logicalSize() const
+    {
+        return _logical;
+    }
+
+    /// Physical pixel size, or zero when closed.
+    @property Size pixelSize() const
+    {
+        return _pixel;
+    }
+
+    /// Current device pixel ratio.
+    @property double devicePixelRatio() const
+    {
+        return _dpr;
+    }
+
+    /// Removes and returns the next queued event. False when closed or empty.
+    bool pollEvent(ref PlatformEvent event)
+    {
+        if (!_open || _queue.length == 0)
+            return false;
+        event = _queue[0];
+        _queue = _queue[1 .. $];
+        return true;
+    }
+
+    /// Never blocks: returns true when at least one event is queued. The
+    /// timeout argument is accepted for interface compatibility and ignored.
+    bool waitEvents(int timeoutMs)
+    {
+        cast(void) timeoutMs;
+        return _open && _queue.length > 0;
+    }
+
+    /// In-memory clipboard contents, or null when empty or closed.
+    string clipboardText()
+    {
+        return _open ? _clipboard : null;
+    }
+
+    /// Stores `text` as the clipboard contents. False when closed.
+    bool setClipboardText(string text)
+    {
+        if (!_open)
+            return false;
+        _clipboard = text;
+        return true;
+    }
+
+    /// Records the requested cursor shape while open.
+    void setCursor(CursorShape shape)
+    {
+        if (_open)
+            _cursor = shape;
+    }
+
+    /// Test support: appends a translated event to the queue. Requires open.
+    void pushEvent(PlatformEvent event)
+    {
+        assert(_open, "dgui.platform: HeadlessPlatform.pushEvent requires an open platform");
+        _queue ~= event;
+    }
+
+    /// Test support: true when events are queued.
+    @property bool hasEvents() const
+    {
+        return _queue.length > 0;
+    }
+
+    /// Test support: cursor shape last passed to {@link setCursor}.
+    @property CursorShape cursor() const
+    {
+        return _cursor;
+    }
+
+    /**
+     * Test support: changes logical size and DPR, recomputes the physical size
+     * (logical * DPR), and queues a `resized` event. Does nothing when closed.
+     */
+    void resize(Size logical, double devicePixelRatio)
+    {
+        if (!_open)
+            return;
+        assert(logical.width > 0 && logical.height > 0 && devicePixelRatio > 0,
+                "dgui.platform: resize dimensions and DPR must be positive");
+        _logical = logical;
+        _dpr = devicePixelRatio;
+        _pixel = Size(logical.width * devicePixelRatio, logical.height * devicePixelRatio);
+        PlatformEvent event;
+        event.kind = PlatformEventKind.resized;
+        event.logicalSize = _logical;
+        event.pixelSize = _pixel;
+        event.devicePixelRatio = _dpr;
+        _queue ~= event;
+    }
+}
+
+unittest
+{
+    // FrameScheduler: on-demand requests coalesce and continuous mode always renders.
+    auto scheduler = new FrameScheduler();
+    assert(!scheduler.framePending);
+    assert(!scheduler.beginFrame());
+    assert(scheduler.renderedFrames == 0);
+
+    scheduler.requestFrame();
+    scheduler.requestFrame();
+    assert(scheduler.framePending);
+    assert(scheduler.beginFrame());
+    assert(!scheduler.framePending);
+    assert(!scheduler.beginFrame(), "request coalescing consumes one frame");
+    assert(scheduler.renderedFrames == 1);
+
+    scheduler.setContinuous(true);
+    assert(scheduler.continuous);
+    assert(scheduler.framePending);
+    assert(scheduler.beginFrame());
+    assert(scheduler.beginFrame());
+    assert(scheduler.beginFrame());
+    assert(scheduler.renderedFrames == 4);
+
+    // A request made while continuous stays pending after continuous ends.
+    scheduler.requestFrame();
+    scheduler.setContinuous(false);
+    assert(scheduler.framePending);
+    assert(scheduler.beginFrame());
+    assert(!scheduler.beginFrame());
+    assert(scheduler.renderedFrames == 5);
+}
+
+unittest
+{
+    import dgui.events : FocusPhase, Key, KeyAction, Modifiers, PointerButton, PointerPhase;
+    import dgui.geometry : Vec2;
+
+    // HeadlessPlatform before opening behaves as a closed window.
+    auto platform = new HeadlessPlatform();
+    PlatformEvent event;
+    assert(!platform.isOpen);
+    assert(platform.logicalSize == Size(0, 0));
+    assert(platform.pixelSize == Size(0, 0));
+    assert(platform.devicePixelRatio == 1.0);
+    assert(!platform.pollEvent(event));
+    assert(!platform.waitEvents(0));
+    assert(platform.clipboardText is null);
+    assert(!platform.setClipboardText("nope"));
+    assert(!platform.hasEvents);
+    assert(platform.cursor == CursorShape.arrow);
+    platform.resize(Size(100, 100), 2.0); // no-op while closed
+    platform.close(); // idempotent
+
+    // Invalid dimensions are rejected and leave the platform closed.
+    bool rejected;
+    try
+    {
+        platform.open(WindowSpec("bad", 0, 100));
+    }
+    catch (PlatformException)
+    {
+        rejected = true;
+    }
+    assert(rejected);
+    assert(!platform.isOpen);
+
+    // Default DPR is 1.0; logical and physical sizes match.
+    platform.open(WindowSpec("test", 320, 200));
+    assert(platform.isOpen);
+    assert(platform.logicalSize == Size(320, 200));
+    assert(platform.pixelSize == Size(320, 200));
+    assert(platform.devicePixelRatio == 1.0);
+    platform.open(WindowSpec("ignored", 999, 999));
+    assert(platform.logicalSize == Size(320, 200), "re-opening is a no-op");
+
+    // Clipboard and cursor state.
+    assert(platform.clipboardText is null);
+    assert(platform.setClipboardText("hello"));
+    assert(platform.clipboardText == "hello");
+    assert(platform.setClipboardText("world"));
+    assert(platform.clipboardText == "world");
+    platform.setCursor(CursorShape.text);
+    assert(platform.cursor == CursorShape.text);
+
+    // Injected events are delivered in order.
+    PlatformEvent pointer;
+    pointer.kind = PlatformEventKind.pointer;
+    pointer.pointer = PointerEvent(Vec2(12.5, 30.25), Vec2(1, -2),
+            PointerButton.left, PointerPhase.down, Modifiers.init, 2);
+    PlatformEvent focus;
+    focus.kind = PlatformEventKind.focus;
+    focus.focus = FocusEvent(FocusPhase.lost);
+    PlatformEvent keyEvent;
+    keyEvent.kind = PlatformEventKind.key;
+    keyEvent.key = KeyEvent(Key.escape, KeyAction.press, Modifiers.init);
+
+    platform.pushEvent(pointer);
+    platform.pushEvent(focus);
+    platform.pushEvent(keyEvent);
+    assert(platform.hasEvents);
+    assert(platform.waitEvents(0));
+    assert(platform.waitEvents(-1), "headless wait does not block");
+
+    PlatformEvent got;
+    assert(platform.pollEvent(got));
+    assert(got.kind == PlatformEventKind.pointer);
+    assert(got.pointer.position == Vec2(12.5, 30.25));
+    assert(got.pointer.delta == Vec2(1, -2));
+    assert(got.pointer.button == PointerButton.left);
+    assert(got.pointer.phase == PointerPhase.down);
+    assert(got.pointer.clickCount == 2);
+
+    assert(platform.pollEvent(got));
+    assert(got.kind == PlatformEventKind.focus);
+    assert(got.focus.phase == FocusPhase.lost);
+
+    assert(platform.pollEvent(got));
+    assert(got.kind == PlatformEventKind.key);
+    assert(got.key.key == Key.escape);
+
+    assert(!platform.pollEvent(got));
+    assert(!platform.hasEvents);
+    assert(!platform.waitEvents(10));
+
+    // Resize updates metrics and enqueues a translated resized event.
+    platform.resize(Size(640, 400), 2.0);
+    assert(platform.logicalSize == Size(640, 400));
+    assert(platform.pixelSize == Size(1280, 800));
+    assert(platform.devicePixelRatio == 2.0);
+    assert(platform.pollEvent(got));
+    assert(got.kind == PlatformEventKind.resized);
+    assert(got.logicalSize == Size(640, 400));
+    assert(got.pixelSize == Size(1280, 800));
+    assert(got.devicePixelRatio == 2.0);
+
+    platform.resize(Size(500, 300), 1.5);
+    assert(platform.pixelSize == Size(750, 450));
+    assert(platform.pollEvent(got));
+    assert(got.devicePixelRatio == 1.5);
+
+    // Closing drops queued events and resets state; the platform can reopen.
+    platform.pushEvent(pointer);
+    platform.close();
+    assert(!platform.isOpen);
+    assert(!platform.pollEvent(got));
+    assert(platform.clipboardText is null);
+    assert(platform.cursor == CursorShape.arrow);
+    assert(platform.logicalSize == Size(0, 0));
+
+    platform.open(WindowSpec("reopen", 100, 50));
+    assert(platform.isOpen);
+    assert(platform.logicalSize == Size(100, 50));
+    assert(!platform.hasEvents);
+    platform.close();
+}
+
+unittest
+{
+    // Initial device pixel ratio scales the window's physical size.
+    auto platform = new HeadlessPlatform(2.0);
+    platform.open(WindowSpec("hidpi", 400, 300));
+    assert(platform.logicalSize == Size(400, 300));
+    assert(platform.pixelSize == Size(800, 600));
+    assert(platform.devicePixelRatio == 2.0);
+    platform.resize(Size(400, 300), 1.0);
+    assert(platform.pixelSize == Size(400, 300));
+    assert(platform.devicePixelRatio == 1.0);
+    platform.close();
+    platform.open(WindowSpec("again", 10, 20));
+    assert(platform.devicePixelRatio == 2.0, "reopen restores the initial DPR");
+    assert(platform.pixelSize == Size(20, 40));
+    platform.close();
+}

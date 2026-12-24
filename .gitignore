@@ -2,6 +2,7 @@
 .dub/
 dgui-test-library
 examples/*/hello
+examples/*/events
 bench/dgui-layout-bench
 *.o
 *.obj

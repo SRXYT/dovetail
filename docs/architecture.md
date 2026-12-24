@@ -104,7 +104,8 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.layout`                   | Layout protocol, `Row`/`Column`/`Stack`/`Padding`/`Align`/`SizedBox`/`Scroll`/`Expanded`, `TextMeasurer`/`TextBlock` | Done (M2) |
 | `dgui.text`                     | Font faces, shaping, line breaking, measurement  | M4 |
 | `dgui.render.cairo`             | Cairo renderer backend                           | M4 |
-| `dgui.platform.sdl`             | Window, event loop, input, clipboard, cursors    | M3 |
+| `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
+| `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
 | `dgui.ui`                       | Components, reconciliation, build owner, focus   | M5 |
 | `dgui.widgets`                  | `Label`, `Button`, `TextField`, ...              | M5 |
 | `dgui.theme`                    | Color schemes, typography, spacing tokens        | M5 |
@@ -138,8 +139,11 @@ glyph runs, never raw strings.
 
 ## Testability hooks
 
-- `platform` sits behind an interface; tests use a headless fake (`HeadlessPlatform`
-  in M1/M2) and synthetic events.
+- `platform` sits behind the `Platform` interface. Deterministic tests use
+  `HeadlessPlatform` (injected events, simulated resize/DPR, in-memory
+  clipboard/cursor); `SdlPlatform` integration tests run headlessly under
+  SDL's dummy video driver (`SDL_VIDEO_DRIVER=dummy`) with raw SDL events
+  pushed via `SDL_PushEvent`.
 - The frame scheduler and clock are injectable; tests never sleep or depend on
   wall-clock time.
 - Golden tests render a DisplayList offscreen through Cairo (PNG) and compare
@@ -158,34 +162,33 @@ glyph runs, never raw strings.
 - Changelog entries are added under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md)
   for every user-visible change.
 
-## Current status (M2)
+## Current status (M3)
 
-- M0 complete: repository scaffold, MIT license, docs, quality gates, CI
-  workflow, and the `examples/hello` SDL3 + Cairo spike.
-- M1 complete: headless core — `dgui.geometry`, `dgui.color`,
-  `dgui.events`, `dgui.reactive` (`Signal!T`, `Computed!T`, `Subscription`,
-  `batch`), `dgui.render.displaylist`, and `dgui.render.renderer`.
-- M2 complete: constraint-based layout engine in `dgui.layout`:
-  - `LayoutNode` protocol: `measure(Constraints) -> Size` followed by
-    `arrange(Rect)`; nodes cache placement from `measure` and replay it in
-    `arrange`. Coordinates live in the layout tree's space (root arranged at
-    0,0 yields bounds in tree coordinates).
-  - Nodes: `SizedBox`, `Padding`, `Align` (nine alignments), `Flex` with
-    `Row`/`Column` (`gap`, `MainAxisAlignment` start/center/end/spaceBetween/
-    spaceAround/spaceEvenly, `CrossAxisAlignment` start/center/end/stretch,
-    `MainAxisSize` min/max, proportional `Expanded`), `Stack` (`StackFit`
-    loose/expand), and `Scroll` (single-child viewport along either axis with
-    offset clamping).
-  - Text hook: `TextMeasurer` interface and `TextBlock` leaf; the M4 text
-    subsystem plugs into this without changing layout code.
-  - Tests: exact-rect assertions for every node plus nested coordinate
-    composition; layout coverage 98.8%; total coverage gate at 97.9%.
-  - Performance baseline: `bench/` layout microbenchmark ~582 nodes, 8.4 µs
-    per measure+arrange pass (release LDC); see
-    [docs/benchmarks.md](benchmarks.md).
-- Architecture tests enforce the layering table (now including `dgui.layout`)
-  and the C-interop quarantine.
-- Known note: `dgui.reactive` accepts arbitrary user delegates and is not
-  `@safe`-attributed yet; other core modules and layout use `@safe:`.
+- M0 complete: scaffold, MIT license, docs, quality gates, CI, and the
+  `examples/hello` SDL3 + Cairo spike.
+- M1 complete: headless core — geometry, color, events, reactive signals,
+  display list, renderer interface.
+- M2 complete: layout engine (`dgui.layout`: `LayoutNode` protocol, `Row`,
+  `Column`, `Stack`, `Padding`, `Align`, `SizedBox`, `Expanded`, `Scroll`,
+  `TextMeasurer`/`TextBlock`); benchmark baseline 8.4 µs/pass.
+- M3 complete: platform layer —
+  - `dgui.platform`: `Platform` interface, `WindowSpec`, `PlatformEvent` /
+    `PlatformEventKind`, `CursorShape`, `PlatformException`,
+    `FrameScheduler` (coalescing on-demand requests + continuous mode), and
+    `HeadlessPlatform` (in-memory test double).
+  - `dgui.platform.sdl.SdlPlatform`: SDL3 window lifecycle; logical vs
+    physical size and DPR (`pixels / logical`); coalesced `resized` events;
+    pointer (move/down/up, buttons, click counts, modifiers), wheel
+    (y-inverted to positive-down), key mapping for non-text keys with
+    modifiers/repeat, UTF-8 `TextInputEvent`, focus events, quit; clipboard;
+    lazy `SDL_SYSTEM_CURSOR_*` cache; `waitEvents` without consuming events.
+  - `@safe` `Platform` interface implemented by `@trusted` SDL methods; raw
+    SDL types appear only inside `dgui.platform.sdl` (window pointer via
+    `package(dgui)` accessor for the M4 renderer backend and tests).
+  - Tests: HeadlessPlatform/FrameScheduler unittests plus SdlPlatform
+    integration tests under the SDL dummy driver; total coverage 96.8%,
+    platform package 100%, SDL backend 91.6%.
+  - `examples/events` prints translated platform events and DPR/resize
+    metrics (see [ADR 0004](decisions/0004-platform-backend-sdl3.md)).
 
-Next milestone: M3 — platform layer.
+Next milestone: M4 — Cairo renderer, FreeType/HarfBuzz text, golden images.

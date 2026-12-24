@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- **M3 platform layer:** `dgui.platform` (`Platform`, `WindowSpec`,
+  `PlatformEvent`/`PlatformEventKind`, `CursorShape`, `PlatformException`,
+  `FrameScheduler`, `HeadlessPlatform`) and `dgui.platform.sdl.SdlPlatform`
+  (SDL3 window/event translation, HiDPI DPR metrics, clipboard, cursor cache,
+  UTF-8 text input, focus, resize/DPR events).
+- `examples/events` event-log demo (`--timeout-ms=N` smoke mode).
+- SdlPlatform integration tests under SDL's dummy video driver; total coverage
+  96.8%. See ADR 0004.
 - **M2 layout engine:** `dgui.layout` with the `LayoutNode` two-pass protocol,
   `SizedBox`, `Padding`, `Align` (nine alignments), `Row`/`Column` (`gap`,
   `MainAxisAlignment`, `CrossAxisAlignment`, `MainAxisSize`, `Expanded`),

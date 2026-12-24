@@ -17,8 +17,13 @@ dub test --compiler="$DC"
 echo "==> library build"
 dub build --compiler="$DC"
 
-echo "==> example build (examples/hello)"
-(cd examples/hello && dub build --compiler="$DC")
+echo "==> example builds"
+for example in examples/*/; do
+    if [[ -f "${example}dub.json" ]]; then
+        echo "  -> $example"
+        (cd "$example" && dub build --compiler="$DC")
+    fi
+done
 
 if [[ "${DGUI_SMOKE:-0}" == "1" ]]; then
     echo "==> hello smoke run (3 frames)"

@@ -1,0 +1,687 @@
+/**
+ * SDL3 implementation of the dgui platform layer.
+ *
+ * This module is the only non-test code that imports `dgui.internal.c.sdl`
+ * besides renderer backends. It translates SDL3 windows and events into
+ * dgui's platform-independent {@link dgui.platform.Platform} contract:
+ * logical-pixel coordinates for input, physical pixel sizes and DPR for
+ * rendering, and a single unified event stream.
+ *
+ * Copyright (c) 2026 Liam Pegus
+ * SPDX-License-Identifier: MIT
+ */
+module dgui.platform.sdl;
+
+import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers,
+    PointerButton, PointerEvent, PointerPhase, TextInputEvent, WheelEvent;
+import dgui.geometry : Size, Vec2;
+import dgui.internal.c.sdl;
+import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind,
+    PlatformException, WindowSpec;
+import std.string : fromStringz, toStringz;
+
+/**
+ * SDL3-backed {@link Platform} for macOS arm64 (Tier 1).
+ *
+ * Must be opened, polled, and closed on the main thread. The SDL video
+ * subsystem is initialized on {@link open} and shut down on {@link close};
+ * call `close` before process exit. Event-log example:
+ * `examples/events`.
+ */
+final class SdlPlatform : Platform
+{
+    private SDL_Window* _window;
+    private bool _open;
+    private Size _logical;
+    private Size _pixel;
+    private double _dpr = 1.0;
+    private SDL_Cursor*[CursorShape.max + 1] _cursors;
+
+    /// Creates a closed SDL platform. Call {@link open} to create the window.
+    this()
+    {
+    }
+
+    /// True while the SDL window is open.
+    @property bool isOpen() const
+    {
+        return _open;
+    }
+
+    /// Current logical window size.
+    @property Size logicalSize() const
+    {
+        return _logical;
+    }
+
+    /// Current drawable size in physical pixels.
+    @property Size pixelSize() const
+    {
+        return _pixel;
+    }
+
+    /// Physical pixels per logical pixel (pixels / logical size).
+    @property double devicePixelRatio() const
+    {
+        return _dpr;
+    }
+
+    /// Creates the window and initializes SDL video. Throws
+    /// {@link PlatformException} when SDL fails to initialize or create the
+    /// window.
+    @trusted void open(WindowSpec spec = WindowSpec.init)
+    {
+        if (_open)
+            return;
+        if (!(spec.width > 0) || !(spec.height > 0))
+            throw new PlatformException("window dimensions must be positive");
+
+        if (!SDL_Init(SDL_INIT_VIDEO))
+            throw new PlatformException("SDL_Init failed: " ~ sdlError());
+
+        SDL_WindowFlags flags = 0;
+        if (spec.resizable)
+            flags |= dguiWindowResizable;
+        if (spec.highPixelDensity)
+            flags |= dguiWindowHighPixelDensity;
+
+        const int width = cast(int)(spec.width + 0.5);
+        const int height = cast(int)(spec.height + 0.5);
+        _window = SDL_CreateWindow(toStringz(spec.title), width, height, flags);
+        if (_window is null)
+        {
+            const string message = "SDL_CreateWindow failed: " ~ sdlError();
+            SDL_Quit();
+            throw new PlatformException(message);
+        }
+
+        _open = true;
+        updateMetrics();
+        // Best effort: enables committed text input (SDL_EVENT_TEXT_INPUT),
+        // including IME composition results, while the window has focus.
+        SDL_StartTextInput(_window);
+    }
+
+    /// Stops text input, destroys cached cursors and the window, and shuts
+    /// down SDL video. Idempotent.
+    @trusted void close()
+    {
+        if (!_open)
+            return;
+        if (_window !is null)
+        {
+            SDL_StopTextInput(_window);
+            foreach (i, cursor; _cursors)
+            {
+                if (cursor !is null)
+                {
+                    SDL_DestroyCursor(cursor);
+                    _cursors[i] = null;
+                }
+            }
+            SDL_DestroyWindow(_window);
+            _window = null;
+        }
+        SDL_Quit();
+        _open = false;
+        _logical = Size.init;
+        _pixel = Size.init;
+        _dpr = 1.0;
+    }
+
+    /// Polls SDL and translates the next relevant event. Unrelated SDL events
+    /// are skipped; redundant resize notifications are coalesced.
+    @trusted bool pollEvent(ref PlatformEvent event)
+    {
+        if (!_open || _window is null)
+            return false;
+
+        SDL_Event raw;
+        while (SDL_PollEvent(&raw))
+        {
+            switch (raw.type)
+            {
+            case SDL_EVENT_QUIT:
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.quit;
+                return true;
+
+            case SDL_EVENT_WINDOW_RESIZED:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                {
+                    const Size oldLogical = _logical;
+                    const Size oldPixel = _pixel;
+                    const double oldDpr = _dpr;
+                    updateMetrics();
+                    if (_logical != oldLogical || _pixel != oldPixel || _dpr != oldDpr)
+                    {
+                        event = PlatformEvent.init;
+                        event.kind = PlatformEventKind.resized;
+                        event.logicalSize = _logical;
+                        event.pixelSize = _pixel;
+                        event.devicePixelRatio = _dpr;
+                        return true;
+                    }
+                    break;
+                }
+
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.focus;
+                event.focus = FocusEvent(raw.type == SDL_EVENT_WINDOW_FOCUS_GAINED
+                        ? FocusPhase.gained : FocusPhase.lost);
+                return true;
+
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                event = translatePointer(raw);
+                return true;
+
+            case SDL_EVENT_MOUSE_WHEEL:
+                event = translateWheel(raw);
+                return true;
+
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
+                event = translateKey(raw);
+                return true;
+
+            case SDL_EVENT_TEXT_INPUT:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.textInput;
+                {
+                    const auto textPtr = raw.text.text;
+                    event.textInput = TextInputEvent(textPtr is null ? "" : fromStringz(textPtr)
+                            .idup);
+                }
+                return true;
+
+            default:
+                break;
+            }
+        }
+        return false;
+    }
+
+    /// Waits for an SDL event without removing it; `timeoutMs < 0` waits
+    /// indefinitely. Returns false when closed or timed out.
+    @trusted bool waitEvents(int timeoutMs)
+    {
+        if (!_open)
+            return false;
+        if (timeoutMs < 0)
+            return SDL_WaitEvent(null);
+        return SDL_WaitEventTimeout(null, timeoutMs);
+    }
+
+    /// Reads SDL's clipboard as UTF-8, or null when unavailable.
+    @trusted string clipboardText()
+    {
+        if (!_open)
+            return null;
+        auto raw = SDL_GetClipboardText();
+        if (raw is null)
+            return null;
+        scope (exit)
+            SDL_free(raw);
+        return fromStringz(raw).idup;
+    }
+
+    /// Writes `text` to SDL's clipboard as UTF-8.
+    @trusted bool setClipboardText(string text)
+    {
+        if (!_open)
+            return false;
+        return SDL_SetClipboardText(toStringz(text));
+    }
+
+    /// Creates (lazily) and selects the SDL system cursor for `shape`.
+    @trusted void setCursor(CursorShape shape)
+    {
+        if (!_open || _window is null)
+            return;
+        const ulong index = cast(ulong) shape;
+        if (_cursors[index] is null)
+        {
+            _cursors[index] = SDL_CreateSystemCursor(sdlCursorFor(shape));
+            if (_cursors[index] is null)
+                return;
+        }
+        SDL_SetCursor(_cursors[index]);
+    }
+
+    /**
+     * Internal: the underlying SDL window pointer, for renderer backends and
+     * platform tests. Not part of the public API.
+     */
+    package(dgui) SDL_Window* sdlWindow()
+    {
+        return _window;
+    }
+
+    private void updateMetrics()
+    {
+        int logicalW, logicalH, pixelW, pixelH;
+        SDL_GetWindowSize(_window, &logicalW, &logicalH);
+        SDL_GetWindowSizeInPixels(_window, &pixelW, &pixelH);
+        _logical = Size(logicalW, logicalH);
+        _pixel = Size(pixelW, pixelH);
+        _dpr = logicalW > 0 ? cast(double) pixelW / logicalW : 1.0;
+    }
+}
+
+private string sdlError()
+{
+    const auto err = SDL_GetError();
+    if (err is null)
+        return "unknown SDL error";
+    return fromStringz(err).idup;
+}
+
+private SDL_SystemCursor sdlCursorFor(CursorShape shape)
+{
+    final switch (shape)
+    {
+    case CursorShape.arrow:
+        return SDL_SYSTEM_CURSOR_DEFAULT;
+    case CursorShape.text:
+        return SDL_SYSTEM_CURSOR_TEXT;
+    case CursorShape.hand:
+        return SDL_SYSTEM_CURSOR_POINTER;
+    case CursorShape.crosshair:
+        return SDL_SYSTEM_CURSOR_CROSSHAIR;
+    case CursorShape.wait:
+        return SDL_SYSTEM_CURSOR_WAIT;
+    case CursorShape.move:
+        return SDL_SYSTEM_CURSOR_MOVE;
+    case CursorShape.resizeHorizontal:
+        return SDL_SYSTEM_CURSOR_EW_RESIZE;
+    case CursorShape.resizeVertical:
+        return SDL_SYSTEM_CURSOR_NS_RESIZE;
+    case CursorShape.resizeNwse:
+        return SDL_SYSTEM_CURSOR_NWSE_RESIZE;
+    case CursorShape.resizeNesw:
+        return SDL_SYSTEM_CURSOR_NESW_RESIZE;
+    case CursorShape.notAllowed:
+        return SDL_SYSTEM_CURSOR_NOT_ALLOWED;
+    }
+}
+
+private Modifiers modifiersFrom(SDL_Keymod mod)
+{
+    Modifiers result;
+    result.shift = (mod & (SDL_KMOD_LSHIFT | SDL_KMOD_RSHIFT)) != 0;
+    result.ctrl = (mod & (SDL_KMOD_LCTRL | SDL_KMOD_RCTRL)) != 0;
+    result.alt = (mod & (SDL_KMOD_LALT | SDL_KMOD_RALT)) != 0;
+    result.meta = (mod & (SDL_KMOD_LGUI | SDL_KMOD_RGUI)) != 0;
+    return result;
+}
+
+private Key keyFrom(SDL_Keycode code)
+{
+    if (code == SDLK_ESCAPE)
+        return Key.escape;
+    if (code == SDLK_RETURN || code == SDLK_KP_ENTER)
+        return Key.enter;
+    if (code == SDLK_TAB)
+        return Key.tab;
+    if (code == SDLK_BACKSPACE)
+        return Key.backspace;
+    if (code == SDLK_DELETE)
+        return Key.deleteKey;
+    if (code == SDLK_INSERT)
+        return Key.insert;
+    if (code == SDLK_HOME)
+        return Key.home;
+    if (code == SDLK_END)
+        return Key.end;
+    if (code == SDLK_PAGEUP)
+        return Key.pageUp;
+    if (code == SDLK_PAGEDOWN)
+        return Key.pageDown;
+    if (code == SDLK_LEFT)
+        return Key.left;
+    if (code == SDLK_RIGHT)
+        return Key.right;
+    if (code == SDLK_UP)
+        return Key.up;
+    if (code == SDLK_DOWN)
+        return Key.down;
+    if (code == SDLK_SPACE)
+        return Key.space;
+    if (code >= SDLK_F1 && code <= SDLK_F12)
+    {
+        const int offset = cast(int)(code - SDLK_F1);
+        return cast(Key)(cast(int) Key.f1 + offset);
+    }
+    return Key.unknown;
+}
+
+private PointerButton buttonFrom(uint button)
+{
+    switch (button)
+    {
+    case SDL_BUTTON_LEFT:
+        return PointerButton.left;
+    case SDL_BUTTON_MIDDLE:
+        return PointerButton.middle;
+    case SDL_BUTTON_RIGHT:
+        return PointerButton.right;
+    case SDL_BUTTON_X1:
+        return PointerButton.back;
+    case SDL_BUTTON_X2:
+        return PointerButton.forward;
+    default:
+        return PointerButton.unknown;
+    }
+}
+
+private PlatformEvent translatePointer(SDL_Event raw)
+{
+    PlatformEvent event;
+    event.kind = PlatformEventKind.pointer;
+    event.pointer.modifiers = modifiersFrom(SDL_GetModState());
+    if (raw.type == SDL_EVENT_MOUSE_MOTION)
+    {
+        event.pointer.position = Vec2(raw.motion.x, raw.motion.y);
+        event.pointer.delta = Vec2(raw.motion.xrel, raw.motion.yrel);
+        event.pointer.button = PointerButton.none;
+        event.pointer.phase = PointerPhase.move;
+        event.pointer.clickCount = 1;
+    }
+    else
+    {
+        event.pointer.position = Vec2(raw.button.x, raw.button.y);
+        event.pointer.delta = Vec2(0, 0);
+        event.pointer.button = buttonFrom(raw.button.button);
+        event.pointer.phase = raw.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+            ? PointerPhase.down : PointerPhase.up;
+        event.pointer.clickCount = raw.button.clicks > 0 ? raw.button.clicks : 1;
+    }
+    return event;
+}
+
+private PlatformEvent translateWheel(SDL_Event raw)
+{
+    PlatformEvent event;
+    event.kind = PlatformEventKind.wheel;
+    // SDL reports positive y as "away from the user" (scroll up); dgui's
+    // WheelEvent uses positive y for scrolling down.
+    event.wheel = WheelEvent(Vec2(raw.wheel.mouse_x, raw.wheel.mouse_y),
+            Vec2(raw.wheel.x, -raw.wheel.y), modifiersFrom(SDL_GetModState()));
+    return event;
+}
+
+private PlatformEvent translateKey(SDL_Event raw)
+{
+    PlatformEvent event;
+    event.kind = PlatformEventKind.key;
+    KeyAction action;
+    if (raw.type == SDL_EVENT_KEY_UP)
+        action = KeyAction.release;
+    else if (raw.key.repeat)
+        action = KeyAction.repeat;
+    else
+        action = KeyAction.press;
+    event.key = KeyEvent(keyFrom(raw.key.key), action, modifiersFrom(raw.key.mod));
+    return event;
+}
+
+version (unittest)
+{
+    // Tests run headlessly under SDL's dummy video driver, which creates a
+    // real SDL window/event queue without touching the display server.
+    private void configureDummyVideoDriverForTests()
+    {
+        version (Posix)
+        {
+            import core.sys.posix.stdlib : setenv;
+
+            setenv("SDL_VIDEO_DRIVER", "dummy", 1);
+        }
+    }
+}
+
+unittest
+{
+    configureDummyVideoDriverForTests();
+
+    auto platform = new SdlPlatform();
+    PlatformEvent event;
+    assert(!platform.isOpen);
+    assert(platform.sdlWindow() is null);
+    assert(!platform.pollEvent(event));
+    assert(!platform.waitEvents(0));
+    assert(platform.clipboardText() is null);
+    assert(!platform.setClipboardText("closed"));
+
+    // Invalid dimensions are rejected before SDL is initialized.
+    bool rejected;
+    try
+    {
+        platform.open(WindowSpec("bad", -1, 10));
+    }
+    catch (PlatformException)
+    {
+        rejected = true;
+    }
+    assert(rejected);
+    assert(!platform.isOpen);
+
+    // Open a headless (dummy-driver) window.
+    platform.open(WindowSpec("dgui platform test", 320, 200));
+    assert(platform.isOpen);
+    assert(platform.sdlWindow() !is null);
+    assert(platform.logicalSize() == Size(320, 200));
+    assert(platform.pixelSize() == Size(320, 200));
+    assert(platform.devicePixelRatio() == 1.0);
+    platform.open(WindowSpec("ignored", 999, 999));
+    assert(platform.logicalSize() == Size(320, 200), "re-opening is a no-op");
+
+    // Drain any window-lifecycle events generated by opening the dummy window.
+    while (platform.pollEvent(event))
+    {
+    }
+
+    // Clipboard round-trips UTF-8 text.
+    assert(platform.setClipboardText("dgui clipboard ✓"));
+    assert(platform.clipboardText() == "dgui clipboard ✓");
+    assert(platform.setClipboardText(""));
+    assert(platform.clipboardText() == "");
+
+    // Every cursor shape creates lazily without error.
+    foreach (shape; [
+        CursorShape.arrow, CursorShape.text, CursorShape.hand,
+        CursorShape.crosshair, CursorShape.wait, CursorShape.move,
+        CursorShape.resizeHorizontal, CursorShape.resizeVertical,
+        CursorShape.resizeNwse, CursorShape.resizeNesw, CursorShape.notAllowed
+    ])
+    {
+        platform.setCursor(shape);
+        platform.setCursor(shape); // cached cursor is reused
+    }
+
+    // Inject raw SDL events and verify translation into dgui events.
+    SDL_Event raw;
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_MOUSE_MOTION;
+    raw.motion.x = 12.5f;
+    raw.motion.y = 34.5f;
+    raw.motion.xrel = 1.5f;
+    raw.motion.yrel = -2.0f;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    raw.button.button = SDL_BUTTON_LEFT;
+    raw.button.down = true;
+    raw.button.clicks = 2;
+    raw.button.x = 40.0f;
+    raw.button.y = 50.5f;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    raw.button.button = SDL_BUTTON_RIGHT;
+    raw.button.x = 41.0f;
+    raw.button.y = 51.0f;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_MOUSE_WHEEL;
+    raw.wheel.x = 1.5f;
+    raw.wheel.y = -2.5f;
+    raw.wheel.mouse_x = 10.0f;
+    raw.wheel.mouse_y = 20.0f;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_KEY_DOWN;
+    raw.key.key = SDLK_ESCAPE;
+    raw.key.down = true;
+    raw.key.mod = SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_KEY_DOWN;
+    raw.key.key = SDLK_F5;
+    raw.key.down = true;
+    raw.key.repeat = true;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_KEY_UP;
+    raw.key.key = SDLK_RETURN;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_KEY_DOWN;
+    raw.key.key = SDLK_A;
+    raw.key.down = true;
+    assert(SDL_PushEvent(&raw));
+
+    const textZ = toStringz("héllo wörld");
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_TEXT_INPUT;
+    raw.text.text = textZ;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    assert(SDL_PushEvent(&raw));
+
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_QUIT;
+    assert(SDL_PushEvent(&raw));
+
+    assert(platform.waitEvents(0));
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.pointer);
+    assert(event.pointer.phase == PointerPhase.move);
+    assert(event.pointer.position.x == 12.5 && event.pointer.position.y == 34.5);
+    assert(event.pointer.delta.x == 1.5 && event.pointer.delta.y == -2.0);
+    assert(event.pointer.button == PointerButton.none);
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.pointer);
+    assert(event.pointer.phase == PointerPhase.down);
+    assert(event.pointer.button == PointerButton.left);
+    assert(event.pointer.clickCount == 2);
+    assert(event.pointer.position.x == 40.0 && event.pointer.position.y == 50.5);
+
+    assert(platform.pollEvent(event));
+    assert(event.pointer.phase == PointerPhase.up);
+    assert(event.pointer.button == PointerButton.right);
+    assert(event.pointer.clickCount == 1, "zero clicks defaults to 1");
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.wheel);
+    assert(event.wheel.position.x == 10.0 && event.wheel.position.y == 20.0);
+    assert(event.wheel.delta.x == 1.5 && event.wheel.delta.y == 2.5,
+            "SDL wheel y is inverted to dgui's positive-is-down convention");
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.key);
+    assert(event.key.key == Key.escape);
+    assert(event.key.action == KeyAction.press);
+    assert(event.key.modifiers.shift && event.key.modifiers.ctrl);
+    assert(!event.key.modifiers.alt && !event.key.modifiers.meta);
+
+    assert(platform.pollEvent(event));
+    assert(event.key.key == Key.f5);
+    assert(event.key.action == KeyAction.repeat);
+
+    assert(platform.pollEvent(event));
+    assert(event.key.key == Key.enter);
+    assert(event.key.action == KeyAction.release);
+
+    assert(platform.pollEvent(event));
+    assert(event.key.key == Key.unknown, "printable keys arrive via text input");
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.textInput);
+    assert(event.textInput.text == "héllo wörld");
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.focus);
+    assert(event.focus.phase == FocusPhase.gained);
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.focus);
+    assert(event.focus.phase == FocusPhase.lost);
+
+    assert(platform.pollEvent(event));
+    assert(event.kind == PlatformEventKind.quit);
+
+    assert(!platform.pollEvent(event));
+    assert(!platform.waitEvents(0));
+
+    // Resizing (even under the dummy driver) produces a normalized resized
+    // event with matching logical/physical sizes.
+    SDL_SetWindowSize(platform.sdlWindow(), 400, 250);
+    raw = SDL_Event.init;
+    raw.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+    assert(SDL_PushEvent(&raw));
+
+    bool sawResize;
+    foreach (_; 0 .. 10)
+    {
+        if (platform.pollEvent(event) && event.kind == PlatformEventKind.resized)
+        {
+            sawResize = true;
+            break;
+        }
+    }
+    assert(sawResize);
+    assert(event.logicalSize == Size(400, 250));
+    assert(event.pixelSize == Size(400, 250));
+    assert(event.devicePixelRatio == 1.0);
+    assert(platform.logicalSize() == Size(400, 250));
+    assert(platform.pixelSize() == Size(400, 250));
+
+    // Close releases resources, is idempotent, and operations become safe.
+    platform.close();
+    assert(!platform.isOpen);
+    assert(platform.sdlWindow() is null);
+    platform.close();
+    assert(!platform.pollEvent(event));
+    assert(!platform.waitEvents(0));
+    assert(platform.clipboardText() is null);
+    assert(!platform.setClipboardText("closed"));
+    platform.setCursor(CursorShape.hand);
+
+    // Reopening works after close.
+    platform.open(WindowSpec("reopened", 160, 120));
+    assert(platform.isOpen);
+    assert(platform.logicalSize() == Size(160, 120));
+    platform.close();
+}

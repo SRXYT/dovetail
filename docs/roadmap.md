@@ -11,7 +11,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M0** | Foundation: toolchain, repo scaffold, license, docs, quality gates, hello-window binding spike | **Complete** |
 | **M1** | Core headless types: geometry, color, events, reactive signals, display list, renderer interface | **Complete** |
 | **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | **Complete** |
-| **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | Not started |
+| **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | **Complete** |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | Not started |
 | **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | Not started |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | Not started |
@@ -93,14 +93,35 @@ Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass.
 Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass (total
 coverage 97.9%).
 
-## M3 — Platform
+## M3 — Platform — Complete
 
-SDL3 window, event loop, logical/physical coordinate conversion and DPR
-changes, pointer/keyboard/text-input/wheel events, cursor shapes, clipboard,
-on-demand and vsync frame scheduling, `HeadlessPlatform` test double.
+- [x] `dgui.platform`: `Platform` interface, `WindowSpec`, `PlatformEvent` /
+      `PlatformEventKind`, `CursorShape`, `PlatformException`; re-exported from
+      `dgui`.
+- [x] `HeadlessPlatform`: deterministic in-memory platform for tests with
+      initial DPR, `pushEvent`, `resize` (+ resized event), clipboard, cursor
+      tracking, non-blocking `waitEvents`.
+- [x] `FrameScheduler`: coalescing on-demand frame requests plus continuous
+      animation mode and rendered-frame counter.
+- [x] `SdlPlatform` (`dgui.platform.sdl`): SDL3 window lifecycle, logical vs
+      physical size and DPR, coalesced resize events, pointer (move/down/up,
+      buttons, clicks, mods), wheel (y-inverted), key mapping + modifiers +
+      repeat, UTF-8 text input, focus, quit; clipboard; lazy cursor cache;
+      `waitEvents`; text input started/stopped with the window. See
+      [ADR 0004](decisions/0004-platform-backend-sdl3.md).
+- [x] SDL interop safety: `@safe` `Platform` interface implemented by
+      `@trusted` SDL methods; native window handle only via `package(dgui)`
+      accessor; SDL imports only in the backend module.
+- [x] Tests: HeadlessPlatform + FrameScheduler unit tests; SdlPlatform
+      integration tests run headlessly under SDL's dummy video driver and
+      inject raw SDL events. Platform coverage: package 100%, sdl 91.6%;
+      total 96.8%.
+- [x] `examples/events` event-log demo (`--timeout-ms=N` for smoke runs);
+      `scripts/check.sh` builds every example.
 
-Acceptance: event-log demo prints correct logical coordinates across resize
-and DPR changes; platform layer is the only importer of SDL bindings.
+Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass; event-log
+demo prints translated events and DPR/resize metrics; platform backend is the
+only code importing SDL bindings.
 
 ## M4 — Rendering and text
 

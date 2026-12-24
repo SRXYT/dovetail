@@ -42,6 +42,8 @@ enum PointerButton
     back,
     /// Forward button.
     forward,
+    /// Unrecognized button.
+    unknown,
 }
 
 /// Lifecycle phase of a pointer event.

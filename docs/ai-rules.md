@@ -75,6 +75,15 @@ fully responsible for everything they submit.
 - When C calls return handles or errors, check for null/failure and report
   through `SDL_GetError()` or `cairo_status_to_string` during development;
   production framework code will surface errors through dgui's error type.
+- Platform rule: public API never exposes C handles (the SDL window pointer
+  is reachable only through a `package(dgui)` accessor for renderer backends
+  and tests). Methods on `SdlPlatform` that implement the `@safe` `Platform`
+  interface are `@trusted` because SDL calls are `@system`; keep all pointer
+  and union access inside that single backend module.
+- Platform tests: deterministic unit tests use `HeadlessPlatform`; SDL
+  integration tests select `SDL_VIDEO_DRIVER=dummy` via `setenv` before
+  `open()` and inject events with `SDL_PushEvent`. Never open a real visible
+  window from `dub test` or CI.
 
 ## Testing rules
 
