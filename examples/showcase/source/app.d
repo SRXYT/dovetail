@@ -23,11 +23,12 @@ import std.math : PI, sin;
 import std.stdio : stderr, writeln;
 import std.string : startsWith;
 
-private string findAsset(string relative)
+private string findAsset(string relative, string bundledName)
 {
-    foreach (prefix; ["", "../../"])
+    foreach (candidate; [
+        resourcePath(bundledName), relative, "../../" ~ relative
+    ])
     {
-        const candidate = prefix ~ relative;
         if (exists(candidate))
             return candidate;
     }
@@ -874,13 +875,13 @@ int main(string[] args)
         stderr.writeln("showcase: unknown backend: ", backend, " (expected cairo or wgpu)");
         return 2;
     }
-    const fontPath = findAsset("tests/fonts/DejaVuSans.ttf");
+    const fontPath = findAsset("tests/fonts/DejaVuSans.ttf", "DejaVuSans.ttf");
     if (fontPath is null)
     {
         stderr.writeln("showcase: could not find tests/fonts/DejaVuSans.ttf");
         return 1;
     }
-    const imagePath = findAsset("tests/golden/shapes.png");
+    const imagePath = findAsset("tests/golden/shapes.png", "shapes.png");
     if (imagePath is null)
     {
         stderr.writeln("showcase: could not find tests/golden/shapes.png");
