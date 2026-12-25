@@ -13,7 +13,7 @@
 module dgui.platform.sdl;
 
 import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers,
-    PointerButton, PointerEvent, PointerPhase, TextInputEvent, WheelEvent;
+    PointerButton, PointerEvent, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
 import dgui.geometry : Size, Vec2;
 import dgui.internal.c.sdl;
 import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind,
@@ -214,6 +214,13 @@ final class SdlPlatform : Platform
                     event.textInput = TextInputEvent(textPtr is null ? "" : fromStringz(textPtr)
                             .idup);
                 }
+                return true;
+
+            case SDL_EVENT_TEXT_EDITING:
+                event = PlatformEvent.init;
+                event.kind = PlatformEventKind.textEditing;
+                event.textEditing = TextEditingEvent(raw.edit.text is null
+                        ? "" : fromStringz(raw.edit.text).idup, raw.edit.start, raw.edit.length);
                 return true;
 
             case SDL_EVENT_DROP_FILE:
@@ -943,4 +950,87 @@ unittest
     assert(platform.isOpen);
     assert(platform.logicalSize() == Size(160, 120));
     platform.close();
+}
+
+unittest
+{
+    // Window methods, composition/drop/theme composeEvent translation, closed guards.
+    auto platform = new SdlPlatform();
+    platform.open(WindowSpec("controls", 240, 160));
+    scope (exit)
+        platform.close();
+    platform.setWindowTitle("renamed");
+    platform.setWindowMinimumSize(Size(120, 90));
+    platform.setWindowMaximumSize(Size(800, 600));
+    platform.setWindowSize(Size(300, 200));
+    assert(platform.logicalSize.width > 0);
+    platform.setFullscreen(false);
+    const auto theme = platform.systemTheme();
+    assert(theme == SystemTheme.unknown || theme == SystemTheme.light || theme == SystemTheme.dark);
+
+    SDL_Event composeRaw = SDL_Event.init;
+    composeRaw.type = SDL_EVENT_TEXT_EDITING;
+    const textZ = toStringz("nihon");
+    composeRaw.edit.text = textZ;
+    composeRaw.edit.start = 1;
+    composeRaw.edit.length = 2;
+    assert(SDL_PushEvent(&composeRaw));
+    PlatformEvent composeEvent;
+    bool sawEditing;
+    foreach (_; 0 .. 20)
+    {
+        if (platform.pollEvent(composeEvent) && composeEvent.kind == PlatformEventKind.textEditing)
+        {
+            sawEditing = true;
+            assert(composeEvent.textEditing.text == "nihon");
+            assert(composeEvent.textEditing.start == 1 && composeEvent.textEditing.length == 2);
+            break;
+        }
+    }
+    assert(sawEditing);
+
+    composeRaw = SDL_Event.init;
+    composeRaw.type = SDL_EVENT_DROP_FILE;
+    composeRaw.drop.data = toStringz("/tmp/dropped.txt");
+    assert(SDL_PushEvent(&composeRaw));
+    bool sawDrop;
+    foreach (_; 0 .. 20)
+    {
+        if (platform.pollEvent(composeEvent) && composeEvent.kind == PlatformEventKind.fileDrop)
+        {
+            sawDrop = composeEvent.drop.path == "/tmp/dropped.txt";
+            break;
+        }
+    }
+    assert(sawDrop);
+
+    composeRaw = SDL_Event.init;
+    composeRaw.type = SDL_EVENT_SYSTEM_THEME_CHANGED;
+    assert(SDL_PushEvent(&composeRaw));
+    bool sawTheme;
+    foreach (_; 0 .. 20)
+    {
+        if (platform.pollEvent(composeEvent)
+                && composeEvent.kind == PlatformEventKind.systemThemeChanged)
+        {
+            sawTheme = true;
+            break;
+        }
+    }
+    assert(sawTheme);
+
+    platform.close();
+    platform.setWindowTitle("ignored");
+    platform.setWindowMinimumSize(Size(1, 1));
+    platform.setWindowMaximumSize(Size(2, 2));
+    platform.setWindowSize(Size(3, 3));
+    platform.setFullscreen(true);
+    string[] opened = ["x"];
+    platform.openFileDialog("Open", "", [], false, (string[] paths) {
+        opened = paths;
+    });
+    assert(opened.length == 0);
+    string saved = "x";
+    platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
+    assert(saved.length == 0);
 }

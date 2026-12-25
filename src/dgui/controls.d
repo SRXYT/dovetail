@@ -8,7 +8,7 @@
  */
 module dgui.controls;
 
-import dgui.animation : AnimationController;
+import dgui.animation : AnimationController, Easing;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerButton,
     PointerEvent, PointerPhase, WheelEvent;
@@ -21,8 +21,8 @@ import dgui.reactive : Signal;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
-import dgui.ui : BuildContext, Component, Element, OverlayHandle,
-    RenderElement, UiRuntime, Widget;
+import dgui.ui : BuildContext, Component, Element, OverlayHandle, RenderElement,
+    SemanticRole, UiRuntime, Widget;
 import dgui.widgets : Column, Container, EditSnapshot, Expanded, Label, Padding,
     Row, ScrollController, showEditContextMenu, SizedBox;
 import std.format : format;
@@ -130,6 +130,21 @@ private final class SliderElement : RenderElement
     }
 
     @property override bool canFocus() const
+    {
+        return (cast(Slider) widget).onChanged !is null;
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.slider;
+    }
+
+    @property override string semanticValue() const
+    {
+        return format("%.2f", (cast(Slider) widget).value);
+    }
+
+    @property override bool semanticEnabled() const
     {
         return (cast(Slider) widget).onChanged !is null;
     }
@@ -2783,12 +2798,10 @@ private final class PageViewNode : LayoutNode
         setBounds(rect);
         _viewport = rect;
         auto w = cast(PageView) _owner.widget;
-        const int current = w.children.length == 0 ? 0 : (w.index < 0
-                ? 0 : (w.index >= cast(int) w.children.length
-                    ? cast(int) w.children.length - 1 : w.index));
+        const double current = _owner.visualPage();
         foreach (i, page; _pages)
         {
-            const double delta = cast(double)(cast(int) i - current);
+            const double delta = cast(double) i - current;
             if (w.axis == Axis.horizontal)
                 page.arrange(Rect(rect.x + delta * rect.width, rect.y, rect.width, rect.height));
             else
@@ -2803,6 +2816,10 @@ private final class PageViewElement : RenderElement
     private bool _dragging;
     private Vec2 _dragStart = Vec2(0, 0);
     private Vec2 _dragCurrent = Vec2(0, 0);
+    private AnimationController _transition;
+    private double _fromPage = 0;
+    private double _toPage = 0;
+    private int _shownIndex = 0;
 
     this(PageView widget)
     {
@@ -2819,6 +2836,9 @@ private final class PageViewElement : RenderElement
         super.mount(runtime, parent);
         auto w = cast(PageView) widget;
         _pages = runtime.reconcileChildren(null, w.children, this);
+        _shownIndex = currentIndex();
+        _fromPage = _shownIndex;
+        _toPage = _shownIndex;
     }
 
     override void update(Widget newWidget)
@@ -2826,10 +2846,34 @@ private final class PageViewElement : RenderElement
         super.update(newWidget);
         auto w = cast(PageView) widget;
         _pages = runtime.reconcileChildren(_pages, w.children, this);
+        const int next = currentIndex();
+        if (next != _shownIndex)
+        {
+            if (_transition !is null)
+                _transition.stop();
+            _fromPage = _shownIndex;
+            _toPage = next;
+            _shownIndex = next;
+            _transition = new AnimationController(0.22, Easing.easeOutCubic);
+            runtime.animate(_transition);
+            _transition.forward();
+        }
+    }
+
+    @trusted private double visualPage()
+    {
+        if (_transition is null)
+            return _toPage;
+        return _fromPage + (_toPage - _fromPage) * _transition.value.value;
     }
 
     override void unmount()
     {
+        if (_transition !is null)
+        {
+            _transition.stop();
+            _transition = null;
+        }
         if (_pages !is null)
         {
             foreach (page; _pages)
@@ -3655,6 +3699,7 @@ private final class TextAreaElement : RenderElement
     private EditSnapshot[] _undo;
     private EditSnapshot[] _redo;
     private OverlayHandle _editMenu;
+    private string _composing = "";
 
     this(TextArea widget)
     {
@@ -3664,6 +3709,21 @@ private final class TextAreaElement : RenderElement
     @property override bool canFocus() const
     {
         return true;
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.textArea;
+    }
+
+    @property override string semanticValue() const
+    {
+        return _text;
+    }
+
+    @property override bool semanticEnabled() const
+    {
+        return !(cast(TextArea) widget).readOnly;
     }
 
     override void mount(UiRuntime runtime, Element parent)
@@ -3686,6 +3746,7 @@ private final class TextAreaElement : RenderElement
             _undo = null;
             _redo = null;
         }
+        _composing = "";
         _text = nextText;
         _cursor = taClamp(_text, _cursor);
         _anchor = taClamp(_text, _anchor);
@@ -3878,7 +3939,10 @@ private final class TextAreaElement : RenderElement
     {
         _focused = focused;
         if (!focused)
+        {
             _dragging = false;
+            _composing = "";
+        }
         requestPump();
     }
 
@@ -4118,10 +4182,22 @@ private final class TextAreaElement : RenderElement
         }
     }
 
+    override bool onTextEditing(string text, int start, int length)
+    {
+        cast(void) start;
+        cast(void) length;
+        if (!editingAllowed())
+            return false;
+        _composing = text;
+        requestPump();
+        return true;
+    }
+
     override bool onTextInput(string text)
     {
         if (text.length == 0 || !editingAllowed())
             return false;
+        _composing = "";
         size_t start = _cursor;
         size_t end = _cursor;
         if (hasSelection())
@@ -4225,6 +4301,21 @@ private final class TextAreaElement : RenderElement
             const double y = inner.y + cast(double) lineIndex * node.lineHeight - _scroll;
             list.fillRect(Rect(x, y, 1.5, node.lineHeight), Paint.solid(colors.primary));
         }
+        if (_composing.length > 0)
+        {
+            const size_t lineIndex = taVisualLineIndex(lines, _cursor);
+            const auto line = lines[lineIndex];
+            const string lineText = _text[line.start .. line.end];
+            const size_t col = _cursor >= line.start && _cursor <= line.end ? _cursor - line.start
+                : 0;
+            const double x = inner.x + taPrefixWidth(theme, lineText, col);
+            const double y = inner.y + cast(double) lineIndex * node.lineHeight - _scroll;
+            auto composeStyle = theme.textStyle(TextRole.body);
+            const shaped = shapeText(composeStyle, _composing, double.infinity);
+            list.drawText(shaped, Vec2(x, y), Paint.solid(colors.primary));
+            list.fillRect(Rect(x, y + node.lineHeight - 2, shaped.width, 1.5),
+                    Paint.solid(colors.primary));
+        }
         list.popClip();
         if (!node.helperShaped.empty)
         {
@@ -4234,6 +4325,127 @@ private final class TextAreaElement : RenderElement
         }
     }
 
+}
+
+// ---------------------------------------------------------------------------
+// Semantics
+// ---------------------------------------------------------------------------
+
+/**
+ * Wraps a child with explicit accessibility semantics (role, label, value,
+ * enabled, selected). Without a wrapper some built-ins expose semantics too.
+ */
+final class Semantics : Widget
+{
+    /// Wrapped child widget.
+    Widget child;
+    /// Role reported in the accessibility tree.
+    SemanticRole role;
+    /// Accessible label.
+    string label;
+    /// Accessible value text.
+    string value;
+    /// Whether the control is reported as enabled.
+    bool enabled;
+    /// Whether the control is reported as selected.
+    bool selected;
+
+    /// Creates a semantic wrapper around `child`.
+    this(Widget child, SemanticRole role = SemanticRole.generic, string label = "",
+            string value = "", bool enabled = true, bool selected = false, string key = "")
+    {
+        assert(child !is null, "dgui.controls: Semantics requires a child");
+        super(key);
+        this.child = child;
+        this.role = role;
+        this.label = label;
+        this.value = value;
+        this.enabled = enabled;
+        this.selected = selected;
+    }
+
+    /// Creates the semantics element.
+    override Element createElement()
+    {
+        return new SemanticsElement(this);
+    }
+}
+
+private final class SemanticsElement : RenderElement
+{
+    private Element _child;
+
+    this(Semantics widget)
+    {
+        super(widget);
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return (cast(Semantics) widget).role;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return (cast(Semantics) widget).label;
+    }
+
+    @property override string semanticValue() const
+    {
+        return (cast(Semantics) widget).value;
+    }
+
+    @property override bool semanticEnabled() const
+    {
+        return (cast(Semantics) widget).enabled;
+    }
+
+    @property override bool semanticSelected() const
+    {
+        return (cast(Semantics) widget).selected;
+    }
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        _child = runtime.mountChild((cast(Semantics) widget).child, this);
+    }
+
+    override void update(Widget newWidget)
+    {
+        super.update(newWidget);
+        _child = runtime.reconcileChild(_child, (cast(Semantics) widget).child, this);
+    }
+
+    override void unmount()
+    {
+        if (_child !is null)
+        {
+            _child.unmount();
+            _child = null;
+        }
+        super.unmount();
+    }
+
+    override Element[] directChildren()
+    {
+        return _child !is null ? [_child] : null;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        auto node = _child !is null ? _child.buildLayout() : null;
+        if (node is null)
+            node = new layout.SizedBox(0, 0);
+        _layoutNode = node;
+        return _layoutNode;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        if (_child !is null)
+            _child.paint(list, theme);
+    }
 }
 
 // ---------------------------------------------------------------------------

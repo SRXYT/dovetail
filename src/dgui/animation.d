@@ -8,6 +8,7 @@
 module dgui.animation;
 
 import dgui.reactive : Signal;
+import std.math : PI, cos;
 
 /// Easing curves applied to normalized animation progress in [0, 1].
 enum Easing
@@ -20,6 +21,14 @@ enum Easing
     easeOutCubic,
     /// Accelerates then decelerates.
     easeInOutCubic,
+    /// Quadratic acceleration from zero velocity.
+    easeInQuad,
+    /// Quadratic deceleration to zero velocity.
+    easeOutQuad,
+    /// Sinusoidal ease in/out.
+    easeInOutSine,
+    /// Overshooting ease-out (slight bounce past the target).
+    easeOutBack,
 }
 
 /// Applies `easing` to `t` clamped to [0, 1].
@@ -47,8 +56,27 @@ double applyEasing(Easing easing, double t) @safe
             const double inv = -2 * t + 2;
             return 1 - inv * inv * inv / 2;
         }
+    case Easing.easeInQuad:
+        return t * t;
+    case Easing.easeOutQuad:
+        return 1 - (1 - t) * (1 - t);
+    case Easing.easeInOutSine:
+        return -(cos(PI * t) - 1) / 2;
+    case Easing.easeOutBack:
+        {
+            const double c1 = 1.70158;
+            const double c3 = c1 + 1;
+            const double inv = t - 1;
+            return 1 + c3 * inv * inv * inv + c1 * inv * inv;
+        }
     }
     assert(false);
+}
+
+/// Linear interpolation from `a` to `b` by `t` (t normally in [0, 1]).
+double lerp(double a, double b, double t) @safe
+{
+    return a + (b - a) * t;
 }
 
 /**
@@ -176,7 +204,8 @@ unittest
     assert(applyEasing(Easing.linear, 0.25) == 0.25);
     foreach (easing; [
         Easing.linear, Easing.easeInCubic, Easing.easeOutCubic,
-        Easing.easeInOutCubic
+        Easing.easeInOutCubic, Easing.easeInQuad, Easing.easeOutQuad,
+        Easing.easeInOutSine, Easing.easeOutBack
     ])
     {
         assert(applyEasing(easing, 0) == 0);
@@ -184,11 +213,20 @@ unittest
         assert(applyEasing(easing, -5) == 0);
         assert(applyEasing(easing, 5) == 1);
         const mid = applyEasing(easing, 0.5);
-        assert(mid >= 0 && mid <= 1);
+        if (easing == Easing.easeOutBack)
+            assert(mid >= 0 && mid <= 1.2);
+        else
+            assert(mid >= 0 && mid <= 1);
     }
     assert(applyEasing(Easing.easeInCubic, 0.5) == 0.125);
     assert(applyEasing(Easing.easeOutCubic, 0.5) == 0.875);
     assert(applyEasing(Easing.easeInOutCubic, 0.5) == 0.5);
+    assert(applyEasing(Easing.easeInQuad, 0.5) == 0.25);
+    assert(applyEasing(Easing.easeOutQuad, 0.5) == 0.75);
+    assert(applyEasing(Easing.easeInOutSine, 0.5) > 0.49
+            && applyEasing(Easing.easeInOutSine, 0.5) < 0.51);
+    assert(applyEasing(Easing.easeOutBack, 0.7) > 0.7);
+    assert(lerp(10, 20, 0.25) == 12.5);
 
     // Linear forward run with completion callback.
     auto controller = new AnimationController(1.0, Easing.linear);

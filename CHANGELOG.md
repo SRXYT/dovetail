@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **Accessibility, IME, and animation follow-ups:** `TextEditingEvent`,
+  `PlatformEventKind.textEditing`, SDL composition event translation,
+  `UiRuntime.dispatchTextEditing`, `Element.onTextEditing`,
+  `WidgetTester.editText`, IME composition rendering in TextField/TextArea;
+  `SemanticRole`, `AccessibilityNode`, `UiRuntime.accessibilityTree()` (root +
+  overlays), `Semantics` wrapper and built-in semantics for Button/Checkbox/
+  TextField/TextArea/Slider; `Easing.easeInQuad`/`easeOutQuad`/
+  `easeInOutSine`/`easeOutBack`, `lerp`, and animated `PageView` page
+  transitions (0.22s easeOutCubic).
+
+
 - **App essentials (post-M6):** `FontWeight`/`FontStyle`, `FontBook`
   (nearest weight/style fallback, `FontBook.system()`), `Theme.dark/light(book,
   family)` + `textStyle(role, weight, style)`, `Label`/`Button` weight/style;

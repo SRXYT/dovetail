@@ -22,7 +22,7 @@ import dgui.render.displaylist : DisplayList;
 import dgui.text : FontStyle, FontWeight, ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
 import dgui.ui : Element, OverlayHandle, OverlayPlacement, OverlaySpec,
-    RenderElement, UiRuntime, Widget;
+    RenderElement, SemanticRole, UiRuntime, Widget;
 import std.math : PI;
 
 import layout = dgui.layout;
@@ -1462,6 +1462,21 @@ private final class ButtonElement : RenderElement
         return (cast(Button) widget).onClick !is null;
     }
 
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.button;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return (cast(Button) widget).label;
+    }
+
+    @property override bool semanticEnabled() const
+    {
+        return (cast(Button) widget).onClick !is null;
+    }
+
     override LayoutNode buildLayout()
     {
         _layoutNode = new ButtonNode(this, runtime.theme);
@@ -1649,6 +1664,26 @@ private final class CheckboxElement : RenderElement
     @property override bool canFocus() const
     {
         return (cast(Checkbox) widget).onChanged !is null;
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.checkbox;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return (cast(Checkbox) widget).label;
+    }
+
+    @property override bool semanticEnabled() const
+    {
+        return (cast(Checkbox) widget).onChanged !is null;
+    }
+
+    @property override bool semanticSelected() const
+    {
+        return (cast(Checkbox) widget).value;
     }
 
     override LayoutNode buildLayout()
@@ -2137,6 +2172,7 @@ private final class TextFieldElement : RenderElement
     private EditSnapshot[] _undo;
     private EditSnapshot[] _redo;
     private OverlayHandle _editMenu;
+    private string _composing = "";
 
     this(TextField widget)
     {
@@ -2146,6 +2182,21 @@ private final class TextFieldElement : RenderElement
     @property override bool canFocus() const
     {
         return true;
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.textField;
+    }
+
+    @property override string semanticValue() const
+    {
+        return _text;
+    }
+
+    @property override bool semanticEnabled() const
+    {
+        return !(cast(TextField) widget).readOnly;
     }
 
     override void mount(UiRuntime runtime, Element parent)
@@ -2168,6 +2219,7 @@ private final class TextFieldElement : RenderElement
             _undo = null;
             _redo = null;
         }
+        _composing = "";
         _text = nextText;
         _cursor = clampCodepoint(_text, _cursor);
         _anchor = clampCodepoint(_text, _anchor);
@@ -2391,7 +2443,10 @@ private final class TextFieldElement : RenderElement
     {
         _focused = focused;
         if (!focused)
+        {
             _dragging = false;
+            _composing = "";
+        }
         requestPump();
     }
 
@@ -2578,10 +2633,22 @@ private final class TextFieldElement : RenderElement
         }
     }
 
+    override bool onTextEditing(string text, int start, int length)
+    {
+        cast(void) start;
+        cast(void) length;
+        if (!editingAllowed())
+            return false;
+        _composing = text;
+        requestPump();
+        return true;
+    }
+
     override bool onTextInput(string text)
     {
         if (text.length == 0 || !editingAllowed())
             return false;
+        _composing = "";
         size_t start = _cursor;
         size_t end = _cursor;
         if (hasSelection())
@@ -2661,6 +2728,17 @@ private final class TextFieldElement : RenderElement
             const double caretTop = boxRect.y + (boxRect.height - node.lineHeight) / 2;
             list.fillRect(Rect(caretX, caretTop, 1.5, node.lineHeight),
                     Paint.solid(colors.primary));
+        }
+        if (_composing.length > 0)
+        {
+            const size_t cursorDisplay = displayIndexFromActual(_cursor, display);
+            const double composeX = innerX + prefixWidth(theme, display, cursorDisplay) - _scroll;
+            auto composeStyle = theme.textStyle(TextRole.body);
+            const shaped = shapeText(composeStyle, _composing, double.infinity);
+            const double textY = boxRect.y + (boxRect.height - shaped.height) / 2;
+            list.drawText(shaped, Vec2(composeX, textY), Paint.solid(colors.primary));
+            list.fillRect(Rect(composeX, boxRect.y + boxRect.height - 7,
+                    shaped.width, 1.5), Paint.solid(colors.primary));
         }
         list.popClip();
         if (!node.helperShaped.empty)

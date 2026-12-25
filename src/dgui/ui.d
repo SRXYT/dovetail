@@ -28,6 +28,60 @@ import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
 import std.format : format;
 
+/// Semantic role exposed to the accessibility tree.
+enum SemanticRole
+{
+    /// No specific semantics.
+    generic,
+    /// Heading/title text.
+    heading,
+    /// Button.
+    button,
+    /// Checkbox / toggle.
+    checkbox,
+    /// Radio option.
+    radio,
+    /// Numeric slider.
+    slider,
+    /// Single-line text field.
+    textField,
+    /// Multiline text area.
+    textArea,
+    /// Progress indicator.
+    progress,
+    /// Tab.
+    tab,
+    /// Image.
+    image,
+    /// Modal dialog.
+    dialog,
+    /// Switch/toggle.
+    toggle,
+    /// Group/panel with a label.
+    group,
+}
+
+/// One node in the accessibility tree returned by `UiRuntime.accessibilityTree`.
+struct AccessibilityNode
+{
+    /// Semantic role.
+    SemanticRole role = SemanticRole.generic;
+    /// Accessible label.
+    string label;
+    /// Accessible value text (for example text-field contents).
+    string value;
+    /// Whether the control is enabled.
+    bool enabled = true;
+    /// Whether the control is selected/checked.
+    bool selected;
+    /// Whether the element currently has keyboard focus.
+    bool focused;
+    /// Element bounds in logical pixels.
+    Rect bounds;
+    /// Child semantic nodes.
+    AccessibilityNode[] children;
+}
+
 /// Error raised by the UI runtime (invalid widget trees, rebuild loops, ...).
 final class UiException : Exception
 {
@@ -313,6 +367,15 @@ abstract class Element
         return false;
     }
 
+    /// IME composition update while focused. Return true when consumed.
+    bool onTextEditing(string text, int start, int length)
+    {
+        cast(void) text;
+        cast(void) start;
+        cast(void) length;
+        return false;
+    }
+
     /// Committed text input handler while focused.
     bool onTextInput(string text)
     {
@@ -342,6 +405,41 @@ abstract class Element
     void onHoverChanged(bool hovered)
     {
         cast(void) hovered;
+    }
+
+    /**
+     * Cursor shape requested when `point` (logical pixels) is over this
+     * element. The runtime walks from the hit target up until a shape other
+     * than `CursorShape.arrow` is found.
+     */
+    /// Semantic role for accessibility traversal.
+    @property SemanticRole semanticRole() const
+    {
+        return SemanticRole.generic;
+    }
+
+    /// Accessible label for this element.
+    @property string semanticLabel() const
+    {
+        return "";
+    }
+
+    /// Accessible value (e.g. current text field contents).
+    @property string semanticValue() const
+    {
+        return "";
+    }
+
+    /// Whether this element is enabled for accessibility.
+    @property bool semanticEnabled() const
+    {
+        return true;
+    }
+
+    /// Whether this element is selected/checked.
+    @property bool semanticSelected() const
+    {
+        return false;
     }
 
     /**
@@ -1306,6 +1404,68 @@ final class UiRuntime
         return output;
     }
 
+    /**
+     * Builds a semantic accessibility tree snapshot from the mounted elements
+     * (root tree plus overlays), including roles, labels, values, state, bounds
+     * and focus. Native screen-reader bridging is backend-specific.
+     */
+    AccessibilityNode[] accessibilityTree()
+    {
+        AccessibilityNode[] nodes;
+        if (root !is null)
+        {
+            auto node = collectAccessibility(root);
+            if (!accessibilityEmpty(node))
+                nodes ~= node;
+        }
+        foreach (handle; _overlays)
+        {
+            if (!handle._open || handle._element is null)
+                continue;
+            auto node = collectAccessibility(handle._element);
+            if (!accessibilityEmpty(node))
+                nodes ~= node;
+        }
+        return nodes;
+    }
+
+    private static bool accessibilityEmpty(const AccessibilityNode node)
+    {
+        return node.role == SemanticRole.generic && node.label.length == 0
+            && node.value.length == 0 && node.children.length == 0;
+    }
+
+    private AccessibilityNode collectAccessibility(Element element)
+    {
+        if (element is null || !element.mounted)
+            return AccessibilityNode.init;
+        AccessibilityNode node;
+        node.role = element.semanticRole;
+        node.label = element.semanticLabel;
+        node.value = element.semanticValue;
+        node.enabled = element.semanticEnabled;
+        node.selected = element.semanticSelected;
+        node.focused = focus.focused is element;
+        node.bounds = element.bounds;
+        foreach (child; element.directChildren())
+        {
+            if (child is null)
+                continue;
+            auto childNode = collectAccessibility(child);
+            const bool empty = childNode.role == SemanticRole.generic && childNode.label.length == 0
+                && childNode.value.length == 0 && childNode.children.length == 0;
+            if (!empty)
+                node.children ~= childNode;
+        }
+        const bool selfEmpty = node.role == SemanticRole.generic
+            && node.label.length == 0 && node.value.length == 0;
+        if (selfEmpty && node.children.length == 0)
+            return AccessibilityNode.init;
+        if (selfEmpty && node.children.length == 1)
+            return node.children[0];
+        return node;
+    }
+
     /// Unmounts the tree and clears pending work.
     void dispose()
     {
@@ -1769,6 +1929,16 @@ final class UiRuntime
     {
         if (_hasPointer)
             updateHover(_lastPointer);
+    }
+
+    /// Dispatches IME composition text to the focused element.
+    void dispatchTextEditing(string text, int start = 0, int length = 0)
+    {
+        auto focused = focus.focused;
+        if (focused is null)
+            return;
+        if (focused.onTextEditing(text, start, length))
+            markNeedsPump();
     }
 
     /// Dispatches committed UTF-8 text to the focused element.

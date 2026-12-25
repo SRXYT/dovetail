@@ -15,7 +15,8 @@
  */
 module dgui.platform;
 
-import dgui.events : FocusEvent, KeyEvent, PointerEvent, TextInputEvent, WheelEvent;
+import dgui.events : FocusEvent, KeyEvent, PointerEvent, TextEditingEvent,
+    TextInputEvent, WheelEvent;
 import dgui.geometry : Size;
 
 @safe:
@@ -120,6 +121,8 @@ enum PlatformEventKind
     textInput,
     /// Window gained or lost keyboard focus.
     focus,
+    /// IME composition text changed.
+    textEditing,
     /// A file was dropped on the window.
     fileDrop,
     /// The operating system appearance changed.
@@ -139,6 +142,7 @@ enum PlatformEventKind
  * | `wheel`     | `wheel`                                             |
  * | `key`       | `key`                                               |
  * | `textInput` | `textInput`                                         |
+ * | `textEditing` | `textEditing`                                     |
  * | `focus`     | `focus`                                             |
  * | `fileDrop`  | `drop`                                              |
  * | `systemThemeChanged` | `systemTheme`                              |
@@ -155,6 +159,8 @@ struct PlatformEvent
     KeyEvent key;
     /// Text input payload.
     TextInputEvent textInput;
+    /// IME composition payload.
+    TextEditingEvent textEditing;
     /// Focus payload.
     FocusEvent focus;
     /// Dropped-file payload.

@@ -143,6 +143,10 @@ final class App
                 case PlatformEventKind.textInput:
                     runtime.dispatchTextInput(event.textInput.text);
                     break;
+                case PlatformEventKind.textEditing:
+                    runtime.dispatchTextEditing(event.textEditing.text,
+                            event.textEditing.start, event.textEditing.length);
+                    break;
                 case PlatformEventKind.focus:
                     if (event.focus.phase == FocusPhase.lost)
                         runtime.focus.clearFocus();

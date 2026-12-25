@@ -297,6 +297,13 @@ struct WidgetTester
         keyUp(key, modifiers);
     }
 
+    /// Synthesizes an IME composition update to the focused widget.
+    void editText(string text, int start = 0, int length = 0)
+    {
+        ensureMounted();
+        _runtime.dispatchTextEditing(text, start, length);
+    }
+
     /// Synthesizes committed UTF-8 text input to the focused widget.
     void typeText(string text)
     {

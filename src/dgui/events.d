@@ -230,6 +230,17 @@ struct TextInputEvent
     string text;
 }
 
+/// In-progress IME composition text and selection.
+struct TextEditingEvent
+{
+    /// Composition text (empty cancels composition).
+    string text;
+    /// Start cursor within `text` (0 when unknown).
+    int start = 0;
+    /// Selected composition length (0 when unknown).
+    int length = 0;
+}
+
 /// Kind of focus transition.
 enum FocusPhase
 {

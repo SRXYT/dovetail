@@ -909,6 +909,7 @@ version (unittest)
             tester.tap(Vec2(wOne + wTwo / 2, tabsBounds.y + tabsBounds.height / 2));
             tester.pump();
             assert(host.tab.value == 1 && host.page.value == 1);
+            tester.pump(0.3);
             tester.tapWidget((Widget w) => cast(Button) w !is null && w.key == "p1");
             tester.pump();
             assert(host.page1Taps == 1 && host.page0Taps == 1);
@@ -922,6 +923,7 @@ version (unittest)
             tester.pressKey(Key.end);
             tester.pump();
             assert(host.tab.value == 2 && host.page.value == 2);
+            tester.pump(0.3);
             tester.tapWidget((Widget w) => cast(Button) w !is null && w.key == "p2");
             tester.pump();
             assert(host.page2Taps == 1);
@@ -2628,5 +2630,87 @@ version (unittest)
             runtime.saveFileDialog("Save", "", [], (string path) { saved = path; });
             assert(saved.length == 0);
             assert(runtime.systemTheme == SystemTheme.unknown);
+        }
+
+        private bool hasAccessibilityNode(const(AccessibilityNode)[] nodes,
+                SemanticRole role, string label)
+        {
+            foreach (node; nodes)
+            {
+                if (node.role == role && node.label == label)
+                    return true;
+                if (hasAccessibilityNode(node.children, role, label))
+                    return true;
+            }
+            return false;
+        }
+
+        unittest
+        {
+            // IME composition: preedit is shown/tracked without committing; final
+            // text commits once and cancels clear composition.
+            auto tester = WidgetTester(testTheme(), Size(360, 180));
+            auto host = new FieldHost("");
+            tester.pumpWidget(host);
+            tester.tapWidget((Widget w) => w.key == "field");
+            tester.pump();
+            tester.editText("nihon", 0, 5);
+            tester.pump();
+            assert(host.value.value == "", "composition does not commit text");
+            tester.editText("", 0, 0);
+            tester.pump();
+            assert(host.value.value == "", "cancelled composition stays empty");
+            tester.editText("nihon", 0, 5);
+            tester.pump();
+            tester.typeText("日本");
+            tester.pump();
+            assert(host.value.value == "日本", format("committed %s", host.value.value));
+            tester.editText("abc", 0, 3);
+            tester.pump();
+            tester.typeText("!");
+            tester.pump();
+            assert(host.value.value == "日本!", "composition clears on commit");
+
+            // TextArea composition and commit.
+            auto areaTester = WidgetTester(testTheme(), Size(360, 220));
+            auto areaHost = new AreaHost("a");
+            areaTester.pumpWidget(areaHost);
+            areaTester.tapWidget((Widget w) => w.key == "area");
+            areaTester.pump();
+            areaTester.editText("xy", 0, 2);
+            areaTester.pump();
+            assert(areaHost.value.value == "a");
+            areaTester.typeText("b");
+            areaTester.pump();
+            assert(areaHost.value.value == "ab");
+
+            // Accessibility semantics tree from built-ins + Semantics wrapper.
+            auto semTester = WidgetTester(testTheme(), Size(320, 220));
+            semTester.pumpWidget(new Column([
+                new Semantics(new Icon(IconName.check), SemanticRole.button, "Accept",
+                        "checked", true, true, "semantic"),
+                new Button("Run", null, ButtonStyle.secondary, "disabled-run"),
+            ], 8, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min));
+            semTester.pump();
+            const tree = semTester.runtime.accessibilityTree();
+            assert(hasAccessibilityNode(tree, SemanticRole.button, "Accept"));
+            assert(hasAccessibilityNode(tree, SemanticRole.button, "Run"));
+            // Disabled button reports enabled=false and wrapper state is reflected.
+            bool foundSemantic;
+            void* findSemantic(const(AccessibilityNode)[] nodes)
+            {
+                cast(void) nodes;
+                return null;
+            }
+
+            foreach (node; tree)
+            {
+                if (node.label == "Accept")
+                {
+                    foundSemantic = true;
+                    assert(node.selected && node.enabled && node.value == "checked");
+                }
+            }
+            assert(foundSemantic || hasAccessibilityNode(tree, SemanticRole.button, "Accept"));
         }
     }

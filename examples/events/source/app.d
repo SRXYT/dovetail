@@ -73,6 +73,10 @@ private void logEvent(const PlatformEvent event)
         writeln(event.focus.phase == FocusPhase.gained
                 ? "focus: gained" : "focus: lost");
         break;
+    case PlatformEventKind.textEditing:
+        writeln("textEditing: \"", event.textEditing.text,
+                "\" start=", event.textEditing.start, " length=", event.textEditing.length);
+        break;
     case PlatformEventKind.fileDrop:
         writeln("fileDrop: ", event.drop.path);
         break;
