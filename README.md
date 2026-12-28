@@ -7,13 +7,12 @@ A modern, declarative GUI framework for the [D programming language](https://dla
 Describe your interface as a tree of widgets, keep state in signals, and
 Dovetail redraws what changed, on the GPU or in software.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/showcase-light.png">
-  <img alt="The Dovetail widget showcase" src="docs/screenshots/showcase-dark.png">
-</picture>
+![The Dovetail widget showcase](docs/screenshots/showcase-dark.png)
 
-> [!NOTE]
-> Dovetail is pre-1.0 and runs on **macOS arm64** only. The API may change
+The widget showcase, also shown in the
+[light theme](docs/screenshots/showcase-light.png).
+
+> **Note:** Dovetail is pre-1.0 and runs on **macOS arm64** only. The API may change
 > between minor versions. See the [roadmap](docs/roadmap.md).
 
 ## Features
@@ -92,7 +91,7 @@ its configuration in your `dub.json` and pass `"wgpu"` to `runApp`:
 Then install its library once:
 
 ```sh
-bash ~/.dub/packages/dovetail/0.1.0/dovetail/scripts/fetch-wgpu.sh
+bash ~/.dub/packages/dovetail/*/dovetail/scripts/fetch-wgpu.sh
 ```
 
 ## Examples
@@ -142,5 +141,5 @@ tests and builds that CI runs.
 
 ## License
 
-[MIT](LICENSE) © 2026 Liam Pegus. Third-party components are listed in
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+[MIT](LICENSE) © 2026 Liam Pegus. Third-party components are listed in the
+[third-party licenses](THIRD_PARTY_LICENSES.md).
