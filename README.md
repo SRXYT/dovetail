@@ -31,6 +31,8 @@ The widget showcase, also shown in the
   same reference images.
 - **At home on the desktop.** Custom title bars, file dialogs, file drops,
   shortcuts and HiDPI.
+- **Ready to hand over.** One script makes a `.app` that runs without Homebrew
+  ([Packaging](docs/packaging.md)).
 - **Testable without a window.** `WidgetTester` clicks, types and compares
   images in ordinary `unittest` blocks.
 

@@ -11,6 +11,13 @@ and this project adheres to
 ### Added
 
 - A logo, in `docs/logo`.
+- `scripts/bundle-macos.sh` turns an application into a self-contained `.app`
+  that runs on a Mac without Homebrew, with its icon, licenses and signature.
+
+### Changed
+
+- The example bundles include their libraries, and state the macOS version they
+  need instead of always claiming 13.0.
 
 ## [0.1.1] - 2026-12-28
 
