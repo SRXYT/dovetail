@@ -17,30 +17,30 @@ showcase was also mostly a static tour.
 
 ### New public modules
 
-- `dgui.controls`: `Slider`, `Switch`, `Radio!T`/`RadioGroup!T`, `Chip`,
+- `dovetail.controls`: `Slider`, `Switch`, `Radio!T`/`RadioGroup!T`, `Chip`,
   `Badge`, `Avatar`, `Card`, `ImageView`/`ImageFit`, `Scrollbar`,
   virtualization primitives `ListView`/`GridView`, `Table`, `SplitPane`,
   `TabBar`, `PageView`, `FormController` with validation helpers, `Form`, and
   `TextArea`.
-- `dgui.overlays`: `Dialog`, `AlertDialog`, `Drawer`, `Tooltip`, `Toast`,
+- `dovetail.overlays`: `Dialog`, `AlertDialog`, `Drawer`, `Tooltip`, `Toast`,
   `PopupMenu`/`PopupMenuItem`, `DropdownButton`, and `ContextMenuRegion`.
-- `dgui.pickers`: `CalendarDate`, `TimeValue`, date helpers (`daysInMonth`,
+- `dovetail.pickers`: `CalendarDate`, `TimeValue`, date helpers (`daysInMonth`,
   `weekdayOf`, `addDays`), `DatePicker`, and `TimePicker`.
-- Layering rules were added to `architecture.d`; `dgui` re-exports the three
+- Layering rules were added to `architecture.d`; `dovetail` re-exports the three
   modules. Existing modules were extended in place:
-  - `dgui.layout`: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`; `SizedBox`
+  - `dovetail.layout`: `Wrap`, `Grid`, `ConstrainedBox`, `AspectRatio`; `SizedBox`
     now optionally wraps a child (positive width/height constrain it, 0 leaves
     that axis unconstrained) while remaining an empty spacer when childless;
     `Scroll` exposes measured `viewportExtent`/`contentExtent`/`maxOffset`.
-  - `dgui.widgets`: `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio`
+  - `dovetail.widgets`: `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio`
     widgets, enhanced `TextField`, `Checkbox` helper/error captions,
     `ScrollController.animateTo`/`jumpTo`/`stopAnimation`, keyboard scrolling
     in `ScrollView`, and hover/cursor support on existing controls.
-  - `dgui.events`: letter keys `a`–`z` are reported for keyboard shortcuts
+  - `dovetail.events`: letter keys `a`–`z` are reported for keyboard shortcuts
     while committed printable text still arrives through text input.
-  - `dgui.render.renderer`: `addImage` is now part of the `Renderer` interface.
+  - `dovetail.render.renderer`: `addImage` is now part of the `Renderer` interface.
 
-### Runtime additions (`dgui.ui`)
+### Runtime additions (`dovetail.ui`)
 
 - **Hover and cursor**: pointer moves hit-test the overlay/root tree, maintain
   a hover chain (`Element.hovered`/`onHoverChanged`), and compute
@@ -154,7 +154,7 @@ and `ListView`/`Scrollbar` offsets.
   TextField/TextArea/password field, radios/switch/slider/chips, layout
   showcase, theme/debug toggles; works on `--backend=cairo|wgpu` and
   `--light`.
-- `src/dgui/internal/testing/advanced_tests.d` adds deterministic headless
+- `src/dovetail/internal/testing/advanced_tests.d` adds deterministic headless
   tests for every new widget/API (pointer/keyboard/clipboard/hover/overlay
   semantics, virtualization build counts, layout geometry, date/time math,
   validation), raising module coverage to ~88% controls / ~90% overlays /

@@ -8,7 +8,7 @@
  */
 module views;
 
-import dgui;
+import dovetail;
 import document : Document, locationOf;
 import std.algorithm : map, splitter;
 import std.array : array;
@@ -412,7 +412,7 @@ private final class Messages : Component
 unittest
 {
     // The whole window: typing, searching, tabs, menus and closing.
-    import dgui.testing : WidgetTester;
+    import dovetail.testing : WidgetTester;
     import std.algorithm : canFind;
 
     auto font = FontFace.load("../../tests/fonts/DejaVuSans.ttf");

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-dgui is pre-1.0 and has no released versions yet. Once releases exist, only
+Dovetail is pre-1.0 and has no released versions yet. Once releases exist, only
 the latest release on `main` will receive security fixes.
 
 ## Reporting a vulnerability
@@ -27,8 +27,8 @@ release notes unless you prefer to stay anonymous.
 
 In scope:
 
-- memory-safety bugs in dgui code, including `@safe` guarantee violations,
-- bugs in the C interop layer (`dgui.internal.c.*`) that could lead to memory
+- memory-safety bugs in Dovetail code, including `@safe` guarantee violations,
+- bugs in the C interop layer (`dovetail.internal.c.*`) that could lead to memory
   corruption or undefined behavior,
 - once parsers are added (image decoding, font loading, text input), crashes,
   hangs, or memory corruption triggered by untrusted input,
@@ -38,6 +38,6 @@ Out of scope:
 
 - issues that exist only in the upstream system libraries (SDL3, Cairo,
   FreeType, HarfBuzz) — report those upstream, though we still want to know
-  if they affect dgui,
+  if they affect Dovetail,
 - denial of service by an application against itself through its own UI code,
 - vulnerabilities requiring an already-compromised local machine.

@@ -26,7 +26,7 @@ function report(   pct) {
 FNR == 1 {
     report()
     file = FILENAME
-    sub(/^src-dgui-/, "", file)
+    sub(/^src-dovetail-/, "", file)
     sub(/\.lst$/, "", file)
     gsub(/-/, "/", file)
     hit_lines = 0

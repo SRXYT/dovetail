@@ -1,12 +1,12 @@
-# Cookbook: testing widgets with `dgui.testing`
+# Cookbook: testing widgets with `dovetail.testing`
 
-`dgui.testing.WidgetTester` hosts a widget tree in an offscreen `UiRuntime`
+`dovetail.testing.WidgetTester` hosts a widget tree in an offscreen `UiRuntime`
 with the Cairo reference renderer. Tests stay headless (no window, no display
 server), drive the UI with synthetic pointer/key/text/wheel events, inspect
 reconciled elements and bounds, and compare frames with golden PNGs.
 
 This page's patterns are exercised by
-`src/dgui/internal/testing/widget_tests.d` in the repository test suite.
+`src/dovetail/internal/testing/widget_tests.d` in the repository test suite.
 
 ## 1. Create a component
 
@@ -14,7 +14,7 @@ Components read reactive state (`Signal`, `Computed`) in `build`; the runtime
 tracks those reads and rebuilds only the components that observed a change.
 
 ```d
-import dgui;
+import dovetail;
 import std.conv : to;
 
 final class CounterState
@@ -54,8 +54,8 @@ final class CounterApp : Component
 let it go out of scope (or call `close()`).
 
 ```d
-import dgui;
-import dgui.testing : WidgetTester;
+import dovetail;
+import dovetail.testing : WidgetTester;
 import std.file : exists;
 
 void testCounter()
@@ -171,7 +171,7 @@ and the custom `Swatch` widget.
 
 ## 5. What the M5 tests cover
 
-`src/dgui/internal/testing/widget_tests.d` tests every shipped widget and the
+`src/dovetail/internal/testing/widget_tests.d` tests every shipped widget and the
 runtime headlessly:
 
 - layout widgets (`Row`, `Column`, `Padding`, `Align`, `Expanded`, `Stack`,

@@ -1,7 +1,7 @@
 # AI-assisted development rules
 
 These rules keep AI-generated contributions idiomatic, reviewable, and
-consistent with dgui's architecture. They apply to every contributor using
+consistent with Dovetail's architecture. They apply to every contributor using
 AI tools, and to the framework authors themselves. Human contributors remain
 fully responsible for everything they submit.
 
@@ -17,10 +17,10 @@ fully responsible for everything they submit.
    example build). Nothing is "done" until the gates pass.
 4. **Public surface is sacred.** Every public symbol needs Ddoc, a test, and
    a deliberate reason to exist. Keep helpers `private` or in
-   `dgui.internal.*`.
+   `dovetail.internal.*`.
 5. **No new dependencies without an ADR.** Do not add `bindbc-*`, `arsd`, or
    other packages. Use ImportC for C libraries and the existing
-   `dgui.internal.c.*` modules.
+   `dovetail.internal.c.*` modules.
 
 ## Language: modern D2 only
 
@@ -42,8 +42,8 @@ fully responsible for everything they submit.
 
 ## Module attributes and safety
 
-- Pure-D modules in `dgui.geometry`, `dgui.color`, `dgui.events`,
-  `dgui.reactive`, `dgui.layout`, `dgui.ui`, `dgui.widgets`, `dgui.theme`:
+- Pure-D modules in `dovetail.geometry`, `dovetail.color`, `dovetail.events`,
+  `dovetail.reactive`, `dovetail.layout`, `dovetail.ui`, `dovetail.widgets`, `dovetail.theme`:
   start with `@safe:` at module scope unless there is a documented reason.
 - Hot paths explicitly designated in the roadmap (layout measure/arrange,
   display-list building, renderer draw loops when applicable): `@nogc:`.
@@ -56,7 +56,7 @@ fully responsible for everything they submit.
 
 ## C interop (ImportC)
 
-- C headers are imported only in `src/dgui/internal/c/`:
+- C headers are imported only in `src/dovetail/internal/c/`:
   `sdl.d`, `cairo.d`, and later `freetype.d`, `harfbuzz.d`.
 - Never `import SDL3.SDL`, `import cairo;`, or any C header outside those
   modules. Never expose C types (`SDL_Window*`, `cairo_t*`, ...) in public
@@ -65,7 +65,7 @@ fully responsible for everything they submit.
   system library or include path is needed, add it there and update
   `THIRD_PARTY_LICENSES.md` and `docs/architecture.md`.
 - Macros that ImportC cannot fold (e.g. `SDL_UINT64_C(...)` token pasting)
-  get documented D constants in the wrapper module, named with the `dgui`
+  get documented D constants in the wrapper module, named with the `dovetail`
   prefix, with the original macro in the doc comment. Add/keep a test or
   example that exercises them.
 - Importing SDL brings C's `size_t` alias into scope and shadows D's; use
@@ -74,9 +74,9 @@ fully responsible for everything they submit.
   for LDC; ImportC module resolution uses `-I=`.
 - When C calls return handles or errors, check for null/failure and report
   through `SDL_GetError()` or `cairo_status_to_string` during development;
-  production framework code will surface errors through dgui's error type.
+  production framework code will surface errors through Dovetail's error type.
 - Platform rule: public API never exposes C handles (the SDL window pointer
-  is reachable only through a `package(dgui)` accessor for renderer backends
+  is reachable only through a `package(dovetail)` accessor for renderer backends
   and tests). Methods on `SdlPlatform` that implement the `@safe` `Platform`
   interface are `@trusted` because SDL calls are `@system`; keep all pointer
   and union access inside that single backend module.
@@ -91,7 +91,7 @@ fully responsible for everything they submit.
   without the change.
 - Tests must be deterministic and must not require a visible window, display
   server, network, or wall-clock sleeps. Use the headless platform/fake clock
-  (from M1/M3 onward) and synthetic events from `dgui.testing` (M5).
+  (from M1/M3 onward) and synthetic events from `dovetail.testing` (M5).
 - Golden images live under `tests/golden/` and are updated only through the
   documented `--update-goldens` tool; never hand-edit them.
 - Do not weaken or delete an existing test to make a change pass.
@@ -129,8 +129,8 @@ fully responsible for everything they submit.
 
 ## M6 GPU, animation, image, and debug rules
 
-- `dgui.render.gpu` implements the same `Renderer` contract as Cairo. Keep
-  all wgpu/ImportC calls inside that backend (and its `dgui.internal.c.wgpu`
+- `dovetail.render.gpu` implements the same `Renderer` contract as Cairo. Keep
+  all wgpu/ImportC calls inside that backend (and its `dovetail.internal.c.wgpu`
   wrapper). Golden parity tests (`gpu_tests.d`) must keep passing against the
   Cairo-generated PNGs; do not relax the golden tolerance to hide GPU
   regressions. Goldens are updated only by Cairo via `scripts/update-goldens.sh`.
@@ -149,12 +149,12 @@ fully responsible for everything they submit.
 - Native dependencies: wgpu-native v29.0.1.1 is pinned in
   `scripts/fetch-wgpu.sh` (SHA-256 verified; headers vendored under
   `third_party/wgpu-native/include`); stb_image is compiled by
-  `scripts/build-stb.sh` into `libdgui_stb.a`. Both scripts run from
+  `scripts/build-stb.sh` into `libdovetail_stb.a`. Both scripts run from
   `check.sh`; update THIRD_PARTY_LICENSES and ADR 0007 for any version bump.
-- `dgui.image` is the only public consumer of the stb shim; `decodeImage`
+- `dovetail.image` is the only public consumer of the stb shim; `decodeImage`
   copies into a D `ubyte[]` and frees the C buffer. Add image formats by
   editing the shim's `STBI_ONLY_*` defines and documenting in ADR 0007.
-- `dgui.animation`: `AnimationController` publishes through `Signal!double`;
+- `dovetail.animation`: `AnimationController` publishes through `Signal!double`;
   register via `context.runtime.animate(controller)` in `build` (idempotent);
   never tick it from `paint`/`build`. `App` advances it with monotonic time;
   tests use `WidgetTester.pump(elapsedSeconds)`. Easing is applied in `value`;
@@ -173,10 +173,10 @@ fully responsible for everything they submit.
 
 - Text shown in more than one place or menu needs a `TextController`, kept with
   the text (ADR 0014). `examples/editor` shows how.
-- Text inputs share `EditableElement` in `dgui.editing`; put anything that does
+- Text inputs share `EditableElement` in `dovetail.editing`; put anything that does
   not depend on layout there. Elements with one child extend
   `SingleChildElement`.
-- New modules `dgui.controls`, `dgui.overlays`, `dgui.pickers` have explicit
+- New modules `dovetail.controls`, `dovetail.overlays`, `dovetail.pickers` have explicit
   layering rules in `architecture.d`; controls may use widgets/ui/image/
   platform/animation/reactive/render, overlays may use widgets/ui/platform
   etc, pickers stay independent of widgets/controls. Update the table when
@@ -277,8 +277,8 @@ fully responsible for everything they submit.
   `constraints.constrain(...)`, optional `arrange(bounds, theme)`, and
   `paint(ref DisplayList, bounds, theme)`. Compose interactions with built-ins
   in a `Component`. Do not add hidden mutable globals to custom widgets.
-- `dgui` re-exports widgets and layout enums, not `dgui.layout` node classes
-  (name collisions). Advanced layout uses `import dgui.layout;` explicitly.
+- `dovetail` re-exports widgets and layout enums, not `dovetail.layout` node classes
+  (name collisions). Advanced layout uses `import dovetail.layout;` explicitly.
 - Events: `UiRuntime` owns hit testing, pointer capture, focus tracking,
   Tab/Shift+Tab traversal, wheel bubbling, and key/text routing. `PageView`
   must not consume wheel events (tabs switch by click/drag/keyboard only) so
@@ -286,12 +286,12 @@ fully responsible for everything they submit.
   in sync through explicit callbacks. New
   interactive widgets implement the relevant `Element` hooks; do not hook the
   platform layer directly.
-- `dgui.testing.WidgetTester` is the public test harness; widget tests live
-  in `dgui.internal.testing.widget_tests` (unittest-only) and use
+- `dovetail.testing.WidgetTester` is the public test harness; widget tests live
+  in `dovetail.internal.testing.widget_tests` (unittest-only) and use
   `pumpWidget`, synthetic events, queries, and `expectGolden`. The golden
-  helper (`dgui.internal.testing.golden`) ships in the library for
+  helper (`dovetail.internal.testing.golden`) ships in the library for
   `WidgetTester.expectGolden`; do not import it from other public modules.
-- `dgui.app.RendererRegistry` is experimental: keep `App(root, theme, platform,
+- `dovetail.app.RendererRegistry` is experimental: keep `App(root, theme, platform,
   renderer)` injection stable and documented for custom backends.
 - When adding a widget: implement `measure/arrange/paint` through shared
   layout nodes where possible, add Ddoc for all public declarations and enum
@@ -301,17 +301,17 @@ fully responsible for everything they submit.
 
 ## Text, rendering, and golden rules
 
-- Shaping and rasterization live in `dgui.text`; it is the only non-backend
-  public module allowed to import `dgui.internal.c.*`. HarfBuzz's `hb-ot.h`
-  is exposed through the project shim `src/dgui/internal/c/harfbuzz_shim.h`
-  (import path `dgui.internal.c.harfbuzz`), never include HarfBuzz headers
-  directly elsewhere. FreeType comes via `dgui.internal.c.freetype`.
+- Shaping and rasterization live in `dovetail.text`; it is the only non-backend
+  public module allowed to import `dovetail.internal.c.*`. HarfBuzz's `hb-ot.h`
+  is exposed through the project shim `src/dovetail/internal/c/harfbuzz_shim.h`
+  (import path `dovetail.internal.c.harfbuzz`), never include HarfBuzz headers
+  directly elsewhere. FreeType comes via `dovetail.internal.c.freetype`.
 - Renderers consume `ShapedText` glyph runs, never raw strings; do not add
   string-based text commands to the display list. `DisplayList.drawText`
   accepts `const ShapedText` through the documented read-only `mutableText`
   helper in `displaylist.d`; do not scatter const casts elsewhere.
 - Cairo backend methods implementing the `@safe` `Renderer` interface are
-  `@trusted`; all Cairo/SDL pointer calls stay inside `dgui.render.cairo`.
+  `@trusted`; all Cairo/SDL pointer calls stay inside `dovetail.render.cairo`.
   Clip/transform pushes must be balanced and properly nested in a `draw` call.
 - Paint gradients are `GradientStop[]` slices; do not mutate stops after
   recording them in a display list.
@@ -320,7 +320,7 @@ fully responsible for everything they submit.
   commit intentional changes together with the code change and an ADR/changelog
   note when the scene or tolerance changes.
 - Golden tolerance (8/255 per channel, 1% pixel budget) is defined in
-  `src/dgui/internal/testing/golden.d`; do not weaken it to make a failing
+  `src/dovetail/internal/testing/golden.d`; do not weaken it to make a failing
   test pass. Investigate rendering regressions instead.
 - Text tests and the demo use `tests/fonts/DejaVuSans.ttf` (test-only asset);
   do not depend on OS-installed fonts in tests or goldens.
@@ -338,5 +338,5 @@ dub build --compiler=ldc2        # library build
 ./scripts/update-goldens.sh      # rewrite golden PNGs after intentional render changes
 (cd bench && dub run -b release --compiler=ldc2)   # layout + render + GPU benchmarks
 ./scripts/check.sh               # everything above
-DGUI_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames
+DOVETAIL_SMOKE=1 ./scripts/check.sh  # also presents 3 hello frames
 ```

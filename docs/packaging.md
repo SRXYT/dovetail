@@ -1,8 +1,8 @@
-# Packaging a dgui application
+# Packaging a Dovetail application
 
 ## Project scaffold
 
-Copy `templates/basic-app/` next to your checkout, adjust the relative `dgui`
+Copy `templates/basic-app/` next to your checkout, adjust the relative `dovetail`
 path in `dub.json` (or use a published package once available), then build:
 
 ```sh
@@ -10,7 +10,7 @@ dub build -b release --compiler=ldc2
 ```
 
 `scripts/fetch-wgpu.sh` and `scripts/build-stb.sh` must have been run once for
-the dgui checkout (`scripts/check.sh` runs them).
+the Dovetail checkout (`scripts/check.sh` runs them).
 
 ## `.app` bundle (macOS)
 
@@ -33,18 +33,18 @@ MyApp.app/
 - Add an `Info.plist` with `CFBundleExecutable`, `CFBundleIdentifier`,
   `CFBundleName`, `CFBundleIconFile`, `CFBundlePackageType=APPL`,
   `NSHighResolutionCapable=true`.
-- `resourcePath("assets/logo.png")` searches `DGUI_RESOURCE_DIR`, the
+- `resourcePath("assets/logo.png")` searches `DOVETAIL_RESOURCE_DIR`, the
   executable directory, `../Resources` (the app bundle layout), and then the
   current directory. Copy app assets into `Contents/Resources`.
 - Fonts: `FontBook.system()` loads macOS system Arial/Menlo faces without
   bundling; ship custom fonts in `Resources/fonts` and load with
   `FontFace.load(resourcePath("fonts/MyFont.ttf"))`.
-- The fetch/build scripts install `libwgpu_native.dylib` and `libdgui_stb.a`
+- The fetch/build scripts install `libwgpu_native.dylib` and `libdovetail_stb.a`
   into the Homebrew prefix; when distributing a `--backend=wgpu` bundle,
   copy required dylibs into `Contents/Frameworks` and adjust the rpath or use
   `install_name_tool`, or ship with `--backend=cairo` (still linked to
-  `libdgui_stb.a` statically and SDL3/Cairo from Homebrew).
-- Code signing/notarization is outside dgui; use `codesign` as usual.
+  `libdovetail_stb.a` statically and SDL3/Cairo from Homebrew).
+- Code signing/notarization is outside dovetail; use `codesign` as usual.
 
 ## Window, lifecycle, and files
 

@@ -7,7 +7,7 @@
  */
 module workspace;
 
-import dgui;
+import dovetail;
 import document : Document;
 import search : findAll, matchAfter, matchBefore, replaceMatches;
 import std.algorithm : canFind, clamp, countUntil, filter, startsWith;
@@ -374,7 +374,7 @@ final class Workspace
 
 version (unittest)
 {
-    import dgui.testing : WidgetTester;
+    import dovetail.testing : WidgetTester;
     import std.file : deleteme, exists, readText, remove;
 
     private Theme testTheme()

@@ -10,14 +10,14 @@
  */
 module app;
 
-import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
-import dgui.layout : Column, Expanded, LayoutNode, Padding, Row, SizedBox;
-import dgui.color : Color, GradientStop, Paint;
-import dgui.geometry : Rect, Size, Vec2;
-import dgui.render.cairo : CairoRenderer;
-import dgui.render.gpu : GpuRenderer;
-import dgui.render.displaylist : DisplayList;
-import dgui.text : FontFace, TextStyle, shapeText;
+import dovetail.geometry : Constraints, Insets, Rect, Size, Vec2;
+import dovetail.layout : Column, Expanded, LayoutNode, Padding, Row, SizedBox;
+import dovetail.color : Color, GradientStop, Paint;
+import dovetail.geometry : Rect, Size, Vec2;
+import dovetail.render.cairo : CairoRenderer;
+import dovetail.render.gpu : GpuRenderer;
+import dovetail.render.displaylist : DisplayList;
+import dovetail.text : FontFace, TextStyle, shapeText;
 import std.datetime.stopwatch : AutoStart, StopWatch;
 import std.stdio : writefln;
 
@@ -93,7 +93,7 @@ void main()
 private void runRenderBench()
 {
     auto font = FontFace.load("../tests/fonts/DejaVuSans.ttf");
-    const title = shapeText(TextStyle.make(font, 32), "dgui render benchmark — 1280x720");
+    const title = shapeText(TextStyle.make(font, 32), "Dovetail render benchmark — 1280x720");
     const body = shapeText(TextStyle.make(font, 16),
         "Cairo rasterization with FreeType glyphs and HarfBuzz shaping.", 520);
 

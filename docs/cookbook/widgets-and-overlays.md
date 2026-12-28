@@ -1,6 +1,6 @@
 # Cookbook: extended widgets, overlays, lists, and pickers
 
-All patterns below are exercised by `src/dgui/internal/testing/advanced_tests.d`
+All patterns below are exercised by `src/dovetail/internal/testing/advanced_tests.d`
 and the rebuilt `examples/showcase`.
 
 ## Form controls
@@ -62,7 +62,7 @@ fallback or set explicit callbacks).
 
 ## Images
 
-Decode bytes with `loadImage`/`decodeImage` (`dgui.image`), then display with
+Decode bytes with `loadImage`/`decodeImage` (`dovetail.image`), then display with
 `ImageView` inside the widget tree:
 
 ```d

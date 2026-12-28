@@ -1,7 +1,7 @@
 /**
  * Text editor example.
  *
- * Shows how dgui parts work together in an application with files: tabs that
+ * Shows how Dovetail parts work together in an application with files: tabs that
  * keep their undo history, find and replace, menus with shortcuts, native file
  * dialogs, a question before losing changes, themes and a custom title bar.
  *
@@ -17,7 +17,7 @@
  */
 module app;
 
-import dgui;
+import dovetail;
 import std.algorithm : find, map;
 import std.path : absolutePath, buildNormalizedPath;
 import std.stdio : stderr, writefln;

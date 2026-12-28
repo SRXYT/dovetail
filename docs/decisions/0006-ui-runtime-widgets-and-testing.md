@@ -13,12 +13,12 @@ extension points for custom widgets/renderers.
 
 ## Decision
 
-### Declarative widget + element runtime (`dgui.ui`)
+### Declarative widget + element runtime (`dovetail.ui`)
 
 - **Widget descriptions:** `Widget` (`key`) is an immutable-by-convention
   description. `Component` subclasses implement `Widget build(BuildContext)`
   and own persistent state in reference fields initialized in constructors.
-  Built-in widgets (`dgui.widgets`) are descriptions too.
+  Built-in widgets (`dovetail.widgets`) are descriptions too.
 - **Elements:** persistent `Element` objects pair with widgets. Reconciliation
   matches by runtime type (`typeid`) and `key`; empty-key siblings match
   positionally with same-type fallback; multi-child reconciliation (`reconcileChildren`)
@@ -33,7 +33,7 @@ extension points for custom widgets/renderers.
   are component-scoped while layout/paint are rebuilt fresh each pump for
   simplicity (measured layout cost is microseconds; revisit if needed).
 - **Fresh layout/paint per pump:** every render element creates fresh
-  `dgui.layout` nodes in `buildLayout()`; containers wrap child layout nodes
+  `dovetail.layout` nodes in `buildLayout()`; containers wrap child layout nodes
   (`Column`→`layout.Column`, etc.), and `UiRuntime.pump()` measures/arranges
   the root under loose viewport constraints, painting the theme background
   first. Elements read their arranged `bounds` for painting/hit testing.
@@ -62,7 +62,7 @@ extension points for custom widgets/renderers.
   focus when a focused element unmounts, and marks pump needed.
 - Window focus loss clears UI focus (`App`).
 
-### Theme and built-in widgets (`dgui.theme`, `dgui.widgets`)
+### Theme and built-in widgets (`dovetail.theme`, `dovetail.widgets`)
 
 - `ColorScheme` (`dark`/`light`) with semantic tokens (`background`,
   `surface`, `surfaceVariant`, `primary`, `onPrimary`, `onSurface`,
@@ -78,9 +78,9 @@ extension points for custom widgets/renderers.
     ring, pointer + Enter/Space), `Checkbox` (controlled, pointer + Space),
     `TextField` (controlled single-line editing, placeholder, caret, focus
     border, clipping), `ProgressBar` (clamped 0–1, track + fill).
-- `dgui` package re-exports widgets, theme, UI, testing, app and the layout
+- `dovetail` package re-exports widgets, theme, UI, testing, app and the layout
   *enums* via widgets, but not the layout node classes (they collide by name
-  with widget descriptions; layout nodes remain in `dgui.layout` for advanced
+  with widget descriptions; layout nodes remain in `dovetail.layout` for advanced
   layout work).
 - Shared D pitfall documented in `docs/ai-rules.md` and the cookbook: class
   reference field initializers live in the class `.init` template and are
@@ -94,12 +94,12 @@ extension points for custom widgets/renderers.
   a layout leaf; interactions/composition are done by `Component`s wrapping
   built-ins. This is the stable public custom-paint protocol.
 - Renderer backends implement `Renderer` (now includes idempotent `close()`).
-  `dgui.app.App` accepts any `Platform` + `Renderer`; `runApp` selects named
-  backends via `dgui.app.RendererRegistry` (experimental API; `"cairo"` is
+  `dovetail.app.App` accepts any `Platform` + `Renderer`; `runApp` selects named
+  backends via `dovetail.app.RendererRegistry` (experimental API; `"cairo"` is
   registered by default). Custom backends remain subject to golden-compatibility
   expectations when replacing Cairo.
 
-### Application host (`dgui.app`)
+### Application host (`dovetail.app`)
 
 `App` owns a `UiRuntime` and runs an on-demand loop: drain platform events
 (quit, resized, pointer, wheel, key, text input, focus loss) → if
@@ -107,7 +107,7 @@ extension points for custom widgets/renderers.
 for events. `runApp(root, theme, window, rendererName, vsync)` opens an
 `SdlPlatform`, creates the backend, runs, and closes in reverse order.
 
-### Testing toolkit (`dgui.testing`)
+### Testing toolkit (`dovetail.testing`)
 
 - `WidgetTester` (struct with destructor, `@disable this(this)`) hosts a
   `UiRuntime` + offscreen `CairoRenderer`. Construction takes theme, logical
@@ -119,9 +119,9 @@ for events. `runApp(root, theme, window, rendererName, vsync)` opens an
   `findElement/requireElement/findAll`, `boundsOf`, `focusedWidget`,
   `runtime`, `root`, `theme`, `framePixels`, `framePixelSize`; `resize`.
 - `tester.expectGolden(name)` uses the same golden helper as framework tests
-  (8/255 per-channel tolerance, 1% mismatch budget, `DGUI_UPDATE_GOLDENS`
-  update flow). To support the public toolkit, `dgui.internal.testing.golden`
-  is compiled into the library (no longer unittest-only) and `dgui.testing`
+  (8/255 per-channel tolerance, 1% mismatch budget, `DOVETAIL_UPDATE_GOLDENS`
+  update flow). To support the public toolkit, `dovetail.internal.testing.golden`
+  is compiled into the library (no longer unittest-only) and `dovetail.testing`
   is allowed to import it; `render_tests.d` remains unittest-only.
 - Widget gallery golden `tests/golden/widgets.png` covers built-ins and the
   custom `Swatch`.
@@ -151,5 +151,5 @@ for events. `runApp(root, theme, window, rendererName, vsync)` opens an
   candidates for M6/polish.
 - `RendererRegistry` is explicitly experimental; `App` dependency injection
   of `Platform`/`Renderer` remains the stable path for custom hosts.
-- `dgui` no longer re-exports `dgui.layout` node classes directly to avoid
+- `dovetail` no longer re-exports `dovetail.layout` node classes directly to avoid
   name collisions with widget descriptions; breaking only before 1.0.

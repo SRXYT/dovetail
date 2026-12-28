@@ -29,7 +29,7 @@ for example in examples/*/; do
     fi
 done
 
-if [[ "${DGUI_SMOKE:-0}" == "1" ]]; then
+if [[ "${DOVETAIL_SMOKE:-0}" == "1" ]]; then
     echo "==> hello smoke run (3 frames)"
     (cd examples/hello && ./hello --frames=3)
 fi

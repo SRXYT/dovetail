@@ -1,11 +1,11 @@
 {
 	"name": "myapp",
-	"description": "A dgui desktop application.",
+	"description": "A Dovetail desktop application.",
 	"authors": ["Your Name"],
 	"license": "MIT",
 	"targetType": "executable",
 	"dependencies": {
-		"dgui": { "path": "../path/to/dgui" }
+		"dovetail": { "path": "../path/to/dovetail" }
 	},
 	"sourcePaths": ["source"],
 	"importPaths": ["source"]

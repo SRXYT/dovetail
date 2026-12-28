@@ -1,11 +1,11 @@
 {
-	"name": "dgui-layout-bench",
-	"description": "Layout microbenchmark for dgui (not part of the library).",
+	"name": "dovetail-layout-bench",
+	"description": "Layout microbenchmark for Dovetail (not part of the library).",
 	"authors": ["Liam Pegus"],
 	"license": "MIT",
 	"targetType": "executable",
 	"dependencies": {
-		"dgui": { "path": ".." }
+		"dovetail": { "path": ".." }
 	},
 	"sourcePaths": ["source"],
 	"importPaths": ["source"]

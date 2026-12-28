@@ -1,6 +1,6 @@
-# Contributing to dgui
+# Contributing to Dovetail
 
-Thanks for helping build dgui. This project values clear APIs, thorough tests,
+Thanks for helping build Dovetail. This project values clear APIs, thorough tests,
 good documentation, and long-term maintainability.
 
 ## Ground rules
@@ -19,12 +19,12 @@ good documentation, and long-term maintainability.
 
 ```sh
 brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
-git clone <repository-url> dgui && cd dgui
+git clone <repository-url> dovetail && cd dovetail
 ./scripts/check.sh
 ```
 
 `./scripts/check.sh` runs every quality gate: formatting, lint, unit tests,
-library build, and example build. Set `DGUI_SMOKE=1` to also launch the hello
+library build, and example build. Set `DOVETAIL_SMOKE=1` to also launch the hello
 window for three frames.
 
 ## Making a change
@@ -52,11 +52,11 @@ window for three frames.
 - **Warnings are errors** (`-w` is enabled for the library and examples).
 - **Attributes:** pure-D modules start with `@safe:`; layout and render hot
   paths are `@nogc` where the roadmap requires. Keep unsafe code (C interop)
-  inside `dgui.internal.c.*`, `dgui.platform.*`, and renderer backends.
+  inside `dovetail.internal.c.*`, `dovetail.platform.*`, and renderer backends.
 - **Module dependencies:** follow the layering rules in
   [docs/architecture.md](docs/architecture.md). Architecture tests enforce
   them from M1.
-- **C interop:** use the ImportC modules under `src/dgui/internal/c/`; never
+- **C interop:** use the ImportC modules under `src/dovetail/internal/c/`; never
   add third-party D binding packages (see
   [ADR 0002](docs/decisions/0002-importc-binding-strategy.md)), never expose
   C types publicly.
@@ -76,7 +76,7 @@ Every change needs tests appropriate to its risk:
 - New pure-D logic: `unittest` blocks in the module (or an adjacent test
   module) covering normal, boundary, and error cases.
 - Layout/widget behavior: exact rect assertions and headless widget tests
-  (from M5 via `dgui.testing`).
+  (from M5 via `dovetail.testing`).
 - Rendering: golden-image tests with documented tolerance and the
   `--update-goldens` workflow (from M4).
 - Bug fixes: a regression test that fails before the fix and passes after.
@@ -104,8 +104,8 @@ Generated code is held to the same standards as hand-written code.
 
 ## Releases and compatibility
 
-While dgui is pre-1.0, the public API may change between minor versions.
-After 1.0, dgui follows Semantic Versioning: public API removals require a
+While Dovetail is pre-1.0, the public API may change between minor versions.
+After 1.0, Dovetail follows Semantic Versioning: public API removals require a
 deprecation cycle (`deprecated` attribute + changelog + migration note).
 The compiler baseline and Tier 1 platform are documented in the README and
 may only be raised deliberately, with a changelog note.

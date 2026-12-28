@@ -23,7 +23,7 @@
 - **File dialogs/drop:** `SdlPlatform` wraps `SDL_ShowOpenFileDialog`/
   `SDL_ShowSaveFileDialog` with callback context management and filter
   strings; `HeadlessPlatform` queues deterministic results. `SDL_EVENT_DROP_FILE`
-  and `SDL_EVENT_SYSTEM_THEME_CHANGED` are translated. `dgui.resources`
+  and `SDL_EVENT_SYSTEM_THEME_CHANGED` are translated. `dovetail.resources`
   provides `resourcePath` (env override, exe dir, `../Resources`, cwd).
 - **Text editing:** `TextField`/`TextArea` maintain undo/redo snapshot stacks
   (Cmd/Ctrl+Z, Shift+Z/Cmd+Y, context menu), a shared right-click edit menu

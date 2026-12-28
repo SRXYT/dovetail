@@ -1,6 +1,6 @@
 # AGENTS.md
 
-dgui is a modern declarative GUI framework for D (MIT © 2026 Liam Pegus).
+Dovetail is a modern declarative GUI framework for D (MIT © 2026 Liam Pegus).
 This file tells coding agents and AI-assisted contributors the essentials.
 The full rules are in [docs/ai-rules.md](docs/ai-rules.md); read
 [docs/architecture.md](docs/architecture.md) before changing structure.
@@ -30,10 +30,10 @@ third-party D packages.
 
 - Use modern D2 idioms only (`writeln`, `std.algorithm`, `std.range`, `!()`
   templates, UFCS). Format with `dfmt`; `-w` turns warnings into errors.
-- C headers are imported only inside `src/dgui/internal/c/*.d` (ImportC).
+- C headers are imported only inside `src/dovetail/internal/c/*.d` (ImportC).
   Never expose C types in the public API; never import C headers elsewhere.
-- `SDL_*` token-pasting macros are mirrored as documented `dgui*` constants
-  in `dgui.internal.c.sdl` (see `dguiWindowResizable`). When `dgui.internal.c.sdl`
+- `SDL_*` token-pasting macros are mirrored as documented `dovetail*` constants
+  in `dovetail.internal.c.sdl` (see `dovetailWindowResizable`). When `dovetail.internal.c.sdl`
   is imported, C `size_t` shadows D's — use `ulong`/`ptrdiff_t`.
 - Every public declaration needs Ddoc and a test; every behavior change needs
   a `unittest` that fails without it. Tests must be deterministic and headless.
@@ -43,13 +43,13 @@ third-party D packages.
   `docs/decisions/` for significant design decisions.
 - Milestones M0–M6 plus the post-M6 extended widgets/overlays pass are complete; next work is accessibility/IME and other roadmap follow-ups (see `docs/roadmap.md`).
 - Adding a new public module requires a layering rule in
-  `src/dgui/internal/testing/architecture.d`.
+  `src/dovetail/internal/testing/architecture.d`.
 - Golden images live in `tests/golden/`; never hand-edit them. Run
   `./scripts/update-goldens.sh`, inspect the PNG diffs, and commit intentional
   changes. Golden tolerance is 8/255 per channel and 1% pixels. The GPU backend
   must pass the same goldens as Cairo; regenerate goldens only through the
   Cairo reference tests.
-- GPU backend (`dgui.render.gpu`) is a single WGSL pipeline: SDF coverage is
+- GPU backend (`dovetail.render.gpu`) is a single WGSL pipeline: SDF coverage is
   `clamp(0.5 - sdf/fw, 0, 1)` (not smoothstep); glyphs are rasterized at
   physical DPR size into a 2048 R8 atlas; gradients cap at 4 stops. Window
   mode must bind `wgpuDeviceGetNativeMetalDevice` to SDL's CAMetalLayer via
@@ -77,7 +77,7 @@ third-party D packages.
   theme; use `paintHover`/`paintFocusRing` of `RenderElement` and
   `runtime.transition`. Tests run with reduced motion; set
   `tester.runtime.reducedMotion = false` to test an animation.
-- New widget surface (`dgui.controls`, `dgui.overlays`, `dgui.pickers`):
+- New widget surface (`dovetail.controls`, `dovetail.overlays`, `dovetail.pickers`):
   controlled inputs report via callbacks; overlay widgets (`Dialog`,
   `AlertDialog`, `Drawer`, `Toast`) are declarative zero-layout elements that
   mount overlays while present — remove them from state in `onDismiss`/
@@ -98,16 +98,16 @@ third-party D packages.
   share the captured variable, so build each row via a helper method taking
   the index/item as parameters. `CustomWidget` is a layout leaf with
   measure/arrange/paint; compose interactions with built-in widgets.
-- Widget tests live in `src/dgui/internal/testing/widget_tests.d` using
-  `dgui.testing.WidgetTester` (`pumpWidget`, synthetic events, queries,
+- Widget tests live in `src/dovetail/internal/testing/widget_tests.d` using
+  `dovetail.testing.WidgetTester` (`pumpWidget`, synthetic events, queries,
   `expectGolden`).
 
 ## Layout
 
-- `src/dgui/package.d` — public API entry point
-- `src/dgui/internal/c/` — ImportC bindings (internal)
+- `src/dovetail/package.d` — public API entry point
+- `src/dovetail/internal/c/` — ImportC bindings (internal)
 - `examples/hello/` — M0 SDL3 + Cairo spike
-- `src/dgui/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d`, `animation.d`,
+- `src/dovetail/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d`, `animation.d`,
   `image.d`, `render/gpu.d` — UI runtime, widgets, testing, animations, images,
   GPU backend
 - `third_party/wgpu-native/` — vendored wgpu headers/licenses; dylib fetched by script

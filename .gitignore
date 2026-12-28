@@ -1,6 +1,6 @@
 # D / dub build artifacts
 .dub/
-dgui-test-library
+dovetail-test-library
 examples/*/hello
 examples/*/events
 examples/*/render_demo
@@ -10,7 +10,7 @@ examples/*/showcase
 examples/*/editor
 examples/*/*-test-application
 *.app/
-bench/dgui-layout-bench
+bench/dovetail-layout-bench
 *.o
 *.obj
 *.a

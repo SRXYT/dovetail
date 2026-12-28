@@ -6,5 +6,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DC="${DC:-ldc2}"
-DGUI_UPDATE_GOLDENS=1 dub test --compiler="$DC"
+DOVETAIL_UPDATE_GOLDENS=1 dub test --compiler="$DC"
 echo "golden images updated; inspect tests/golden/ and commit intentional changes"

@@ -26,7 +26,7 @@ windows.
   placed there. In `overlay` the window is therefore made immovable while the
   pointer is over such a control.
 - **`overlay` needs AppKit.** SDL3 has no API for full-size content under a
-  transparent title bar. `dgui.internal.c.cocoa` sends the few required
+  transparent title bar. `dovetail.internal.c.cocoa` sends the few required
   Objective-C messages. SDL resets the style after fullscreen, so it is
   reapplied then. Elsewhere `overlay` falls back to `none`.
 
