@@ -171,6 +171,8 @@ fully responsible for everything they submit.
 
 ## Extended widget, overlay, and interaction rules (post-M6)
 
+- Text shown in more than one place or menu needs a `TextController`, kept with
+  the text (ADR 0014). `examples/editor` shows how.
 - Text inputs share `EditableElement` in `dgui.editing`; put anything that does
   not depend on layout there. Elements with one child extend
   `SingleChildElement`.

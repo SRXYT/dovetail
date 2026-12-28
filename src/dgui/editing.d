@@ -44,6 +44,8 @@ abstract class TextInput : Widget
     string delegate(string) formatter;
     /// Optional caption above the box.
     string label;
+    /// Optional access to the selection and history of this input.
+    TextController controller;
 
     /// Creates the shared part of a text input.
     protected this(string value, string placeholder, void delegate(string) onChanged, string key)
@@ -60,6 +62,167 @@ abstract class TextInput : Widget
         if (errorText.length > 0)
             return errorText;
         return validator !is null ? validator(value) : "";
+    }
+}
+
+/// Text positions that are selected; the caret is at `cursor`.
+struct TextSelection
+{
+    /// Where the selection was started.
+    size_t anchor;
+    /// Position of the caret.
+    size_t cursor;
+
+    /// First selected position.
+    @property size_t start() const @safe pure nothrow @nogc
+    {
+        return cursor < anchor ? cursor : anchor;
+    }
+
+    /// Position after the last selected one.
+    @property size_t end() const @safe pure nothrow @nogc
+    {
+        return cursor < anchor ? anchor : cursor;
+    }
+
+    /// True when nothing is selected.
+    @property bool empty() const @safe pure nothrow @nogc
+    {
+        return cursor == anchor;
+    }
+}
+
+/**
+ * Selection, history and editing commands of a `TextField` or `TextArea`, for
+ * menus, search and status bars.
+ *
+ * Keep one per text and assign it to `TextInput.controller`. It remembers the
+ * selection and the undo history while the input is not on screen, so a text
+ * in a background tab comes back as it was left. Attach it to one input at a
+ * time. The commands do nothing while no input is attached, except for
+ * `select` and `focus`, which apply as soon as there is one.
+ */
+final class TextController
+{
+    /// Called after the caret or the selection has moved.
+    void delegate() onSelectionChanged;
+
+    private EditableElement _element;
+    // State while no input is attached.
+    private EditState _saved;
+    private bool _focusRequested;
+
+    /// Current selection.
+    @property TextSelection selection() const
+    {
+        return state.selection;
+    }
+
+    /// Selects from `anchor` to `cursor`, where the caret goes.
+    void select(size_t anchor, size_t cursor)
+    {
+        if (_element !is null)
+        {
+            _element.select(anchor, cursor);
+            return;
+        }
+        _saved.selection = TextSelection(anchor, cursor);
+        if (onSelectionChanged !is null)
+            onSelectionChanged();
+    }
+
+    /// Selects the whole text.
+    void selectAll()
+    {
+        if (_element !is null)
+            _element.selectAll();
+    }
+
+    /// Replaces the selection as if `text` had been typed.
+    void replaceSelection(string text)
+    {
+        if (_element !is null && _element.editable)
+            _element.replaceSelection(text);
+    }
+
+    /// True when `undo` has something to take back.
+    @property bool canUndo() const
+    {
+        return state.undo.length > 0;
+    }
+
+    /// True when `redo` has something to repeat.
+    @property bool canRedo() const
+    {
+        return state.redo.length > 0;
+    }
+
+    /// Takes back the last edit.
+    void undo()
+    {
+        if (_element !is null)
+            _element.undo();
+    }
+
+    /// Repeats the edit that was last taken back.
+    void redo()
+    {
+        if (_element !is null)
+            _element.redo();
+    }
+
+    /// Copies the selection to the clipboard.
+    void copy()
+    {
+        if (_element !is null)
+            _element.copy();
+    }
+
+    /// Moves the selection to the clipboard.
+    void cut()
+    {
+        if (_element !is null)
+            _element.cut();
+    }
+
+    /// Replaces the selection with the clipboard text.
+    void paste()
+    {
+        if (_element !is null)
+            _element.paste();
+    }
+
+    /// Gives the input the keyboard focus.
+    void focus()
+    {
+        if (_element !is null)
+            _element.runtime.focus.requestFocus(_element);
+        else
+            _focusRequested = true;
+    }
+
+    private ref const(EditState) state() const
+    {
+        return _element !is null ? _element._state : _saved;
+    }
+
+    /// Takes over the state of `element`, or gives it the saved one.
+    private void attach(EditableElement element)
+    {
+        assert(_element is null || _element is element,
+                "dgui.editing: a TextController belongs to one input at a time");
+        _element = element;
+        element.restoreState(_saved);
+        _saved = EditState.init;
+        if (_focusRequested)
+            element.runtime.focus.requestFocus(element);
+        _focusRequested = false;
+    }
+
+    private void detach()
+    {
+        _saved = _element._state;
+        _element = null;
     }
 }
 
@@ -126,6 +289,42 @@ package(dgui) void wordRangeAt(string text, size_t index, out size_t start, out 
         start = previousCodepoint(text, start);
     while (end < text.length && isWordChar(text[end]))
         end = nextCodepoint(text, end);
+}
+
+/// Start of the word before `index`.
+package(dgui) size_t previousWord(string text, size_t index) @safe pure nothrow @nogc
+{
+    while (index > 0 && !isWordChar(text[index - 1]))
+        index--;
+    while (index > 0 && isWordChar(text[index - 1]))
+        index--;
+    return index;
+}
+
+/// End of the word after `index`.
+package(dgui) size_t nextWord(string text, size_t index) @safe pure nothrow @nogc
+{
+    while (index < text.length && !isWordChar(text[index]))
+        index++;
+    while (index < text.length && isWordChar(text[index]))
+        index++;
+    return index;
+}
+
+/// Start of the paragraph, the text between two line breaks, at `index`.
+package(dgui) size_t paragraphStart(string text, size_t index) @safe pure nothrow @nogc
+{
+    while (index > 0 && text[index - 1] != '\n')
+        index--;
+    return index;
+}
+
+/// End of the paragraph at `index`, before its line break.
+package(dgui) size_t paragraphEnd(string text, size_t index) @safe pure nothrow @nogc
+{
+    while (index < text.length && text[index] != '\n')
+        index++;
+    return index;
 }
 
 // ---------------------------------------------------------------------------
@@ -282,31 +481,59 @@ private struct CaretBlink
 // Editing
 // ---------------------------------------------------------------------------
 
-/// Text and selection to return to with undo or redo.
-private struct EditSnapshot
+/// One change of the text that can be taken back and repeated. Only the
+/// changed part is kept, so that a long history of a long text stays small.
+private struct EditStep
 {
-    string text;
-    size_t cursor;
-    size_t anchor;
+    /// Where the change starts.
+    size_t start;
+    /// Text that was there before.
+    string removed;
+    /// Text that is there now.
+    string inserted;
+    /// Selection before the change.
+    TextSelection before;
+    /// Caret after the change.
+    size_t cursorAfter;
+    /// Whether typing may still add to this step.
+    bool open;
+
+    /// Adds `next` when both are part of typing the same word.
+    bool merge(EditStep next)
+    {
+        if (!open || !next.open || next.start != start + inserted.length)
+            return false;
+        if (inserted[$ - 1] == ' ' && next.inserted != " ")
+            return false;
+        inserted ~= next.inserted;
+        cursorAfter = next.cursorAfter;
+        return true;
+    }
 }
 
 /// Most undo steps kept per input.
-private enum size_t undoLimit = 100;
+private enum size_t undoLimit = 1000;
+
+/// Everything about an input that outlives its element with a `TextController`.
+private struct EditState
+{
+    /// Text being edited. Ahead of the widget's value until the next rebuild.
+    string text = "";
+    TextSelection selection;
+    EditStep[] undo;
+    EditStep[] redo;
+}
 
 /// Element of a `TextInput`: everything about editing that does not depend on
 /// how the text is laid out.
 package(dgui) abstract class EditableElement : RenderElement
 {
-    // The selection runs between these two; the caret is at `_cursor`.
-    private size_t _cursor;
-    private size_t _anchor;
-    // Text being edited. Ahead of the widget's value until the next rebuild.
-    private string _text = "";
+    private EditState _state;
+    // Controller this element is attached to.
+    private TextController _controller;
     private string _composing = "";
     private bool _focused;
     private bool _selecting;
-    private EditSnapshot[] _undo;
-    private EditSnapshot[] _redo;
     private OverlayHandle _editMenu;
     private CaretBlink _blink;
 
@@ -325,6 +552,18 @@ package(dgui) abstract class EditableElement : RenderElement
     {
         cast(void) ev;
         return false;
+    }
+
+    /// Start of the line on screen that contains the caret.
+    protected size_t lineStart()
+    {
+        return 0;
+    }
+
+    /// End of the line on screen that contains the caret.
+    protected size_t lineEnd()
+    {
+        return text.length;
     }
 
     /// Handles a press on something other than the text.
@@ -357,13 +596,13 @@ package(dgui) abstract class EditableElement : RenderElement
     /// Text being edited.
     protected final @property string text() const
     {
-        return _text;
+        return _state.text;
     }
 
     /// Caret position.
     protected final @property size_t cursor() const
     {
-        return _cursor;
+        return _state.selection.cursor;
     }
 
     /// Text of an unfinished IME composition, shown at the caret.
@@ -381,19 +620,19 @@ package(dgui) abstract class EditableElement : RenderElement
     /// First selected position.
     protected final @property size_t selectionStart() const
     {
-        return _cursor < _anchor ? _cursor : _anchor;
+        return _state.selection.start;
     }
 
     /// Position after the last selected one.
     protected final @property size_t selectionEnd() const
     {
-        return _cursor < _anchor ? _anchor : _cursor;
+        return _state.selection.end;
     }
 
     /// True when any text is selected.
     protected final @property bool hasSelection() const
     {
-        return _cursor != _anchor;
+        return !_state.selection.empty;
     }
 
     /// True when the user may change the text.
@@ -405,7 +644,7 @@ package(dgui) abstract class EditableElement : RenderElement
     /// Whether to paint the caret in this frame.
     protected final bool caretVisible()
     {
-        return _focused && _blink.visible(runtime, _cursor, _text.length);
+        return _focused && _blink.visible(runtime, cursor, text.length);
     }
 
     // Changing text and selection.
@@ -413,34 +652,58 @@ package(dgui) abstract class EditableElement : RenderElement
     /// Moves the caret, extending the selection when `extend` is true.
     protected final void moveTo(size_t index, bool extend)
     {
-        _cursor = clampCodepoint(_text, index);
-        if (!extend)
-            _anchor = _cursor;
-        requestPump();
+        const size_t target = clampCodepoint(text, index);
+        setSelection(TextSelection(extend ? _state.selection.anchor : target, target));
     }
 
     /// Selects from `anchor` to `cursor`, where the caret goes.
     protected final void select(size_t anchor, size_t cursor)
     {
-        _anchor = clampCodepoint(_text, anchor);
-        moveTo(cursor, true);
+        setSelection(TextSelection(clampCodepoint(text, anchor), clampCodepoint(text, cursor)));
+    }
+
+    private void setSelection(TextSelection selection)
+    {
+        // Typing after moving the caret is a new undo step.
+        if (_state.undo.length > 0)
+            _state.undo[$ - 1].open = false;
+        _state.selection = selection;
+        requestPump();
+        if (_controller !is null && _controller.onSelectionChanged !is null)
+            _controller.onSelectionChanged();
     }
 
     /// Replaces the text between two positions and puts the caret after it.
     protected final void replaceRange(size_t start, size_t end, string replacement)
     {
-        string proposed = _text[0 .. start] ~ replacement ~ _text[end .. $];
+        auto step = EditStep(start, text[start .. end].idup, replacement,
+                _state.selection, start + replacement.length);
+        step.open = start == end && replacement.length > 0 && replacement != "\n"
+            && nextCodepoint(replacement, 0) == replacement.length;
+        string proposed = text[0 .. start] ~ replacement ~ text[end .. $];
         if (input.formatter !is null)
-            proposed = input.formatter(proposed);
-        if (proposed != _text)
         {
-            _undo ~= snapshot();
-            if (_undo.length > undoLimit)
-                _undo = _undo[1 .. $];
-            _redo = null;
+            const string formatted = input.formatter(proposed);
+            if (formatted != proposed)
+                step = EditStep(0, text, formatted, _state.selection, step.cursorAfter);
+            proposed = formatted;
         }
-        const size_t caret = start + replacement.length;
-        setText(EditSnapshot(proposed, caret, caret));
+        if (proposed == text)
+        {
+            setText(proposed, TextSelection(step.cursorAfter, step.cursorAfter));
+            return;
+        }
+        auto steps = _state.undo;
+        const bool merged = steps.length > 0 && steps[$ - 1].merge(step);
+        if (!merged)
+            steps ~= step;
+        const bool open = steps[$ - 1].open;
+        _state.undo = steps.length > undoLimit ? steps[1 .. $] : steps;
+        _state.redo = null;
+        setText(proposed, TextSelection(step.cursorAfter, step.cursorAfter));
+        // Moving the caret has ended the step, but this was part of typing.
+        if (_state.undo.length > 0)
+            _state.undo[$ - 1].open = open;
     }
 
     /// Replaces the selection, or inserts at the caret.
@@ -449,43 +712,39 @@ package(dgui) abstract class EditableElement : RenderElement
         replaceRange(selectionStart, selectionEnd, replacement);
     }
 
-    private EditSnapshot snapshot() const
+    private void setText(string next, TextSelection selection)
     {
-        return EditSnapshot(_text, _cursor, _anchor);
-    }
-
-    private void setText(EditSnapshot next)
-    {
-        _text = next.text;
-        select(next.anchor, next.cursor);
+        _state.text = next;
+        select(selection.anchor, selection.cursor);
         if (input.onChanged !is null)
-            input.onChanged(_text);
-    }
-
-    /// Goes one step back in `from`, remembering the current state in `to`.
-    private void restore(ref EditSnapshot[] from, ref EditSnapshot[] to)
-    {
-        if (!editable || from.length == 0)
-            return;
-        to ~= snapshot();
-        const next = from[$ - 1];
-        from = from[0 .. $ - 1];
-        setText(next);
+            input.onChanged(next);
     }
 
     private void undo()
     {
-        restore(_undo, _redo);
+        if (!editable || _state.undo.length == 0)
+            return;
+        const step = _state.undo[$ - 1];
+        _state.undo = _state.undo[0 .. $ - 1];
+        _state.redo ~= step;
+        setText(text[0 .. step.start] ~ step.removed ~ text[step.start + step.inserted.length .. $],
+                step.before);
     }
 
     private void redo()
     {
-        restore(_redo, _undo);
+        if (!editable || _state.redo.length == 0)
+            return;
+        const step = _state.redo[$ - 1];
+        _state.redo = _state.redo[0 .. $ - 1];
+        _state.undo ~= step;
+        setText(text[0 .. step.start] ~ step.inserted ~ text[step.start + step.removed.length .. $],
+                TextSelection(step.cursorAfter, step.cursorAfter));
     }
 
     private void selectAll()
     {
-        select(0, _text.length);
+        select(0, text.length);
     }
 
     private @property bool canCopy() const
@@ -496,7 +755,7 @@ package(dgui) abstract class EditableElement : RenderElement
     private void copy()
     {
         if (canCopy)
-            runtime.setClipboardText(_text[selectionStart .. selectionEnd]);
+            runtime.setClipboardText(text[selectionStart .. selectionEnd]);
     }
 
     private void cut()
@@ -521,10 +780,10 @@ package(dgui) abstract class EditableElement : RenderElement
     {
         if (hasSelection)
             replaceSelection("");
-        else if (target < _cursor)
-            replaceRange(target, _cursor, "");
-        else if (target > _cursor)
-            replaceRange(_cursor, target, "");
+        else if (target < cursor)
+            replaceRange(target, cursor, "");
+        else if (target > cursor)
+            replaceRange(cursor, target, "");
     }
 
     private void showEditMenu(Vec2 position)
@@ -543,14 +802,14 @@ package(dgui) abstract class EditableElement : RenderElement
         if (_editMenu !is null)
             _editMenu.close();
         _editMenu = showMenu(runtime, [
-            PopupMenuItem("Undo", &undo, _undo.length > 0, command ~ "Z"),
-            PopupMenuItem("Redo", &redo, _redo.length > 0, redoKeys),
+            PopupMenuItem("Undo", &undo, _state.undo.length > 0, command ~ "Z"),
+            PopupMenuItem("Redo", &redo, _state.redo.length > 0, redoKeys),
             PopupMenuItem.separator(),
             PopupMenuItem("Cut", &cut, editable && canCopy, command ~ "X"),
             PopupMenuItem("Copy", &copy, canCopy, command ~ "C"),
             PopupMenuItem("Paste", &paste, canPaste, command ~ "V"),
             PopupMenuItem.separator(),
-            PopupMenuItem("Select all", &selectAll, _text.length > 0, command ~ "A"),
+            PopupMenuItem("Select all", &selectAll, text.length > 0, command ~ "A"),
         ], Rect(position.x, position.y, 0, 0), OverlayPlacement.atAnchor);
     }
 
@@ -568,7 +827,7 @@ package(dgui) abstract class EditableElement : RenderElement
 
     @property override string semanticValue() const
     {
-        return _text;
+        return text;
     }
 
     @property override bool semanticEnabled() const
@@ -579,26 +838,62 @@ package(dgui) abstract class EditableElement : RenderElement
     override void mount(UiRuntime runtime, Element parent)
     {
         super.mount(runtime, parent);
-        _text = input.value;
-        _cursor = _anchor = _text.length;
+        startOver();
+        updateController();
+    }
+
+    /// Begins with the widget's text, no history, and the caret at the end.
+    private void startOver()
+    {
+        _state = EditState(input.value);
+        _state.selection = TextSelection(text.length, text.length);
+    }
+
+    /// Attaches to the controller of the current widget.
+    private void updateController()
+    {
+        auto next = (cast(TextInput) widget).controller;
+        if (next is _controller)
+            return;
+        if (_controller !is null)
+        {
+            // It keeps the state; this element goes on with another text.
+            _controller.detach();
+            startOver();
+        }
+        _controller = next;
+        if (next !is null)
+            next.attach(this);
+    }
+
+    /// Continues with a saved selection, and with its history if it belongs to
+    /// the current text.
+    private void restoreState(EditState saved)
+    {
+        if (saved.text == text)
+            _state = saved;
+        _state.selection = TextSelection(clampCodepoint(text,
+                saved.selection.anchor), clampCodepoint(text, saved.selection.cursor));
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        const string next = input.value;
         _composing = "";
-        if (next == _text)
-            return;
-        // The application replaced the text, so the history no longer fits.
-        // A caret at the end stays there.
-        _undo = null;
-        _redo = null;
-        if (_cursor == _text.length && !hasSelection)
-            _cursor = _anchor = next.length;
-        _text = next;
-        _cursor = clampCodepoint(_text, _cursor);
-        _anchor = clampCodepoint(_text, _anchor);
+        if (input.controller !is _controller)
+            updateController();
+        else if (input.value != text)
+            replaceValue(input.value);
+    }
+
+    /// Takes over a text from the application. The history no longer fits it.
+    /// A caret at the end stays there.
+    private void replaceValue(string next)
+    {
+        const bool atEnd = cursor == text.length && !hasSelection;
+        const old = atEnd ? TextSelection(next.length, next.length) : _state.selection;
+        _state = EditState(next);
+        select(old.anchor, old.cursor);
     }
 
     override void unmount()
@@ -606,6 +901,9 @@ package(dgui) abstract class EditableElement : RenderElement
         if (_editMenu !is null)
             _editMenu.close();
         _editMenu = null;
+        if (_controller !is null)
+            _controller.detach();
+        _controller = null;
         super.unmount();
     }
 
@@ -640,11 +938,11 @@ package(dgui) abstract class EditableElement : RenderElement
         if (ev.clickCount == 2)
         {
             size_t start, end;
-            wordRangeAt(_text, _cursor, start, end);
+            wordRangeAt(text, cursor, start, end);
             select(start, end);
         }
         else if (ev.clickCount >= 3)
-            selectAll();
+            select(paragraphStart(text, cursor), paragraphEnd(text, cursor));
         _selecting = true;
         return true;
     }
@@ -681,27 +979,44 @@ package(dgui) abstract class EditableElement : RenderElement
         if (handleKey(ev))
             return true;
         const bool extend = ev.modifiers.shift;
+        const bool plain = !(ev.modifiers.meta || ev.modifiers.alt || ev.modifiers.ctrl);
         switch (ev.key)
         {
         case Key.backspace:
         case Key.deleteKey:
             if (!editable)
                 return false;
-            deleteTo(ev.key == Key.backspace ? previousCodepoint(_text,
-                    _cursor) : nextCodepoint(_text, _cursor));
+            deleteTo(horizontalTarget(ev.key == Key.deleteKey, ev));
             return true;
         case Key.left:
-            // Without Shift, a selection collapses to the side of the key.
-            moveTo(hasSelection && !extend ? selectionStart
-                    : previousCodepoint(_text, _cursor), extend);
-            return true;
         case Key.right:
-            moveTo(hasSelection && !extend ? selectionEnd
-                    : nextCodepoint(_text, _cursor), extend);
+            const bool forward = ev.key == Key.right;
+            // Without Shift, a selection collapses to the side of the key.
+            if (hasSelection && !extend && plain)
+                moveTo(forward ? selectionEnd : selectionStart, false);
+            else
+                moveTo(horizontalTarget(forward, ev), extend);
+            return true;
+        case Key.home:
+            moveTo(ev.modifiers.ctrl ? 0 : lineStart(), extend);
+            return true;
+        case Key.end:
+            moveTo(ev.modifiers.ctrl ? text.length : lineEnd(), extend);
             return true;
         default:
             return false;
         }
+    }
+
+    /// Where a horizontal key leads: one character on, one word with Option or
+    /// Control, or to the end of the line with Command.
+    private size_t horizontalTarget(bool forward, KeyEvent ev)
+    {
+        if (ev.modifiers.meta)
+            return forward ? lineEnd() : lineStart();
+        if (ev.modifiers.alt || ev.modifiers.ctrl)
+            return forward ? nextWord(text, cursor) : previousWord(text, cursor);
+        return forward ? nextCodepoint(text, cursor) : previousCodepoint(text, cursor);
     }
 
     /// Handles a key pressed together with Command or Control.
@@ -729,6 +1044,16 @@ package(dgui) abstract class EditableElement : RenderElement
             return true;
         case Key.y:
             redo();
+            return true;
+        case Key.up:
+            if (!ev.modifiers.meta)
+                return false;
+            moveTo(0, ev.modifiers.shift);
+            return true;
+        case Key.down:
+            if (!ev.modifiers.meta)
+                return false;
+            moveTo(text.length, ev.modifiers.shift);
             return true;
         default:
             return false;
@@ -784,6 +1109,10 @@ unittest
     assert(start == 5 && end == 6, "punctuation is selected alone");
     wordRangeAt(text, text.length, start, end);
     assert(start + 1 == text.length && end == text.length);
+
+    assert(previousWord("ab, cd", 6) == 4 && previousWord("ab, cd", 4) == 0);
+    assert(nextWord("ab, cd", 0) == 2 && nextWord("ab, cd", 2) == 6);
+    assert(paragraphStart("a\nbc\nd", 3) == 2 && paragraphEnd("a\nbc\nd", 3) == 4);
 
     // The searches agree with trying every position.
     auto style = TextStyle.make(FontFace.load("tests/fonts/DejaVuSans.ttf"), 14);

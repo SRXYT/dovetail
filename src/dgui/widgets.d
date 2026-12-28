@@ -41,6 +41,8 @@ enum ButtonStyle
     secondary,
     /// Text without a background until hovered.
     ghost,
+    /// Like `ghost` in the normal text color, for menus and toolbars.
+    plain,
     /// Filled button for destructive actions.
     danger,
 }
@@ -655,6 +657,11 @@ final class Button : Widget
     IconName icon;
     /// Shows a spinner instead of the icon and ignores clicks.
     bool loading;
+    /// Leaves the focus where it is when clicked. For toolbars and menus, whose
+    /// commands apply to what has the focus.
+    bool keepsFocus;
+    /// Gets the focus when the dialog it is in opens, so Enter activates it.
+    bool autofocus;
     /// Requested label weight resolved through the theme's font book.
     FontWeight weight;
     /// Requested label slant resolved through the theme's font book.
@@ -1458,6 +1465,16 @@ private final class ButtonElement : RenderElement
         super(widget);
     }
 
+    @property override bool focusesOnPress() const
+    {
+        return !(cast(Button) widget).keepsFocus;
+    }
+
+    @property override bool autofocus() const
+    {
+        return (cast(Button) widget).autofocus;
+    }
+
     @property override bool canFocus() const
     {
         return (cast(Button) widget).onClick !is null;
@@ -1524,7 +1541,7 @@ private final class ButtonElement : RenderElement
                 list.strokeRoundedRect(rect, radius,
                         Paint.solid(colors.outline.withAlpha(0.7f)), 1);
             }
-            else if (enabled)
+            else if (enabled && w.style == ButtonStyle.ghost)
                 textColor = colors.primary;
             if (active)
                 paintHover(list, theme, rect, radius);

@@ -699,6 +699,76 @@ final class PopupMenu
     }
 }
 
+/// Button that opens a menu below itself.
+final class MenuButton : Widget
+{
+    /// Button text.
+    string label;
+    /// Returns the entries; called each time the menu opens.
+    PopupMenuItem[]delegate() items;
+    /// Optional icon before the label; alone when the label is empty.
+    IconName icon;
+    /// Visual style of the button.
+    ButtonStyle style = ButtonStyle.plain;
+    /// Height and padding of the button.
+    ButtonSize size = ButtonSize.small;
+
+    /// Creates a menu button.
+    this(string label, PopupMenuItem[]delegate() items, string key = "")
+    {
+        assert(items !is null, "dgui.overlays: MenuButton requires items");
+        super(key);
+        this.label = label;
+        this.items = items;
+    }
+
+    /// Creates the menu button element.
+    override Element createElement()
+    {
+        return new MenuButtonElement(this);
+    }
+}
+
+private final class MenuButtonElement : SingleChildElement
+{
+    private OverlayHandle _handle;
+
+    this(MenuButton widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget childWidget()
+    {
+        auto w = cast(MenuButton) widget;
+        auto button = new Button(w.label, &open, w.style);
+        button.icon = w.icon;
+        button.size = w.size;
+        button.keepsFocus = true;
+        return button;
+    }
+
+    private void open()
+    {
+        close();
+        _handle = showMenu(runtime, (cast(MenuButton) widget).items(), bounds,
+                OverlayPlacement.belowAnchor);
+    }
+
+    private void close()
+    {
+        if (_handle !is null)
+            _handle.close();
+        _handle = null;
+    }
+
+    override void unmount()
+    {
+        close();
+        super.unmount();
+    }
+}
+
 /// Button that opens a popup list of string options and reports selections.
 final class DropdownButton : Widget
 {

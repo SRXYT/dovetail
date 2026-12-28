@@ -199,6 +199,12 @@ enum Key
     y,
     /// Letter Z.
     z,
+    /// Digit 0 of the main block.
+    digit0,
+    /// Minus.
+    minus,
+    /// Equals sign, which is also the key for plus on US keyboards.
+    equal,
 }
 
 /// Kind of key transition.

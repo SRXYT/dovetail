@@ -1303,13 +1303,14 @@ version (unittest)
         tester.pump();
         assert(host.value.value == "X world\nsecond line",
                 format("double click gave %r", host.value.value));
-        // Triple click selects all; copy/cut/paste.
+        // Triple click selects the line, Cmd+A everything; copy/cut/paste.
         const Modifiers meta = Modifiers(false, false, false, true);
         tester.pointerDown(Vec2(bounds.x + 20, line1Y), PointerButton.left, 3);
         tester.pointerUp(Vec2(bounds.x + 20, line1Y));
         tester.pump();
         tester.pressKey(Key.c, meta);
-        assert(tester.runtime.clipboardText == "X world\nsecond line");
+        assert(tester.runtime.clipboardText == "X world");
+        tester.pressKey(Key.a, meta);
         tester.pressKey(Key.x, meta);
         tester.pump();
         assert(host.value.value == "");

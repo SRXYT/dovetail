@@ -60,6 +60,7 @@ cd examples/events && dub run --compiler=ldc2    # event-log demo (Esc quits)
 cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
 cd examples/counter && dub run --compiler=ldc2       # declarative counter app
 cd examples/todo && dub run --compiler=ldc2          # todo app (TextField/Checkbox/ScrollView)
+cd examples/editor && dub run --compiler=ldc2 -- README.md   # text editor with tabs and search
 cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug
 cd examples/showcase && dub run --compiler=ldc2  # full interactive dashboard
 cd examples/showcase && dub run --compiler=ldc2 -- --titlebar=none  # app-drawn title bar
@@ -85,6 +86,7 @@ Esc) to exit.
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
 | `examples/counter/`, `examples/todo/` | M5 declarative apps               |
 | `examples/showcase/`            | Full interactive dashboard: all widgets/views, overlays, lists, table, pickers, images, theme/debug |
+| `examples/editor/`      | Text editor: tabs, files, find and replace, menus, themes |
 | `tests/golden/`         | Golden PNG snapshots (`scripts/update-goldens.sh`) |
 | `tests/fonts/`          | DejaVu Sans test-only font + license             |
 | `bench/`                | Layout and render microbenchmarks                |

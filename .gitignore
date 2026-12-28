@@ -7,6 +7,8 @@ examples/*/render_demo
 examples/*/counter
 examples/*/todo
 examples/*/showcase
+examples/*/editor
+examples/*/*-test-application
 *.app/
 bench/dgui-layout-bench
 *.o

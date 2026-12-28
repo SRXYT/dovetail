@@ -130,6 +130,11 @@ final class SdlPlatform : Platform
             throw new PlatformException(message);
         }
 
+        version (OSX)
+        {
+            if (!spec.closeShortcut)
+                cocoa.removeCloseShortcut();
+        }
         _open = true;
         _titleBarStyle = titleBar;
         _resizable = spec.resizable;
@@ -828,6 +833,13 @@ private Key keyFrom(SDL_Keycode code)
         const int offset = cast(int)(code - SDLK_F1);
         return cast(Key)(cast(int) Key.f1 + offset);
     }
+    if (code == SDLK_0 || code == SDLK_KP_0)
+        return Key.digit0;
+    if (code == SDLK_MINUS || code == SDLK_KP_MINUS)
+        return Key.minus;
+    // Keyboards with plus on a key of its own report that instead.
+    if (code == SDLK_EQUALS || code == SDLK_PLUS || code == SDLK_KP_PLUS || code == SDLK_KP_EQUALS)
+        return Key.equal;
     if (code >= SDLK_A && code <= SDLK_Z)
     {
         const int offset = cast(int)(code - SDLK_A);

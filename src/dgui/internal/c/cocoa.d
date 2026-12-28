@@ -145,3 +145,24 @@ bool reducesMotion()
     auto workspace = send!(void*)(objc_getClass("NSWorkspace"), "sharedWorkspace");
     return workspace !is null && send!bool(workspace, "accessibilityDisplayShouldReduceMotion");
 }
+
+/// Takes Cmd+W away from the "Close" item of the application's window menu.
+void removeCloseShortcut()
+{
+    auto application = send!(void*)(objc_getClass("NSApplication"), "sharedApplication");
+    auto menuBar = send!(void*)(application, "mainMenu");
+    if (menuBar is null)
+        return;
+    void* nothing;
+    foreach (i; 0 .. send!ptrdiff_t(menuBar, "numberOfItems"))
+    {
+        auto menu = send!(void*)(send!(void*)(menuBar, "itemAtIndex:", i), "submenu");
+        if (menu is null)
+            continue;
+        const index = send!ptrdiff_t(menu, "indexOfItemWithTarget:andAction:",
+                nothing, sel_registerName("performClose:"));
+        if (index >= 0)
+            send!void(send!(void*)(menu, "itemAtIndex:", index), "setKeyEquivalent:",
+                    send!(void*)(objc_getClass("NSString"), "string"));
+    }
+}

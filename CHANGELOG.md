@@ -10,6 +10,19 @@ and this project adheres to
 
 ### Added
 
+- **Text editor example** (`examples/editor`, `scripts/package-editor.sh`) and
+  what it needs: ADR 0014.
+  - `TextController`: selection, history, clipboard commands and focus of a
+    `TextField` or `TextArea`; `TextSelection`.
+  - `TextArea.lineNumbers`, `fillHeight`, `framed`, `tabText`, `autoIndent`,
+    `font`, `fontSize` and `highlights`.
+  - Word, line and document movement and deletion with Option, Control and
+    Command; undo groups typed words and keeps 1000 steps.
+  - `Button.keepsFocus` for toolbars and `Button.autofocus` for the default
+    button of a dialog.
+  - `MenuButton`; `ButtonStyle.plain`; `WindowSpec.closeShortcut`; `Element.wantsTab`;
+    `Key.digit0`, `minus` and `equal`. Tabs are drawn four spaces wide.
+
 - **Widget polish and motion:** ADR 0012.
   - `ColorScheme.success`/`warning`/`hover`/`pressed`/`focus` and the derived
     `hoverTint`, `pressedTint`, `focusRing`, `raised`, `thumb`, `disabled`;
@@ -146,6 +159,10 @@ and this project adheres to
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
 
+### Changed (text editing)
+
+- A triple click in a `TextArea` selects one line instead of the whole text.
+
 ### Changed (module structure)
 
 - `dgui.controls` is split into `dgui.lists`, `dgui.navigation`, `dgui.forms`
@@ -154,7 +171,7 @@ and this project adheres to
 - `TextField` and `TextArea` share a `TextInput` base class and one editing
   implementation. `TextArea` wraps only edited paragraphs again, shapes only
   visible lines, scrolls with the wheel, takes Page Up/Down and a
-  `controller`, and turns pasted `\r\n` into `\n`.
+  `scrollController`, and turns pasted `\r\n` into `\n`.
 
 ### Fixed (window resizing)
 

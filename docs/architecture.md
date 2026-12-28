@@ -125,7 +125,7 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.forms`                    | Validators, `FormController`, `Form` | Done |
 | `dgui.textarea`                 | `TextArea` and its cached line layout | Done |
 | `dgui.textfield`                | `TextField`, re-exported by `dgui.widgets` | Done |
-| `dgui.editing`                  | `TextInput` base and shared editing: selection, undo, clipboard, IME, input box | Done |
+| `dgui.editing`                  | `TextInput` base, `TextController` and shared editing: selection, undo, clipboard, IME, input box | Done |
 | `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `SearchBox`, `ContextMenuRegion` | Done (post-M6) |
 | `dgui.icons`                    | `IconName`, `drawIcon`, `drawSpinner`: stroked vector icons | Done |
 | `dgui.menus`                    | `Menu`, `MenuRow`, `PopupMenuItem`, `showMenu`: rows shared by every menu | Done |
@@ -134,6 +134,7 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.resources`                | `resourcePath` search (env, exe dir, `../Resources`, cwd) | Done (post-M6) |
 | `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
 | `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
+| `dgui.internal.testing.editor_tests` | `TextController`, undo, movement keys, editor options of `TextArea`, `MenuButton` (unittest only) | Done |
 | `dgui.internal.testing.polish_tests` | Motion, focus, menu, input and feedback tests (unittest only) | Done |
 | `dgui.internal.testing.advanced_tests` | Post-M6 widget/overlay/picker/list/layout/editing tests (unittest only) | Done (post-M6) |
 

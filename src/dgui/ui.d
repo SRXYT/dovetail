@@ -26,7 +26,7 @@ import dgui.render.displaylist : Command, DisplayList;
 import dgui.render.renderer : Renderer;
 import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
-import std.algorithm : max, min;
+import std.algorithm : countUntil, max, min;
 import std.format : format;
 
 /// Semantic role exposed to the accessibility tree.
@@ -354,6 +354,27 @@ abstract class Element
     /// Whether pressing this element's background moves the window when the
     /// application draws its own title bar.
     @property bool isWindowDragArea() const
+    {
+        return false;
+    }
+
+    /// Whether pressing this element with the pointer gives it the focus. When
+    /// false, the focus stays where it is.
+    @property bool focusesOnPress() const
+    {
+        return true;
+    }
+
+    /// Whether this element gets the focus when the overlay it is in opens,
+    /// instead of the first one.
+    @property bool autofocus() const
+    {
+        return false;
+    }
+
+    /// Whether Tab goes to this element while it has the focus, instead of
+    /// moving the focus on.
+    @property bool wantsTab() const
     {
         return false;
     }
@@ -1587,8 +1608,9 @@ final class UiRuntime
         {
             Element[] candidates;
             handle._element.collectFocusable(candidates);
+            const preferred = candidates.countUntil!(element => element.autofocus);
             if (candidates.length > 0)
-                focus.requestFocus(candidates[0]);
+                focus.requestFocus(candidates[preferred < 0 ? 0 : preferred]);
             else if (spec.modal)
                 focus.requestFocus(null);
         }
@@ -2137,7 +2159,8 @@ final class UiRuntime
                 break;
             }
         }
-        focus.requestFocus(focusTarget);
+        if (focusTarget is null || focusTarget.focusesOnPress)
+            focus.requestFocus(focusTarget);
         for (auto element = target; element !is null; element = element.parent)
         {
             if (element.onPointerDown(ev))
@@ -2307,7 +2330,9 @@ final class UiRuntime
                 }
             }
         }
-        if (ev.action != KeyAction.release && ev.key == Key.tab)
+        const bool tabWanted = focus.focused !is null && focus.focused.wantsTab
+            && acceptsKeyboard(focus.focused);
+        if (ev.action != KeyAction.release && ev.key == Key.tab && !tabWanted)
         {
             focus.focusNextIn(focusRoots(), ev.modifiers.shift);
             return;

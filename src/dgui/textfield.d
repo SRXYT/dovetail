@@ -299,12 +299,6 @@ private final class TextFieldElement : EditableElement
             if (field.onSubmitted !is null)
                 field.onSubmitted(text);
             return true;
-        case Key.home:
-            moveTo(0, ev.modifiers.shift);
-            return true;
-        case Key.end:
-            moveTo(text.length, ev.modifiers.shift);
-            return true;
         default:
             return false;
         }

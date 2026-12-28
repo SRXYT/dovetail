@@ -6,26 +6,39 @@
  */
 module dgui.textarea;
 
-import dgui.color : Paint;
+import dgui.color : Color, Paint;
 import dgui.editing;
 import dgui.events : Key, KeyEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
 import dgui.platform : CursorShape;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : shapeText, TextStyle;
+import dgui.text : FontFace, shapeText, TextStyle;
 import dgui.theme : TextRole, Theme;
 import dgui.ui : Element, SemanticRole;
 import dgui.widgets : ScrollController;
-import std.algorithm : clamp, max, min;
+import std.algorithm : clamp, count, max, min;
 import std.array : replace;
-import std.string : indexOf, lastIndexOf;
+import std.conv : to;
+import std.string : indexOf, lastIndexOf, representation;
+
+/// A range of byte offsets in a text.
+struct TextRange
+{
+    /// First position.
+    size_t start;
+    /// Position after the last one.
+    size_t end;
+}
 
 /**
  * Multiline editable text with selection, clipboard shortcuts, undo, and
  * validation error/helper captions. Enter starts a new line and long lines
  * wrap. Text taller than `maxHeight` scrolls with the wheel and follows the
  * caret.
+ *
+ * For an editor that takes up a whole pane, set `fillHeight`, `lineNumbers`
+ * and `tabText`, and turn off `framed`.
  */
 final class TextArea : TextInput
 {
@@ -34,7 +47,24 @@ final class TextArea : TextInput
     /// Maximum box height in logical pixels (content scrolls inside).
     double maxHeight;
     /// Optional external scroll state, for example for a `Scrollbar`.
-    ScrollController controller;
+    ScrollController scrollController;
+    /// Takes all the height there is instead of the height of the text.
+    bool fillHeight;
+    /// Draws the background and border of an input box.
+    bool framed = true;
+    /// Numbers the lines and marks the one with the caret.
+    bool lineNumbers;
+    /// Text inserted by the Tab key. Empty, the default, leaves Tab to moving
+    /// the focus.
+    string tabText;
+    /// Starts new lines with the spaces and tabs of the line above.
+    bool autoIndent;
+    /// Font of the text; null uses that of the theme.
+    FontFace font;
+    /// Font size of the text; 0 uses that of the theme.
+    double fontSize = 0;
+    /// Ranges to mark, for example search results, from first to last.
+    TextRange[] highlights;
 
     /// Creates a text area.
     this(string value = "", string placeholder = "", void delegate(string) onChanged = null,
@@ -59,6 +89,8 @@ private struct VisualLine
 {
     size_t start;
     size_t end;
+    /// Index of the paragraph this line is part of.
+    size_t paragraph;
 }
 
 /**
@@ -101,7 +133,7 @@ private struct LineLayout
         else
         {
             _text = text;
-            _lines = wrap(0, text.length);
+            _lines = wrap(0, text.length, 0);
         }
     }
 
@@ -153,33 +185,39 @@ private struct LineLayout
         while (last < _lines.length && _lines[last].start <= oldEnd)
             last++;
 
+        const size_t oldLast = _lines[last - 1].paragraph;
+        const size_t paragraph = _lines[first].paragraph;
         _text = text;
+        auto changed = wrap(start, text.length - unchanged, paragraph);
         auto after = _lines[last .. $].dup;
         const ptrdiff_t shift = cast(ptrdiff_t) text.length - cast(ptrdiff_t) old.length;
         foreach (ref line; after)
         {
             line.start += shift;
             line.end += shift;
+            line.paragraph += changed[$ - 1].paragraph - oldLast;
         }
-        _lines = _lines[0 .. first] ~ wrap(start, text.length - unchanged) ~ after;
+        _lines = _lines[0 .. first] ~ changed ~ after;
     }
 
-    /// Wraps the paragraphs between two paragraph boundaries.
-    private VisualLine[] wrap(size_t start, size_t end) @safe
+    /// Wraps the paragraphs between two paragraph boundaries. The first one
+    /// has the index `paragraph`.
+    private VisualLine[] wrap(size_t start, size_t end, size_t paragraph) @safe
     {
         VisualLine[] result;
         while (true)
         {
             const ptrdiff_t lineBreak = _text[start .. end].indexOf('\n');
             const size_t paragraphEnd = lineBreak < 0 ? end : start + lineBreak;
-            wrapParagraph(start, paragraphEnd, result);
+            wrapParagraph(start, paragraphEnd, paragraph, result);
             if (lineBreak < 0)
                 return result;
             start = paragraphEnd + 1;
+            paragraph++;
         }
     }
 
-    private void wrapParagraph(size_t start, size_t end, ref VisualLine[] result) @safe
+    private void wrapParagraph(size_t start, size_t end, size_t paragraph, ref VisualLine[] result) @safe
     {
         do
         {
@@ -191,7 +229,7 @@ private struct LineLayout
                 const size_t afterSpace = rest[0 .. length].lastIndexOf(' ') + 1;
                 length = afterSpace > 0 ? afterSpace : max(length, nextCodepoint(rest, 0));
             }
-            result ~= VisualLine(start, start + length);
+            result ~= VisualLine(start, start + length, paragraph);
             start += length;
         }
         while (start < end);
@@ -202,6 +240,8 @@ private struct LineLayout
 private enum double insetX = 12;
 /// ditto
 private enum double insetY = 10;
+/// Space between the line numbers and the text.
+private enum double gutterGap = 16;
 
 private final class TextAreaNode : LayoutNode
 {
@@ -222,7 +262,11 @@ private final class TextAreaNode : LayoutNode
         const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : 260;
         captions = InputCaptions(_owner.area, _theme, width);
         _owner.updateLines(width);
-        boxHeight = clamp(_owner.contentHeight + 2 * insetY + 4, area.minHeight, area.maxHeight);
+        const double available = constraints.maxHeight - captions.above - captions.below;
+        if (area.fillHeight && available != double.infinity)
+            boxHeight = max(0, available);
+        else
+            boxHeight = clamp(_owner.contentHeight + 2 * insetY + 4, area.minHeight, area.maxHeight);
         return constraints.constrain(Size(width, captions.above + boxHeight + captions.below));
     }
 
@@ -242,6 +286,11 @@ private final class TextAreaElement : EditableElement
 {
     private LineLayout _layout;
     private double _lineHeight = 0;
+    // Width of the line numbers with the gap after them, or 0.
+    private double _gutter = 0;
+    // Text whose paragraphs were counted last, and their number.
+    private string _countedText;
+    private size_t _paragraphs = 1;
     // Used unless the widget brings a controller.
     private ScrollController _ownScroll;
     // Caret and text length for which the view was last scrolled to the caret.
@@ -266,12 +315,17 @@ private final class TextAreaElement : EditableElement
 
     private @property ScrollController scroll()
     {
-        return area.controller !is null ? area.controller : _ownScroll;
+        return area.scrollController !is null ? area.scrollController : _ownScroll;
     }
 
     @property override SemanticRole semanticRole() const
     {
         return SemanticRole.textArea;
+    }
+
+    @property override bool wantsTab() const
+    {
+        return area.tabText.length > 0 && editable;
     }
 
     override protected string normalizeInput(string input)
@@ -289,7 +343,12 @@ private final class TextAreaElement : EditableElement
 
     private TextStyle textStyle()
     {
-        return runtime.theme.textStyle(TextRole.body);
+        auto style = runtime.theme.textStyle(TextRole.body);
+        if (area.font !is null)
+            style.font = (cast(TextArea) widget).font;
+        if (area.fontSize > 0)
+            style.size = area.fontSize;
+        return style;
     }
 
     /// Wraps the text for a box of `width`.
@@ -297,7 +356,20 @@ private final class TextAreaElement : EditableElement
     {
         auto style = textStyle();
         _lineHeight = style.font.lineHeight(style.size);
-        _layout.update(text, style, max(1, width - 2 * insetX));
+        _gutter = area.lineNumbers ? gutterWidth(style) : 0;
+        _layout.update(text, style, max(1, width - 2 * insetX - _gutter));
+    }
+
+    /// Width for the largest line number, with room for at least three digits.
+    private double gutterWidth(TextStyle style)
+    {
+        if (text !is _countedText)
+        {
+            _countedText = text;
+            _paragraphs = 1 + text.representation.count('\n');
+        }
+        const size_t digits = max(3, _paragraphs.to!string.length);
+        return digits * prefixWidth(style, "0", 1) + gutterGap;
     }
 
     private @property double contentHeight() const
@@ -309,7 +381,8 @@ private final class TextAreaElement : EditableElement
     private Rect textRect()
     {
         const box = node.box;
-        return Rect(box.x + insetX, box.y + insetY, box.width - 2 * insetX, box.height - 2 * insetY);
+        const double left = insetX + _gutter;
+        return Rect(box.x + left, box.y + insetY, box.width - left - insetX, box.height - 2 * insetY);
     }
 
     /// Lines that belong to the current text, which may be newer than the layout.
@@ -343,7 +416,12 @@ private final class TextAreaElement : EditableElement
         {
         case Key.enter:
             if (editable)
-                replaceSelection("\n");
+                replaceSelection("\n" ~ (area.autoIndent ? indentation() : ""));
+            return true;
+        case Key.tab:
+            // Shift+Tab has nothing to insert.
+            if (editable && !extend)
+                replaceSelection(area.tabText);
             return true;
         case Key.up:
             moveLines(-1, extend);
@@ -357,15 +435,29 @@ private final class TextAreaElement : EditableElement
         case Key.pageDown:
             moveLines(linesPerPage, extend);
             return true;
-        case Key.home:
-            moveTo(currentLine().start, extend);
-            return true;
-        case Key.end:
-            moveTo(currentLine().end, extend);
-            return true;
         default:
             return false;
         }
+    }
+
+    override protected size_t lineStart()
+    {
+        return currentLine().start;
+    }
+
+    override protected size_t lineEnd()
+    {
+        return currentLine().end;
+    }
+
+    /// Spaces and tabs before the caret at the start of its paragraph.
+    private string indentation()
+    {
+        const size_t start = paragraphStart(text, selectionStart);
+        size_t end = start;
+        while (end < selectionStart && (text[end] == ' ' || text[end] == '\t'))
+            end++;
+        return text[start .. end];
     }
 
     private VisualLine currentLine()
@@ -423,13 +515,16 @@ private final class TextAreaElement : EditableElement
     {
         const box = node.box;
         node.captions.paint(list, theme, box);
-        paintInputBox(list, theme, box, area.readOnly, node.captions.isError,
-                focused, hoverAmount);
+        if (area.framed)
+            paintInputBox(list, theme, box, area.readOnly,
+                    node.captions.isError, focused, hoverAmount);
+        updateLines(bounds.width);
         const rect = textRect();
         if (rect.width <= 0 || rect.height <= 0)
             return;
-        updateLines(bounds.width);
         updateScroll(rect.height);
+        if (area.lineNumbers)
+            paintLineNumbers(list, theme, rect);
         list.pushClipRect(rect);
         paintLines(list, theme, rect);
         paintCaret(list, theme, rect);
@@ -441,7 +536,8 @@ private final class TextAreaElement : EditableElement
         return rect.y + index * _lineHeight - scroll.offset;
     }
 
-    /// Paints the visible lines with their selection, or the placeholder.
+    /// Paints the visible lines with their selection, or the placeholder. With a
+    /// controller, commands elsewhere act on the selection, so it always shows.
     private void paintLines(ref DisplayList list, Theme theme, Rect rect)
     {
         auto style = textStyle();
@@ -449,27 +545,88 @@ private final class TextAreaElement : EditableElement
             list.drawText(shapeText(style, area.placeholder, rect.width),
                     Vec2(rect.x, rect.y),
                     Paint.solid(theme.colors.onSurfaceVariant.withAlpha(0.7f)));
-        const size_t first = cast(size_t)(scroll.offset / _lineHeight);
-        const size_t last = min(_layout.lines.length,
-                cast(size_t)((scroll.offset + rect.height) / _lineHeight) + 1);
+        size_t first, last;
+        visibleLines(rect, first, last);
+        paintHighlights(list, theme, rect, first, last);
         foreach (i; first .. last)
         {
             const double y = lineY(i, rect);
             const string content = _layout.textOf(i);
-            if (focused && hasSelection)
-                paintSelection(list, theme, i, Vec2(rect.x, y));
+            if (hasSelection && (focused || area.controller !is null))
+                paintRange(list, i, TextRange(selectionStart, selectionEnd),
+                        Vec2(rect.x, y), selectionColor(theme));
             if (content.length > 0)
                 list.drawText(shapeText(style, content), Vec2(rect.x, y),
                         Paint.solid(theme.colors.onSurface));
         }
     }
 
-    /// Paints the selected part of line `index`, whose top-left is `origin`.
-    private void paintSelection(ref DisplayList list, Theme theme, size_t index, Vec2 origin)
+    /// Finds the lines that are at least partly inside `rect`.
+    private void visibleLines(Rect rect, out size_t first, out size_t last)
+    {
+        first = cast(size_t)(scroll.offset / _lineHeight);
+        last = min(_layout.lines.length, cast(size_t)((scroll.offset + rect.height) / _lineHeight)
+                + 1);
+    }
+
+    /// Paints the number of each paragraph beside its first line, and a band
+    /// behind the paragraph with the caret.
+    private void paintLineNumbers(ref DisplayList list, Theme theme, Rect rect)
+    {
+        const colors = theme.colors;
+        auto style = textStyle();
+        const size_t current = currentLine().paragraph;
+        const band = Rect(node.box.x, rect.y, node.box.width, rect.height);
+        size_t first, last;
+        visibleLines(rect, first, last);
+        list.pushClipRect(band);
+        foreach (i; first .. last)
+        {
+            const size_t paragraph = _layout.lines[i].paragraph;
+            const double y = lineY(i, rect);
+            if (paragraph == current)
+                list.fillRect(Rect(band.x, y, band.width, _lineHeight),
+                        Paint.solid(colors.onSurface.withAlpha(0.05f)));
+            if (i > 0 && _layout.lines[i - 1].paragraph == paragraph)
+                continue;
+            const number = shapeText(style, (paragraph + 1).to!string);
+            list.drawText(number, Vec2(rect.x - gutterGap - number.width, y),
+                    Paint.solid(paragraph == current ? colors.onSurface
+                        : colors.onSurfaceVariant.withAlpha(0.6f)));
+        }
+        list.popClip();
+    }
+
+    /// Paints the visible part of `TextArea.highlights`.
+    private void paintHighlights(ref DisplayList list, Theme theme, Rect rect,
+            size_t first, size_t last)
+    {
+        if (first >= last)
+            return;
+        const size_t end = _layout.lines[last - 1].end;
+        const color = theme.colors.warning.withAlpha(0.35f);
+        foreach (range; area.highlights)
+        {
+            if (range.end <= _layout.lines[first].start)
+                continue;
+            if (range.start >= end)
+                break;
+            foreach (i; max(first, _layout.lineAt(range.start)) .. last)
+            {
+                if (_layout.lines[i].start >= range.end)
+                    break;
+                paintRange(list, i, range, Vec2(rect.x, lineY(i, rect)), color);
+            }
+        }
+    }
+
+    /// Fills the part of line `index`, whose top-left is `origin`, in `range`.
+    private void paintRange(ref DisplayList list, size_t index, TextRange range,
+            Vec2 origin, Color color)
     {
         const line = _layout.lines[index];
-        const size_t start = max(selectionStart, line.start);
-        const size_t end = min(selectionEnd, line.end);
+        const size_t start = max(range.start, line.start);
+        const size_t end = min(range.end, line.end);
         if (start >= end)
             return;
         auto style = textStyle();
@@ -477,7 +634,7 @@ private final class TextAreaElement : EditableElement
         const double left = prefixWidth(style, content, start - line.start);
         const double right = prefixWidth(style, content, end - line.start);
         list.fillRect(Rect(origin.x + left, origin.y, right - left, _lineHeight),
-                Paint.solid(selectionColor(theme)));
+                Paint.solid(color));
     }
 
     /// Paints the caret and an unfinished IME composition.
@@ -505,7 +662,7 @@ unittest
     assert(layout.lines == [VisualLine(0, 0)]);
     layout.update("a\n\nb", style, 100);
     assert(layout.lines == [
-        VisualLine(0, 1), VisualLine(2, 2), VisualLine(3, 4)
+        VisualLine(0, 1, 0), VisualLine(2, 2, 1), VisualLine(3, 4, 2)
     ]);
     assert(layout.lineAt(1) == 0 && layout.lineAt(2) == 1 && layout.lineAt(4) == 2);
 

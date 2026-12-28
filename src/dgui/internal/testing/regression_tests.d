@@ -594,7 +594,7 @@ unittest
     auto tester = WidgetTester(testTheme(), Size(300, 200));
     string changed;
     auto area = new TextArea(text, "", (string value) { changed = value; }, "area", 96, 150);
-    area.controller = scroll;
+    area.scrollController = scroll;
     tester.pumpWidget(area);
     assert(scroll.offset == scroll.maxOffset && scroll.maxOffset > 0, "the caret is at the end");
     tester.wheel(Vec2(50, 50), Vec2(0, -100));

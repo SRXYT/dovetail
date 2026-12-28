@@ -125,6 +125,9 @@ struct WindowSpec
     /// Who draws the title bar. With `overlay` and `none`, put a
     /// `dgui.titlebar.TitleBar` at the top so the window can be moved.
     TitleBarStyle titleBar = TitleBarStyle.system;
+    /// Whether Cmd+W closes the window (macOS). Turn it off to use the shortcut
+    /// for something else, such as closing a tab.
+    bool closeShortcut = true;
 
     /// Minimum size to apply: never larger than the initial or maximum size.
     Size minimumSize() const @safe pure nothrow @nogc
