@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
+### Fixed
+
+- The README shows its screenshot and note correctly on the DUB registry. The
+  framework itself is unchanged.
+
 ## [0.1.0] - 2026-12-28
 
 The first release. This section covers the project from its start.
@@ -356,5 +363,6 @@ The first release. This section covers the project from its start.
   their chips, the scene centers on resize, and `--screenshot=FILE.png`
   renders an offscreen 2x frame.
 
-[Unreleased]: https://github.com/SRXYT/dovetail/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/SRXYT/dovetail/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/SRXYT/dovetail/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/SRXYT/dovetail/releases/tag/v0.1.0
