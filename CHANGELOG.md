@@ -8,14 +8,18 @@ and this project adheres to
 
 ## [Unreleased]
 
-Nothing has been released yet; this section covers the project from its start.
+## [0.1.0] - 2026-12-28
+
+The first release. This section covers the project from its start.
 
 ### Changed
 
 - **The project is now called Dovetail; it was dgui.** Applications change
   `import dgui` to `import dovetail` and the DUB dependency `dgui` to
-  `dovetail`. The environment variables `DGUI_*` are now `DOVETAIL_*`, and the
-  image library is `libdovetail_stb.a` (run `scripts/build-stb.sh` once).
+  `dovetail`. The environment variables `DGUI_*` are now `DOVETAIL_*`.
+- **Dovetail works as an ordinary DUB package, without setup scripts**; ADR 0015.
+  The image decoder is compiled with the package. The wgpu renderer is optional:
+  applications that use it add `"subConfigurations": { "dovetail": "wgpu" }`.
 - A triple click in a `TextArea` selects one line instead of the whole text.
 - `dovetail.controls` is split into `dovetail.lists`, `dovetail.navigation`, `dovetail.forms`
   and `dovetail.textarea`, and `TextField` moved to `dovetail.textfield`. The old
@@ -163,11 +167,11 @@ Nothing has been released yet; this section covers the project from its start.
   `App` monotonic dt-driven continuous frames only while active;
   `WidgetTester.pump(elapsedSeconds)`.
 - `dovetail.image`: `loadImage`/`decodeImage` PNG/JPEG/BMP decoding via vendored
-  stb_image C shim compiled by `scripts/build-stb.sh` into `libdovetail_stb.a`.
+  stb_image C shim.
 - Debug inspector/overlay: `UiRuntime.setDebugOverlay` summary panel,
   `describeTree()`, `componentBuilds`, `elementCount`; `App`/`runApp`
   `debugOverlay` flag; examples `--debug`.
-- `scripts/fetch-wgpu.sh` (pinned SHA-256 wgpu-native dylib + header install),
+- `scripts/fetch-wgpu.sh` (pinned SHA-256 wgpu-native dylib),
   vendored wgpu headers/licenses under `third_party/wgpu-native/`, and
   `WindowSpec.metal` for Metal-capable SDL windows.
 - Shared headless `scenes.d` builders; `gpu_tests.d` (golden parity for
@@ -352,4 +356,5 @@ Nothing has been released yet; this section covers the project from its start.
   their chips, the scene centers on resize, and `--screenshot=FILE.png`
   renders an offscreen 2x frame.
 
-[Unreleased]: https://github.com/SRXYT/dovetail/commits/main
+[Unreleased]: https://github.com/SRXYT/dovetail/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/SRXYT/dovetail/releases/tag/v0.1.0

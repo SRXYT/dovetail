@@ -1,6 +1,6 @@
 # ADR 0007 — GPU backend (wgpu-native), animations, image decoding, debug overlay (M6)
 
-- Status: Accepted
+- Status: Accepted; setup changed by [ADR 0015](0015-dub-package.md)
 - Date: 2026-12-24
 
 ## Context

@@ -19,6 +19,7 @@ dub test --compiler=ldc2              # unit tests
 (cd examples/todo && dub run --compiler=ldc2)
 (cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug)
 (cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug)
+./scripts/test-package.sh wgpu         # installs the last commit as a package
 (cd bench && dub run -b release --compiler=ldc2)   # layout + render benchmarks
 ./scripts/update-goldens.sh           # only after intentional render changes
 ```
@@ -54,10 +55,12 @@ third-party D packages.
   physical DPR size into a 2048 R8 atlas; gradients cap at 4 stops. Window
   mode must bind `wgpuDeviceGetNativeMetalDevice` to SDL's CAMetalLayer via
   `objc_msgSend("setDevice:")` and retry occluded surface frames.
-- Native libraries: `scripts/fetch-wgpu.sh` (pinned wgpu-native v29, SHA-256
-  verified) and `scripts/build-stb.sh` (compiles vendored stb_image shim) are
-  called by `check.sh`; run them before manual `dub build`. New native deps
-  need THIRD_PARTY_LICENSES + ADR updates.
+- Native libraries: the DUB configuration `wgpu` adds the GPU renderer
+  (version `DovetailWgpu`); the default has only Cairo and must build without
+  wgpu. `scripts/fetch-wgpu.sh` installs the pinned library (SHA-256 verified);
+  `check.sh` runs it. stb_image is compiled by LDC as part of the package.
+  `scripts/test-package.sh` tests an installed package. New native deps need
+  THIRD_PARTY_LICENSES + ADR updates.
 - Animations: create `AnimationController` in constructors, register with
   `context.runtime.animate(controller)` in `build`, use `pump(elapsedSeconds)`
   in tests. Debug overlay: `runtime.setDebugOverlay(true)`,

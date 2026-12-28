@@ -5,11 +5,10 @@ applications; the public API may still change between minor versions. What has
 been built so far is recorded in the [milestone history](milestones.md) and the
 [changelog](../CHANGELOG.md).
 
-## Before a first release
+## Now
 
 - [ ] Self-contained application bundles, so that a packaged app runs on a Mac
       without Homebrew.
-- [ ] A tagged release and a package on the DUB registry.
 
 ## Next
 

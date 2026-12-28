@@ -20,8 +20,6 @@ if [[ -z "$BREW_LIB" || ! -d "$BREW_LIB" ]]; then
     BREW_LIB="/opt/homebrew/lib"
 fi
 
-BREW_INCLUDE="$(dirname "$BREW_LIB")/include/webgpu"
-
 if [[ ! -f "$DEST" || ! -f "$BREW_LIB/libwgpu_native.dylib" ]]; then
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
@@ -35,10 +33,3 @@ if [[ ! -f "$DEST" || ! -f "$BREW_LIB/libwgpu_native.dylib" ]]; then
     cp "$DEST" "$BREW_LIB/libwgpu_native.dylib"
     echo "wgpu-native ${VERSION} dylib installed into ${BREW_LIB}"
 fi
-
-# Headers are vendored in third_party and installed next to the other
-# Homebrew headers so every package (including path-dependency examples)
-# resolves the absolute include path in dub.json.
-mkdir -p "$BREW_INCLUDE"
-cp third_party/wgpu-native/include/webgpu/webgpu.h \
-    third_party/wgpu-native/include/webgpu/wgpu.h "$BREW_INCLUDE/"

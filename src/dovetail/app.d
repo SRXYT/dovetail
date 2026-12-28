@@ -18,12 +18,13 @@ import dovetail.events : FocusPhase;
 import dovetail.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind, WindowSpec;
 import dovetail.platform.sdl : SdlPlatform;
 import dovetail.render.cairo : CairoRenderer;
-import dovetail.render.gpu : GpuRenderer;
 import dovetail.render.renderer : LiveResizeRenderer, Renderer;
 import dovetail.theme : Theme;
 import dovetail.ui : UiRuntime, Widget;
 import std.algorithm : sort;
 import std.format : format;
+
+version (DovetailWgpu) import dovetail.render.gpu : GpuRenderer;
 
 /// Factory for a named renderer backend (experimental registration API).
 alias RendererFactory = Renderer delegate(SdlPlatform platform, bool vsync);
@@ -34,7 +35,7 @@ alias RendererFactory = Renderer delegate(SdlPlatform platform, bool vsync);
  * Backends implement {@link dovetail.render.renderer.Renderer}; register a
  * factory before calling `runApp(..., rendererName)` or construct an
  * {@link App} directly with any platform and renderer. `"cairo"` is
- * registered by default.
+ * registered by default, and `"wgpu"` in the DUB configuration `wgpu`.
  */
 final class RendererRegistry
 {
@@ -43,7 +44,8 @@ final class RendererRegistry
     static this()
     {
         register("cairo", (SdlPlatform platform, bool vsync) => new CairoRenderer(platform, vsync));
-        register("wgpu", (SdlPlatform platform, bool vsync) => new GpuRenderer(platform, vsync));
+        version (DovetailWgpu)
+            register("wgpu", (SdlPlatform platform, bool vsync) => new GpuRenderer(platform, vsync));
     }
 
     /// Registers or replaces the factory for `name`. Both must be valid.
@@ -60,7 +62,13 @@ final class RendererRegistry
     {
         auto factory = name in _factories;
         if (factory is null)
+        {
+            if (name == "wgpu")
+                throw new Exception(
+                        "the wgpu renderer is not built in; add "
+                        ~ `"subConfigurations": { "dovetail": "wgpu" } to dub.json`);
             throw new Exception(format("unknown renderer backend '%s'", name));
+        }
         return (*factory)(platform, vsync);
     }
 
@@ -154,8 +162,11 @@ final class App
         _renderer.endFrame();
         _frames++;
         _lastFrame = MonoTime.currTime;
-        auto gpu = cast(GpuRenderer) _renderer;
-        _frameSkipped = gpu !is null && gpu.frameSkipped;
+        version (DovetailWgpu)
+        {
+            auto gpu = cast(GpuRenderer) _renderer;
+            _frameSkipped = gpu !is null && gpu.frameSkipped;
+        }
         // Surface not yet drawable or occluded: retry shortly.
         if (_frameSkipped)
             runtime.markNeedsPump();

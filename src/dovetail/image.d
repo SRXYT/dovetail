@@ -119,3 +119,20 @@ unittest
         threw = true;
     assert(threw);
 }
+
+unittest
+{
+    import std.base64 : Base64;
+
+    // An 8x8 JPEG in one color; its compression may shift colors slightly.
+    const jpeg = loadImage("tests/images/solid.jpg");
+    assert(jpeg.width == 8 && jpeg.height == 8);
+    foreach (channel, expected; [200, 120, 40, 255])
+        assert(jpeg.rgba[channel] >= expected - 4 && jpeg.rgba[channel] <= expected + 4);
+
+    // A 1x2 BMP, stored from the bottom row up.
+    static immutable bmpData = "Qk0+AAAAAAAAADYAAAAoAAAAAQAAAAIAAAABABgAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAKHjIAAECAwA=";
+    const bmp = decodeImage(Base64.decode(bmpData));
+    assert(bmp.width == 1 && bmp.height == 2);
+    assert(bmp.rgba == [3, 2, 1, 255, 200, 120, 40, 255]);
+}

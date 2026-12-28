@@ -7,6 +7,9 @@
 	"dependencies": {
 		"dovetail": { "path": ".." }
 	},
+	"subConfigurations": {
+		"dovetail": "wgpu"
+	},
 	"sourcePaths": ["source"],
 	"importPaths": ["source"]
 }

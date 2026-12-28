@@ -147,11 +147,16 @@ Or in code:
 runApp(root, theme, WindowSpec("app", 640, 480), "wgpu", /*vsync*/ true, debug);
 ```
 
-One-time setup (also run automatically by `scripts/check.sh`):
+The GPU renderer is optional. Select it in the `dub.json` of the application:
+
+```json
+"subConfigurations": { "dovetail": "wgpu" }
+```
+
+and install its library once (`scripts/check.sh` does so too):
 
 ```sh
 ./scripts/fetch-wgpu.sh   # downloads pinned wgpu-native dylib, verifies sha256
-./scripts/build-stb.sh    # compiles vendored stb_image shim into libdovetail_stb.a
 ```
 
 Notes and limits:

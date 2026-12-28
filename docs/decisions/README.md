@@ -20,3 +20,4 @@ affects the structure, a dependency or the public API in a lasting way.
 | [0012](0012-widget-polish-and-motion.md) | Widget polish, motion and icons |
 | [0013](0013-drawing-during-live-resize.md) | Drawing while the window is resized |
 | [0014](0014-text-editor-support.md) | Support for text editors |
+| [0015](0015-dub-package.md) | Dovetail as a DUB package |

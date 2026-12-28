@@ -7,7 +7,6 @@ DC="${DC:-ldc2}"
 
 # Ensure the pinned wgpu-native dylib is available for the GPU backend.
 scripts/fetch-wgpu.sh
-scripts/build-stb.sh
 
 echo "==> format check (dfmt)"
 scripts/format.sh --check
@@ -18,8 +17,9 @@ dscanner --styleCheck src examples
 echo "==> unit tests (dub test)"
 dub test --compiler="$DC"
 
-echo "==> library build"
+echo "==> library builds (without and with the GPU renderer)"
 dub build --compiler="$DC"
+dub build --config=wgpu --compiler="$DC"
 
 echo "==> example builds"
 for example in examples/*/; do
