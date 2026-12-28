@@ -156,7 +156,44 @@ private final class PulsePanel : Component
     }
 }
 
-/// Root component holding all interactive state for the showcase.
+/// State of one `TapCounter`, kept across parent rebuilds.
+private final class TapCounterState
+{
+    Signal!int taps;
+
+    this()
+    {
+        taps = new Signal!int(0);
+    }
+}
+
+/// Self-contained counter. Its parent creates a new instance on every rebuild;
+/// `BuildContext.state` keeps the taps.
+private final class TapCounter : Component
+{
+    private string _name;
+    private int _parentBuild;
+
+    this(string name, int parentBuild, string key)
+    {
+        super(key);
+        _name = name;
+        _parentBuild = parentBuild;
+    }
+
+    override Widget build(BuildContext context)
+    {
+        auto taps = context.state(() => new TapCounterState()).taps;
+        return new Row([
+            new Button(format("Tap %s", _name), () { taps.value = taps.value + 1; },
+                    ButtonStyle.secondary, "tap"),
+            new Label(format("%d taps · instance %d", taps.value,
+                    _parentBuild), TextRole.caption),
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min);
+    }
+}
+
+/// Root component holding the shared state of the showcase.
 private final class ShowcaseApp : Component
 {
     private FontFace _font;
@@ -195,6 +232,7 @@ private final class ShowcaseApp : Component
     private ScrollController _listScroll;
     private ScrollController _tableScroll;
     private FormController _form;
+    private int _builds;
     private UiRuntime _runtime;
 
     this(FontFace font, Image image, string backend, bool startDark, bool startDebug)
@@ -545,6 +583,18 @@ private final class ShowcaseApp : Component
             MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
     }
 
+    private Widget stateCard(const Theme theme)
+    {
+        return card(theme, "Persistent component state",
+                "Every rebuild of this page creates new counters; context.state keeps their taps.",
+                new Column([
+                    new TapCounter("A", _builds, "counter-a"), new SizedBox(0, 8),
+                    new TapCounter("B", _builds, "counter-b"), new SizedBox(0, 8),
+                    new Label("Change any control above: the instance number moves on, the taps stay.",
+                        TextRole.caption),
+                ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min));
+    }
+
     private Widget inputCard(const Theme theme)
     {
         const colors = theme.colors;
@@ -790,13 +840,14 @@ private final class ShowcaseApp : Component
     override Widget build(BuildContext context)
     {
         _runtime = context.runtime;
+        _builds++;
         const theme = context.theme;
         const bool drawerOpen = _drawerOpen.value;
         const bool dialogOpen = _dialogOpen.value;
         const bool toastVisible = _toastVisible.value;
 
         Widget main = new Column([
-            controlsCard(theme), inputCard(theme), pulseCard(theme),
+            controlsCard(theme), stateCard(theme), inputCard(theme), pulseCard(theme),
             layoutCard(theme), tabsCard(theme), splitCard(theme),
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
         Widget side = sideColumn(theme);

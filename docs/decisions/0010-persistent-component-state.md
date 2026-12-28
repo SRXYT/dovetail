@@ -61,5 +61,6 @@ asking for a second type throws. Signals read inside `factory` are not tracked.
 - State follows element identity: a changed `key` or type starts fresh, and so
   does a virtual-list row that scrolls out of view and back.
 - Component fields still work for a root component, or any instance the parent
-  reuses; the todo and showcase examples keep theirs.
+  reuses; the root components of the todo and showcase examples keep
+  theirs. The showcase has a card that demonstrates the difference.
 - Tests cover parent rebuilds, keyed reorder, key changes, unmount and errors.

@@ -12,7 +12,7 @@ and this project adheres to
 
 - **Persistent component state:** `BuildContext.state(factory)` keeps a
   component's state object across parent rebuilds; ADR 0010. The counter
-  example, app template and cookbook use it.
+  example, app template, cookbook and a new showcase card use it.
 
 - **Accessibility, IME, and animation follow-ups:** `TextEditingEvent`,
   `PlatformEventKind.textEditing`, SDL composition event translation,
