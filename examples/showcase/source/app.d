@@ -1141,6 +1141,8 @@ int main(string[] args)
         theme = Theme.dark(font);
     theme = theme.withColors(matches[0].colors);
     auto window = WindowSpec("dgui — widget showcase", 1160, 820);
+    window.minWidth = 940;
+    window.minHeight = 560;
     window.titleBar = titleBar;
     runApp(new ShowcaseApp(image, backend, matches[0].name, showDebug), theme,
             window, backend, true, showDebug);

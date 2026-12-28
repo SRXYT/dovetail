@@ -47,7 +47,8 @@ MyApp.app/
 ## Window, lifecycle, and files
 
 - `WindowSpec` supports `minWidth/minHeight/maxWidth/maxHeight` and
-  `fullscreen`.
+  `fullscreen`. Set the minimum to the smallest size at which your content
+  still fits; the default is 320 × 240.
 - From a component: `context.runtime.setWindowTitle`,
   `setWindowSize`, `setWindowMinimumSize`, `setWindowMaximumSize`,
   `setWindowFullscreen`.

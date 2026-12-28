@@ -103,6 +103,25 @@ CocoaTitleBarMetrics titleBarMetrics(void* window)
     return metrics;
 }
 
+/// Keeps the contents of a `CALayer` at their size in the top-left corner, so a
+/// frame drawn for the previous window size is not stretched while resizing.
+void pinLayerContents(void* layer)
+{
+    if (layer is null)
+        return;
+    auto gravity = send!(void*)(objc_getClass("NSString"),
+            "stringWithUTF8String:", cast(const(char)*) "topLeft".ptr);
+    send!void(layer, "setContentsGravity:", gravity);
+}
+
+/// Makes a `CAMetalLayer` show new frames in the same screen update as other
+/// changes, such as a new window size.
+void setPresentsWithTransaction(void* layer, bool enabled)
+{
+    if (layer !is null)
+        send!void(layer, "setPresentsWithTransaction:", enabled);
+}
+
 /// Allows or prevents moving `window` with the native title bar.
 void setMovable(void* window, bool movable)
 {

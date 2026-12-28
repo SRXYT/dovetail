@@ -13,6 +13,7 @@ version (unittest)
     import dgui.internal.testing.scenes : testTheme;
     import dgui.render.cairo : CairoRenderer;
     import dgui.testing : WidgetTester;
+    import core.time : Duration, hours;
     import std.conv : to;
 
     /// Component whose `build` is supplied by the test.
@@ -505,4 +506,78 @@ unittest
     initial.value = 6;
     tester.pump();
     assert(builds == 1);
+}
+
+unittest
+{
+    static final class SizeRenderer : Renderer, LiveResizeRenderer
+    {
+        Size[] frames;
+        bool live;
+        void delegate() @safe onFrame;
+
+        void setLiveResize(bool active)
+        {
+            live = active;
+        }
+
+        void beginFrame(Size pixelSize, double devicePixelRatio)
+        {
+            assert(devicePixelRatio == 2);
+            frames ~= pixelSize;
+        }
+
+        void draw(const DisplayList list)
+        {
+            assert(list.commands.length > 0);
+        }
+
+        void endFrame()
+        {
+            if (onFrame !is null)
+                onFrame();
+        }
+
+        uint addImage(int, int, const(ubyte)[])
+        {
+            return 0;
+        }
+
+        void removeImage(uint)
+        {
+        }
+
+        void close()
+        {
+        }
+    }
+
+    // While the user drags a window edge, every size is laid out and drawn.
+    auto platform = new HeadlessPlatform(2.0);
+    platform.open();
+    auto renderer = new SizeRenderer();
+    auto app = new App(new SizedBox(new Label("Hi"), 40, 20), testTheme(), platform, renderer);
+    app.runtime.pump();
+    foreach (size; [Size(500, 400), Size(340, 260)])
+    {
+        platform.resizeLive(size);
+        assert(app.runtime.viewportSize == size && !app.runtime.needsPump);
+        assert(renderer.frames[$ - 1] == Size(size.width * 2, size.height * 2));
+        assert(renderer.live);
+    }
+
+    // The same size reported again does not cost another frame at once.
+    app.liveFrameInterval = 1.hours;
+    app.runtime.markNeedsPump();
+    platform.resizeLive(Size(340, 260));
+    assert(renderer.frames.length == 2 && app.runtime.needsPump);
+    app.liveFrameInterval = Duration.zero;
+    platform.resizeLive(Size(340, 260));
+    assert(renderer.frames.length == 3 && !app.runtime.needsPump);
+
+    // Frames of the event loop wait for the display again.
+    app.runtime.markNeedsPump();
+    renderer.onFrame = () @trusted { app.runtime.quit(); };
+    app.run();
+    assert(renderer.frames.length == 4 && !renderer.live);
 }

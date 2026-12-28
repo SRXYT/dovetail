@@ -146,6 +146,22 @@ and this project adheres to
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
 
+### Fixed (window resizing)
+
+- Content is laid out and drawn while the user drags a window edge, instead of
+  being stretched until the button is released. `Platform` implementations must
+  add `setRedrawHandler`; ADR 0013.
+- Maximizing and restoring by double-clicking the title bar or with
+  `WindowControls` draws every step of the animation.
+- Live resizing is smooth: frames no longer wait for the display, repeated
+  events for one size are drawn once, and on macOS the wgpu backend shows each
+  frame together with the new window size. Custom renderers can implement the
+  optional `LiveResizeRenderer`.
+- Spaces and other blank glyphs were rasterized again in every frame.
+- `vsync: false` had no effect on the wgpu backend.
+- Windows can no longer shrink until nothing fits: `WindowSpec.minWidth` and
+  `minHeight` default to 320 × 240. Set them to 0 for no limit.
+
 ### Changed (widget polish)
 
 - All built-in widgets share hover, pressed and focus painting. Focus rings
