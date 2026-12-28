@@ -109,6 +109,25 @@ and this project adheres to
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
 
+### Fixed (runtime and text-field review)
+
+- A listener that throws inside `batch` no longer stops other signals from
+  being delivered, then or in later batches.
+- A component whose `build` throws is retried on the next pump instead of
+  never updating again; subtrees that fail while mounting are released.
+- State changed during layout or paint now requests another frame.
+- Text and keys no longer reach a focused widget behind a modal overlay.
+- Escape no longer passes through a modal with `dismissOnEscape = false` to
+  dismiss the overlay below it.
+- Pressing a second mouse button no longer interrupts a drag.
+- Switching to another window and back restores the focused widget
+  (`UiRuntime.dispatchWindowFocus`); losing the window cancels a drag.
+- Closing the window runs `onCloseRequest` once instead of twice.
+- Finished scroll, page and toast animations are released.
+- Obscured `TextField`s no longer expose their text through copy, cut or the
+  accessibility tree.
+- `TextField` replaces pasted line breaks with spaces.
+
 ### Fixed (post-M6)
 
 - Debug overlay moved to the bottom-left so it no longer covers the header.

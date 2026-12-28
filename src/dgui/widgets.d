@@ -23,6 +23,7 @@ import dgui.text : FontStyle, FontWeight, ShapedText, shapeText;
 import dgui.theme : TextRole, Theme;
 import dgui.ui : Element, OverlayHandle, OverlayPlacement, OverlaySpec,
     RenderElement, SemanticRole, UiRuntime, Widget;
+import std.array : replace;
 import std.math : PI;
 
 import layout = dgui.layout;
@@ -475,7 +476,7 @@ final class ScrollController
         _animationSubscription = animation.value.listen((double t) {
             offset = from + (target - from) * t;
         });
-        runtime.animate(animation);
+        runtime.animateOnce(animation);
         animation.forward();
     }
 }
@@ -725,7 +726,8 @@ final class TextField : Widget
     string placeholder;
     /// Called with the new text when the user edits the field.
     void delegate(string) onChanged;
-    /// When true the text is rendered as asterisks.
+    /// When true the text is rendered as asterisks, and copy, cut and the
+    /// accessibility value never expose the plain text.
     bool obscure;
     /// When true editing is disabled but selection and copying still work.
     bool readOnly;
@@ -2068,6 +2070,12 @@ private final class TextFieldNode : layout.LayoutNode
     return result;
 }
 
+// Replaces line breaks with spaces: a TextField holds a single line.
+@trusted private string singleLine(string text)
+{
+    return text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ");
+}
+
 @trusted private size_t displayIndexForX(Theme theme, string display, double x)
 {
     auto style = theme.textStyle(TextRole.body);
@@ -2191,7 +2199,7 @@ private final class TextFieldElement : RenderElement
 
     @property override string semanticValue() const
     {
-        return _text;
+        return (cast(TextField) widget).obscure ? obscureText(_text) : _text;
     }
 
     @property override bool semanticEnabled() const
@@ -2325,8 +2333,8 @@ private final class TextFieldElement : RenderElement
             "Undo", "Redo", "Cut", "Copy", "Paste", "Select all"
         ];
         bool[] enabled = [
-            _undo.length > 0, _redo.length > 0, editingAllowed() && hasSelection(),
-            hasSelection(), editingAllowed() && runtime.clipboardText().length > 0,
+            _undo.length > 0, _redo.length > 0, editingAllowed() && copyAllowed(),
+            copyAllowed(), editingAllowed() && runtime.clipboardText().length > 0,
             _text.length > 0
         ];
         void delegate()[] actions = [
@@ -2364,9 +2372,14 @@ private final class TextFieldElement : RenderElement
         return !w.readOnly && w.onChanged !is null;
     }
 
+    private bool copyAllowed() const
+    {
+        return hasSelection() && !(cast(TextField) widget).obscure;
+    }
+
     private void copySelection()
     {
-        if (!hasSelection())
+        if (!copyAllowed())
             return;
         size_t start, end;
         selectionRange(start, end);
@@ -2375,7 +2388,7 @@ private final class TextFieldElement : RenderElement
 
     private void cutSelection()
     {
-        if (!editingAllowed() || !hasSelection())
+        if (!editingAllowed() || !copyAllowed())
             return;
         copySelection();
         size_t start, end;
@@ -2388,7 +2401,7 @@ private final class TextFieldElement : RenderElement
     {
         if (!editingAllowed())
             return;
-        const string clip = runtime.clipboardText();
+        const string clip = singleLine(runtime.clipboardText());
         if (clip.length == 0)
             return;
         size_t start = _cursor;
@@ -2648,6 +2661,7 @@ private final class TextFieldElement : RenderElement
     {
         if (text.length == 0 || !editingAllowed())
             return false;
+        text = singleLine(text);
         _composing = "";
         size_t start = _cursor;
         size_t end = _cursor;

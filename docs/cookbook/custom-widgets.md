@@ -115,6 +115,10 @@ Component rules:
   initializers in the class's shared `.init` template, so
   `private Signal!int count = new Signal!int(0);` would be shared between
   instances.
+- Keep stateful child components as fields created in the parent's constructor,
+  and return the same instance from `build`. Writing `new Child()` in `build`
+  replaces the child, and its state, on every parent rebuild (see
+  [ADR 0010](../decisions/0010-persistent-component-state.md)).
 - In lists, put stable `key`s on the top-level sibling widget so reconciliation
   matches elements by key instead of position, and **build each row in its own
   function call** so callbacks capture that call's parameters. D closures

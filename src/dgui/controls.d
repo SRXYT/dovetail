@@ -2855,7 +2855,7 @@ private final class PageViewElement : RenderElement
             _toPage = next;
             _shownIndex = next;
             _transition = new AnimationController(0.22, Easing.easeOutCubic);
-            runtime.animate(_transition);
+            runtime.animateOnce(_transition);
             _transition.forward();
         }
     }

@@ -560,7 +560,7 @@ private final class ToastElement : RenderElement
         {
             _timer = new AnimationController(w.durationSeconds, Easing.linear);
             _timer.onCompleted = () { dismiss(); };
-            runtime.animate(_timer);
+            runtime.animateOnce(_timer);
             _timer.forward();
         }
     }

@@ -148,8 +148,7 @@ final class App
                             event.textEditing.start, event.textEditing.length);
                     break;
                 case PlatformEventKind.focus:
-                    if (event.focus.phase == FocusPhase.lost)
-                        runtime.focus.clearFocus();
+                    runtime.dispatchWindowFocus(event.focus.phase == FocusPhase.gained);
                     break;
                 case PlatformEventKind.fileDrop:
                     runtime.dispatchFileDrop(event.drop.path);

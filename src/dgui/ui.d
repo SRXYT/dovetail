@@ -17,7 +17,7 @@ import core.time : MonoTime;
 import dgui.animation : AnimationController;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
-    PointerPhase, TextInputEvent, WheelEvent;
+    PointerButton, PointerPhase, TextInputEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
 import dgui.platform : CursorShape, Platform, SystemTheme;
@@ -121,8 +121,13 @@ abstract class Widget
  *
  * Reactive sources (`Signal!T`, `Computed!T`) read during `build` are tracked
  * automatically: when one changes, only this component is marked dirty and
- * rebuilt on the next frame. Components keep any state (for example
- * `Signal!int` fields) across rebuilds.
+ * rebuilt on the next frame.
+ *
+ * State fields (for example `Signal!int`) belong to the component instance.
+ * They survive that component's own rebuilds, but a parent that writes
+ * `new Child()` in its `build` replaces the instance, and its state, whenever
+ * the parent rebuilds. Create stateful children in the parent's constructor
+ * and return the same instance from `build` to keep their state.
  */
 abstract class Component : Widget
 {
@@ -636,6 +641,9 @@ private final class ComponentElement : RenderElement, ReactiveObserver
         if (_building)
             throw new UiException("component rebuild loop detected");
         _dirty = false;
+        // A failed build stays dirty so the next pump retries it.
+        scope (failure)
+            _dirty = true;
         foreach (source; _sources)
             source.detachObserver(this);
         _sources = null;
@@ -915,7 +923,10 @@ final class UiRuntime
     private DisplayList _displayList;
     private ComponentElement[] _dirtyComponents;
     private Element _pointerCapture;
+    private PointerButton _captureButton;
+    private Element _windowFocus;
     private AnimationController[] _animations;
+    private AnimationController[] _transientAnimations;
     private bool _debugOverlay;
     private OverlayHandle[] _overlays;
     private Element[] _hoverChain;
@@ -1003,10 +1014,18 @@ final class UiRuntime
      * Flushes dirty components, rebuilds layout, arranges under loose
      * viewport constraints, and repaints the display list. Draws the theme
      * background first; the widget tree is painted on top.
+     *
+     * State changed during layout or paint requests another pump. When a
+     * component `build` throws, the exception propagates and the component is
+     * retried on the next pump.
      */
     void pump()
     {
         flushDirtyComponents();
+        // Cleared before layout so requests made from here on are kept.
+        _needsPump = false;
+        scope (failure)
+            _needsPump = true;
         _displayList.clear();
         _displayList.fillRect(Rect(0, 0, viewportSize.width,
                 viewportSize.height), Paint.solid(theme.colors.background));
@@ -1023,7 +1042,6 @@ final class UiRuntime
         layoutAndPaintOverlays();
         if (_debugOverlay)
             paintDebugOverlay();
-        _needsPump = false;
     }
 
     /// Current cursor shape requested by the element under the pointer.
@@ -1228,6 +1246,8 @@ final class UiRuntime
             handle._element.collectFocusable(candidates);
             if (candidates.length > 0)
                 focus.requestFocus(candidates[0]);
+            else if (spec.modal)
+                focus.requestFocus(null);
         }
         markNeedsPump();
         return handle;
@@ -1363,10 +1383,31 @@ final class UiRuntime
         markNeedsPump();
     }
 
+    /**
+     * Ticks a single-use `controller` until it finishes or is stopped, then
+     * drops it. Use for controllers created per transition; `animate` keeps
+     * its controllers registered so they can be restarted.
+     */
+    package(dgui) void animateOnce(AnimationController controller)
+    {
+        assert(controller !is null, "dgui.ui: animateOnce requires a controller");
+        _transientAnimations ~= controller;
+        markNeedsPump();
+    }
+
+    /// Internal/test: controllers currently registered with the runtime.
+    package(dgui) @property size_t registeredAnimations() const
+    {
+        return _animations.length + _transientAnimations.length;
+    }
+
     /// True when any registered animation controller is currently running.
     @property bool animationsActive() const
     {
         foreach (controller; _animations)
+            if (controller.isAnimating)
+                return true;
+        foreach (controller; _transientAnimations)
             if (controller.isAnimating)
                 return true;
         return false;
@@ -1381,7 +1422,7 @@ final class UiRuntime
         if (!(dtSeconds > 0))
             return;
         bool ticked;
-        foreach (controller; _animations)
+        foreach (controller; _animations ~ _transientAnimations)
         {
             if (controller.isAnimating)
             {
@@ -1389,6 +1430,11 @@ final class UiRuntime
                 ticked = true;
             }
         }
+        AnimationController[] unfinished;
+        foreach (controller; _transientAnimations)
+            if (controller.isAnimating)
+                unfinished ~= controller;
+        _transientAnimations = unfinished;
         if (ticked)
             markNeedsPump();
     }
@@ -1490,6 +1536,8 @@ final class UiRuntime
         _wheelTarget = null;
         _hoverChain = null;
         _animations = null;
+        _transientAnimations = null;
+        _windowFocus = null;
         _shortcuts = null;
         _platform = null;
         _closeRequested = false;
@@ -1669,6 +1717,7 @@ final class UiRuntime
             if (element.onPointerDown(ev))
             {
                 _pointerCapture = element;
+                _captureButton = ev.button;
                 markNeedsPump();
                 break;
             }
@@ -1676,8 +1725,13 @@ final class UiRuntime
     }
 
     /// Dispatches a pointer event through hit testing, overlays, and pointer capture.
+    /// While an element has captured the pointer, presses and releases of other
+    /// buttons are ignored so they cannot interrupt the gesture.
     void dispatchPointer(PointerEvent ev)
     {
+        if (_pointerCapture !is null && ev.button != _captureButton
+                && (ev.phase == PointerPhase.down || ev.phase == PointerPhase.up))
+            return;
         if (ev.phase == PointerPhase.down || ev.phase == PointerPhase.move)
         {
             _lastPointer = ev.position;
@@ -1833,20 +1887,87 @@ final class UiRuntime
         {
             foreach_reverse (handle; _overlays)
             {
-                if (handle._open && handle._spec.dismissOnEscape && !handle._spec.passthrough)
+                if (!handle._open || handle._spec.passthrough)
+                    continue;
+                if (handle._spec.dismissOnEscape)
                 {
                     dismissOverlay(handle);
                     return;
                 }
+                // A modal that ignores Escape also shields what is below it.
+                if (handle._spec.modal)
+                    break;
             }
         }
         auto focused = focus.focused;
-        if (focused is null)
+        if (focused is null || !acceptsKeyboard(focused))
             return;
         const handled = ev.action == KeyAction.release ? focused.onKeyUp(ev) : focused.onKeyDown(
                 ev);
         if (handled)
             markNeedsPump();
+    }
+
+    /// False when an open modal overlay covers `element`.
+    private bool acceptsKeyboard(Element element)
+    {
+        auto top = element;
+        while (top.parent !is null)
+            top = top.parent;
+        foreach_reverse (handle; _overlays)
+        {
+            if (!handle._open || handle._element is null)
+                continue;
+            if (handle._element is top)
+                return true;
+            if (handle._spec.modal)
+                return false;
+        }
+        return true;
+    }
+
+    /**
+     * Reports that the window gained or lost keyboard focus. Losing it cancels
+     * any pointer gesture and clears the focused element; gaining it back
+     * restores that element.
+     */
+    void dispatchWindowFocus(bool gained)
+    {
+        if (!gained)
+        {
+            if (_pointerCapture !is null)
+            {
+                auto captured = _pointerCapture;
+                _pointerCapture = null;
+                PointerEvent ev;
+                ev.position = _lastPointer;
+                ev.phase = PointerPhase.cancel;
+                captured.onPointerCancel(ev);
+                markNeedsPump();
+            }
+            if (focus.focused !is null)
+                _windowFocus = focus.focused;
+            focus.clearFocus();
+            return;
+        }
+        auto saved = _windowFocus;
+        _windowFocus = null;
+        if (saved is null || !saved.mounted || focus.focused !is null)
+            return;
+        if (acceptsKeyboard(saved))
+        {
+            focus.requestFocus(saved);
+            return;
+        }
+        // A modal opened while the window was inactive: restore on close.
+        foreach (handle; _overlays)
+        {
+            if (handle._open && handle._focusSaved && handle._savedFocus is null)
+            {
+                handle._savedFocus = saved;
+                return;
+            }
+        }
     }
 
     private Element[] focusRoots()
@@ -1935,7 +2056,7 @@ final class UiRuntime
     void dispatchTextEditing(string text, int start = 0, int length = 0)
     {
         auto focused = focus.focused;
-        if (focused is null)
+        if (focused is null || !acceptsKeyboard(focused))
             return;
         if (focused.onTextEditing(text, start, length))
             markNeedsPump();
@@ -1945,7 +2066,7 @@ final class UiRuntime
     void dispatchTextInput(string text)
     {
         auto focused = focus.focused;
-        if (focused is null || text.length == 0)
+        if (focused is null || text.length == 0 || !acceptsKeyboard(focused))
             return;
         if (focused.onTextInput(text))
             markNeedsPump();
@@ -1971,6 +2092,9 @@ final class UiRuntime
     {
         assert(childWidget !is null, "dgui.ui: child widgets must not be null");
         auto element = childWidget.createElement();
+        // Release subscriptions of a subtree whose mount failed halfway.
+        scope (failure)
+            element.unmount();
         element.mount(this, parent);
         return element;
     }
@@ -2001,6 +2125,10 @@ final class UiRuntime
         auto used = new bool[oldChildren.length];
         Element[] result;
         result.reserve(newWidgets.length);
+        Element[] fresh;
+        scope (failure)
+            foreach (element; fresh)
+                element.unmount();
         foreach (newIndex, newWidget; newWidgets)
         {
             assert(newWidget !is null, "dgui.ui: widget lists must not contain null entries");
@@ -2050,7 +2178,8 @@ final class UiRuntime
             }
             else
             {
-                result ~= mountChild(newWidget, parent);
+                fresh ~= mountChild(newWidget, parent);
+                result ~= fresh[$ - 1];
             }
         }
         foreach (i, oldElement; oldChildren)
@@ -2077,8 +2206,19 @@ final class UiRuntime
                 throw new UiException("component rebuild loop detected (100 passes)");
             auto batch = _dirtyComponents;
             _dirtyComponents = null;
-            foreach (element; batch)
+            size_t done;
+            // On failure keep the failed component and the rest queued.
+            scope (failure)
             {
+                foreach (element; batch[done .. $])
+                    element._queued = false;
+                foreach (element; batch[done .. $])
+                    if (element._mounted)
+                        enqueueDirty(element);
+            }
+            foreach (i, element; batch)
+            {
+                done = i;
                 element._queued = false;
                 if (element._mounted && element._dirty)
                     element.rebuildNow();
