@@ -182,3 +182,39 @@ math helpers `daysInMonth`, `weekdayOf`, and `addDays` are public.
 - **Overlay lifecycle**: declarative `Dialog`/`Drawer`/`Toast` widgets close
   when removed from the tree; use `onDismiss`/`onClose` callbacks to update
   state to remove them.
+
+## Custom title bars
+
+Choose who draws the title bar when opening the window, then put a `TitleBar`
+at the top-left of the tree:
+
+```d
+WindowSpec window;
+window.titleBar = TitleBarStyle.overlay;
+
+// In build():
+new Column([
+    new TitleBar(new Row([
+        new Expanded(new Label("My app")),
+        new Button("Share", () { share(); }),
+        new WindowControls(),
+    ])),
+    new Expanded(content),
+], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.max)
+```
+
+| Style     | Native buttons | Use it for                                   |
+| --------- | -------------- | -------------------------------------------- |
+| `system`  | yes            | a standard window (default)                  |
+| `overlay` | yes            | app content in the title bar, native buttons |
+| `none`    | no             | a borderless window that draws everything    |
+
+- Dragging the bar's background moves the window; double-clicking it maximizes
+  or restores a resizable window. Buttons and fields in the bar keep working.
+- `TitleBar` leaves room for the native buttons, except in fullscreen where
+  macOS hides them. `WindowControls` is empty unless the style is `none`, so
+  one tree works for every style.
+- Native buttons keep their position near the top-left corner; they are not
+  centered in a bar taller than the native height (`height: 0` matches it).
+- A custom element can act as a drag area by overriding
+  `Element.isWindowDragArea`.

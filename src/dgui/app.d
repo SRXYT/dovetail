@@ -97,12 +97,12 @@ final class App
         assert(renderer !is null, "dgui.app: App requires a renderer");
         _platform = platform;
         _renderer = renderer;
-        runtime = new UiRuntime(root, theme, platform.logicalSize());
+        runtime = new UiRuntime(root, theme, platform.logicalSize(), platform);
         runtime.renderer = renderer;
-        runtime._platform = platform;
         runtime.setClipboardBackend(() => _platform.clipboardText(), (string text) {
             _platform.setClipboardText(text);
         });
+        platform.setDragAreaTest(&runtime.isWindowDragArea);
         if (debugOverlay)
             runtime.setDebugOverlay(true);
     }

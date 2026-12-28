@@ -62,6 +62,7 @@ cd examples/counter && dub run --compiler=ldc2       # declarative counter app
 cd examples/todo && dub run --compiler=ldc2          # todo app (TextField/Checkbox/ScrollView)
 cd examples/counter && dub run --compiler=ldc2 -- --backend=wgpu --debug
 cd examples/showcase && dub run --compiler=ldc2  # full interactive dashboard
+cd examples/showcase && dub run --compiler=ldc2 -- --titlebar=none  # app-drawn title bar
 cd examples/showcase && dub run --compiler=ldc2 -- --backend=wgpu --debug
 cd bench && dub run -b release --compiler=ldc2   # layout + render + GPU benchmarks
 ```

@@ -29,6 +29,7 @@ public import dgui.resources;
 public import dgui.controls;
 public import dgui.overlays;
 public import dgui.pickers;
+public import dgui.titlebar;
 public import dgui.reactive;
 public import dgui.render.displaylist;
 public import dgui.render.renderer;

@@ -236,7 +236,8 @@ version (unittest)
                 "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
                 "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
                 "dgui.controls", "dgui.overlays", "dgui.pickers", "dgui.resources",
-                "dgui.platform", "dgui.render.displaylist", "dgui.render.renderer"
+                "dgui.titlebar", "dgui.platform", "dgui.render.displaylist",
+                "dgui.render.renderer"
             ];
         case "dgui.geometry":
             return [];
@@ -276,6 +277,12 @@ version (unittest)
                 "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
                 "dgui.platform", "dgui.render.displaylist", "dgui.text",
                 "dgui.theme", "dgui.ui"
+            ];
+        case "dgui.titlebar":
+            return [
+                "dgui.color", "dgui.events", "dgui.geometry", "dgui.layout",
+                "dgui.platform", "dgui.render.displaylist", "dgui.theme",
+                "dgui.ui", "dgui.widgets"
             ];
         case "dgui.ui":
             return [
@@ -440,7 +447,7 @@ version (unittest)
             "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
             "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets", "dgui.testing",
             "dgui.app", "dgui.animation", "dgui.image", "dgui.controls",
-            "dgui.overlays", "dgui.pickers", "dgui.platform",
+            "dgui.overlays", "dgui.pickers", "dgui.platform", "dgui.titlebar",
             "dgui.render.displaylist", "dgui.render.renderer"
         ])
         {

@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Custom title bars:** `WindowSpec.titleBar` (`TitleBarStyle.system`,
+  `overlay`, `none`), `TitleBar` drag area and `WindowControls` buttons in
+  `dgui.titlebar`; `minimizeWindow`, `toggleMaximizeWindow`,
+  `windowMaximized`, `titleBarStyle` and `titleBarMetrics` on `Platform` and
+  `UiRuntime`; `Element.isWindowDragArea`; optional `platform` argument for
+  `UiRuntime`. The showcase accepts `--titlebar=system|overlay|none`; ADR 0011.
+
 - **Persistent component state:** `BuildContext.state(factory)` keeps a
   component's state object across parent rebuilds; ADR 0010. The counter
   example, app template, cookbook and a new showcase card use it.

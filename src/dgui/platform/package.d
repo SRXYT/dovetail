@@ -17,7 +17,7 @@ module dgui.platform;
 
 import dgui.events : FocusEvent, KeyEvent, PointerEvent, TextEditingEvent,
     TextInputEvent, WheelEvent;
-import dgui.geometry : Size;
+import dgui.geometry : Size, Vec2;
 
 @safe:
 
@@ -59,6 +59,32 @@ enum SystemTheme
     dark,
 }
 
+/// Who draws the window title bar.
+enum TitleBarStyle
+{
+    /// The operating system draws a standard title bar above the content.
+    system,
+    /// Content extends under a transparent title bar and the native window
+    /// buttons stay visible. Without native support (other than macOS) this
+    /// behaves like `none`.
+    overlay,
+    /// No native title bar or buttons; the application draws everything.
+    none,
+}
+
+/// Space that native window buttons occupy over the content. All zero unless
+/// the style is `TitleBarStyle.overlay` and the window is not fullscreen.
+struct TitleBarMetrics
+{
+    /// Height of the native title bar in logical pixels.
+    double height = 0;
+    /// Width to keep free at the leading (left) edge in logical pixels.
+    double leadingInset = 0;
+}
+
+/// Decides whether pressing at a logical window position drags the window.
+alias DragAreaTest = bool delegate(Vec2 position) @system;
+
 /// Payload for a file dropped on the window.
 struct DropEvent
 {
@@ -92,6 +118,9 @@ struct WindowSpec
     double maxHeight = 0;
     /// Whether to open the window in fullscreen mode.
     bool fullscreen = false;
+    /// Who draws the title bar. With `overlay` and `none`, put a
+    /// `dgui.titlebar.TitleBar` at the top so the window can be moved.
+    TitleBarStyle titleBar = TitleBarStyle.system;
 }
 
 /// Error raised by platform operations, such as a failed window creation.
@@ -246,6 +275,30 @@ interface Platform
     /// Sets the maximum window size in logical pixels (0 disables an axis).
     void setWindowMaximumSize(Size size);
 
+    /// Effective title bar style of the open window.
+    TitleBarStyle titleBarStyle() const;
+
+    /// Space currently occupied by native window buttons.
+    TitleBarMetrics titleBarMetrics();
+
+    /**
+     * Installs the test deciding where a press drags the window; null removes
+     * it. Only used when {@link titleBarStyle} is not `system`. The platform
+     * handles the drag, and a double press maximizes or restores the window,
+     * so those presses are not reported as pointer events.
+     */
+    void setDragAreaTest(DragAreaTest test);
+
+    /// Minimizes the window.
+    void minimizeWindow();
+
+    /// Maximizes the window, or restores it when already maximized. Does
+    /// nothing for windows that are not resizable.
+    void toggleMaximizeWindow();
+
+    /// True while the window is maximized.
+    bool windowMaximized() const;
+
     /// Current operating-system appearance (best effort).
     SystemTheme systemTheme() const;
 
@@ -352,6 +405,12 @@ final class HeadlessPlatform : Platform
     private string _lastOpenDialogTitle = "";
     private string _lastSaveDialogTitle = "";
     private bool _lastOpenAllowMultiple;
+    private TitleBarStyle _titleBarStyle = TitleBarStyle.system;
+    private TitleBarMetrics _titleBarMetrics;
+    private DragAreaTest _dragAreaTest;
+    private bool _resizable = true;
+    private bool _minimized;
+    private bool _maximized;
 
     /**
      * Creates a headless platform that opens with the given initial device
@@ -382,6 +441,8 @@ final class HeadlessPlatform : Platform
         _fullscreen = spec.fullscreen;
         _minimumSize = Size(spec.minWidth, spec.minHeight);
         _maximumSize = Size(spec.maxWidth, spec.maxHeight);
+        _titleBarStyle = spec.titleBar;
+        _resizable = spec.resizable;
     }
 
     /// Closes the virtual window and drops queued events. Idempotent.
@@ -402,6 +463,11 @@ final class HeadlessPlatform : Platform
         _maximumSize = Size(0, 0);
         _openDialogResults = null;
         _saveDialogResults = null;
+        _titleBarStyle = TitleBarStyle.system;
+        _titleBarMetrics = TitleBarMetrics.init;
+        _dragAreaTest = null;
+        _minimized = false;
+        _maximized = false;
     }
 
     /// True while open.
@@ -509,6 +575,66 @@ final class HeadlessPlatform : Platform
     {
         if (_open)
             _maximumSize = size;
+    }
+
+    /// Title bar style the window was opened with.
+    TitleBarStyle titleBarStyle() const
+    {
+        return _titleBarStyle;
+    }
+
+    /// Metrics from {@link setTitleBarMetrics}; zero while fullscreen or when
+    /// the style is not `overlay`.
+    TitleBarMetrics titleBarMetrics()
+    {
+        return _titleBarStyle == TitleBarStyle.overlay && !_fullscreen
+            ? _titleBarMetrics : TitleBarMetrics.init;
+    }
+
+    /// Records the drag area test while open.
+    void setDragAreaTest(DragAreaTest test)
+    {
+        if (_open)
+            _dragAreaTest = test;
+    }
+
+    /// Records that the window was minimized.
+    void minimizeWindow()
+    {
+        if (_open)
+            _minimized = true;
+    }
+
+    /// Flips the recorded maximized state of a resizable window.
+    void toggleMaximizeWindow()
+    {
+        if (_open && _resizable)
+            _maximized = !_maximized;
+    }
+
+    /// Recorded maximized state.
+    bool windowMaximized() const
+    {
+        return _maximized;
+    }
+
+    /// Test support: sets the metrics reported for `TitleBarStyle.overlay`.
+    void setTitleBarMetrics(TitleBarMetrics metrics)
+    {
+        _titleBarMetrics = metrics;
+    }
+
+    /// Test support: whether a press at `position` would drag the window.
+    @trusted bool dragsWindowAt(Vec2 position)
+    {
+        return _titleBarStyle != TitleBarStyle.system && _dragAreaTest !is null
+            && _dragAreaTest(position);
+    }
+
+    /// Test support: whether the window was minimized.
+    bool minimized() const
+    {
+        return _minimized;
     }
 
     /// Returns the simulated system appearance.

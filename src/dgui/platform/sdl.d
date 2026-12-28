@@ -16,11 +16,18 @@ import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers
     PointerButton, PointerEvent, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
 import dgui.geometry : Size, Vec2;
 import dgui.internal.c.sdl;
-import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind,
-    PlatformException, SystemTheme, WindowSpec;
+import dgui.platform : CursorShape, DragAreaTest, Platform, PlatformEvent, PlatformEventKind,
+    PlatformException, SystemTheme, TitleBarMetrics, TitleBarStyle, WindowSpec;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy;
 import std.string : fromStringz, toStringz;
+
+version (OSX) static import cocoa = dgui.internal.c.cocoa;
+
+version (OSX)
+    private enum bool supportsOverlayTitleBar = true;
+else
+    private enum bool supportsOverlayTitleBar = false;
 
 /**
  * SDL3-backed {@link Platform} for macOS arm64 (Tier 1).
@@ -39,6 +46,10 @@ final class SdlPlatform : Platform
     private double _dpr = 1.0;
     private SDL_Cursor*[CursorShape.max + 1] _cursors;
     private SdlDialogRequest[] _dialogRequests;
+    private TitleBarStyle _titleBarStyle = TitleBarStyle.system;
+    private DragAreaTest _dragAreaTest;
+    private bool _resizable;
+    private bool _maximizePending;
 
     /// Creates a closed SDL platform. Call {@link open} to create the window.
     this()
@@ -96,6 +107,11 @@ final class SdlPlatform : Platform
             if (spec.metal)
                 flags |= dguiWindowMetal;
         }
+        TitleBarStyle titleBar = spec.titleBar;
+        if (!supportsOverlayTitleBar && titleBar == TitleBarStyle.overlay)
+            titleBar = TitleBarStyle.none;
+        if (titleBar == TitleBarStyle.none)
+            flags |= dguiWindowBorderless;
 
         const int width = cast(int)(spec.width + 0.5);
         const int height = cast(int)(spec.height + 0.5);
@@ -108,6 +124,11 @@ final class SdlPlatform : Platform
         }
 
         _open = true;
+        _titleBarStyle = titleBar;
+        _resizable = spec.resizable;
+        applyTitleBarStyle(false);
+        if (titleBar != TitleBarStyle.system)
+            SDL_SetWindowHitTest(_window, &sdlHitTest, cast(void*) this);
         updateMetrics();
         if (spec.minWidth > 0 || spec.minHeight > 0)
             SDL_SetWindowMinimumSize(_window, cast(int)(spec.minWidth + 0.5),
@@ -144,6 +165,9 @@ final class SdlPlatform : Platform
         }
         SDL_Quit();
         _open = false;
+        _titleBarStyle = TitleBarStyle.system;
+        _dragAreaTest = null;
+        _maximizePending = false;
         _logical = Size.init;
         _pixel = Size.init;
         _dpr = 1.0;
@@ -186,6 +210,18 @@ final class SdlPlatform : Platform
                     }
                     break;
                 }
+
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                applyTitleBarStyle(true);
+                break;
+
+            case SDL_EVENT_WINDOW_HIT_TEST:
+                if (_maximizePending)
+                {
+                    _maximizePending = false;
+                    toggleMaximizeWindow();
+                }
+                break;
 
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
             case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -334,6 +370,58 @@ final class SdlPlatform : Platform
         SDL_SetWindowMaximumSize(_window, cast(int)(size.width + 0.5), cast(int)(size.height + 0.5));
     }
 
+    /// Effective title bar style of the open window.
+    TitleBarStyle titleBarStyle() const
+    {
+        return _titleBarStyle;
+    }
+
+    /// Space occupied by the native window buttons.
+    @trusted TitleBarMetrics titleBarMetrics()
+    {
+        TitleBarMetrics metrics;
+        if (!_open || _titleBarStyle != TitleBarStyle.overlay || hasFlag(dguiWindowFullscreen))
+            return metrics;
+        version (OSX)
+        {
+            const native = cocoa.titleBarMetrics(cocoaWindow());
+            metrics.height = native.height;
+            metrics.leadingInset = native.leadingInset;
+        }
+        return metrics;
+    }
+
+    /// Installs the test deciding where a press drags the window.
+    void setDragAreaTest(DragAreaTest test)
+    {
+        if (_open)
+            _dragAreaTest = test;
+    }
+
+    /// Minimizes the window while open.
+    @trusted void minimizeWindow()
+    {
+        if (_open && _window !is null)
+            SDL_MinimizeWindow(_window);
+    }
+
+    /// Maximizes or restores a resizable window while open.
+    @trusted void toggleMaximizeWindow()
+    {
+        if (!_open || _window is null || !_resizable)
+            return;
+        if (hasFlag(dguiWindowMaximized))
+            SDL_RestoreWindow(_window);
+        else
+            SDL_MaximizeWindow(_window);
+    }
+
+    /// True while the window is maximized.
+    bool windowMaximized() const
+    {
+        return hasFlag(dguiWindowMaximized);
+    }
+
     /// Current macOS appearance mapped to {@link SystemTheme}.
     @trusted SystemTheme systemTheme() const
     {
@@ -444,6 +532,27 @@ final class SdlPlatform : Platform
         return _window;
     }
 
+    private @trusted bool hasFlag(SDL_WindowFlags flag) const
+    {
+        return _open && _window !is null
+            && (SDL_GetWindowFlags(cast(SDL_Window*) _window) & flag) != 0;
+    }
+
+    version (OSX) private void* cocoaWindow()
+    {
+        return SDL_GetPointerProperty(SDL_GetWindowProperties(_window),
+                "SDL.window.cocoa.window", null);
+    }
+
+    private void applyTitleBarStyle(bool keepFrame)
+    {
+        version (OSX)
+        {
+            if (_titleBarStyle == TitleBarStyle.overlay && !hasFlag(dguiWindowFullscreen))
+                cocoa.applyOverlayTitleBar(cocoaWindow(), keepFrame);
+        }
+    }
+
     private void updateMetrics()
     {
         int logicalW, logicalH, pixelW, pixelH;
@@ -453,6 +562,34 @@ final class SdlPlatform : Platform
         _pixel = Size(pixelW, pixelH);
         _dpr = logicalW > 0 ? cast(double) pixelW / logicalW : 1.0;
     }
+}
+
+private extern (C) SDL_HitTestResult sdlHitTest(SDL_Window* window,
+        const(SDL_Point)* area, void* data)
+{
+    cast(void) window;
+    auto platform = cast(SdlPlatform) data;
+    if (platform is null || platform._dragAreaTest is null || area is null)
+        return SDL_HITTEST_NORMAL;
+    const bool drags = platform._dragAreaTest(Vec2(area.x, area.y));
+    version (OSX)
+    {
+        // AppKit drags the window from anywhere in the native title bar, so
+        // controls placed there must switch that off. SDL also runs this test
+        // on pointer movement, which makes it effective before the press.
+        if (platform._titleBarStyle == TitleBarStyle.overlay)
+            cocoa.setMovable(platform.cocoaWindow(), drags
+                    || area.y >= platform.titleBarMetrics().height);
+    }
+    if (!drags)
+        return SDL_HITTEST_NORMAL;
+    // SDL reports these presses without a click count, and for the release
+    // too. The window must not change size inside this callback, so
+    // `pollEvent` finishes the job.
+    version (OSX)
+        if (cocoa.isDoublePress())
+            platform._maximizePending = true;
+    return SDL_HITTEST_DRAGGABLE;
 }
 
 private final class SdlDialogRequest
@@ -1040,4 +1177,49 @@ unittest
     string saved = "x";
     platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
     assert(saved.length == 0);
+}
+
+unittest
+{
+    configureDummyVideoDriverForTests();
+
+    // Title bar styles map to SDL window flags and the drag hit test.
+    auto platform = new SdlPlatform();
+    assert(platform.titleBarMetrics() == TitleBarMetrics.init);
+    WindowSpec spec;
+    spec.titleBar = TitleBarStyle.none;
+    platform.open(spec);
+    assert(platform.titleBarStyle() == TitleBarStyle.none);
+    assert(platform.hasFlag(dguiWindowBorderless));
+    assert(platform.titleBarMetrics() == TitleBarMetrics.init);
+
+    SDL_Point point;
+    point.x = 10;
+    point.y = 5;
+    auto data = cast(void*) platform;
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_NORMAL);
+    platform.setDragAreaTest((Vec2 position) => position.y < 20);
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_DRAGGABLE);
+    point.y = 50;
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_NORMAL);
+
+    // A drag press is dropped; a pending double press maximizes exactly once.
+    PlatformEvent event;
+    while (platform.pollEvent(event))
+    {
+    }
+    SDL_Event raw;
+    raw.type = SDL_EVENT_WINDOW_HIT_TEST;
+    platform._maximizePending = true;
+    assert(SDL_PushEvent(&raw));
+    assert(!platform.pollEvent(event));
+    assert(!platform._maximizePending);
+    platform.minimizeWindow();
+    platform.close();
+    assert(!platform.windowMaximized());
+
+    platform.open(WindowSpec("standard", 100, 100));
+    assert(!platform.hasFlag(dguiWindowBorderless));
+    assert(platform.titleBarStyle() == TitleBarStyle.system);
+    platform.close();
 }

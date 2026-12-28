@@ -109,6 +109,7 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
 | `dgui.internal.testing.golden`  | Golden PNG comparison helper (library, used by tests + `dgui.testing`) | Done (M4/M5) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
+| `dgui.titlebar`                 | `TitleBar` window drag area, `WindowControls` | Done |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
 | `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime` (+ overlay layer, hover/cursor/clipboard), `FocusTree`, `CustomWidget` protocol | Done (M5/M6/post-M6) |
 | `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `TextField` (selection/clipboard/obscure/validation), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |

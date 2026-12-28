@@ -10,6 +10,7 @@
  *   dub run --compiler=ldc2
  *   dub run --compiler=ldc2 -- --backend=wgpu --debug
  *   dub run --compiler=ldc2 -- --light
+ *   dub run --compiler=ldc2 -- --titlebar=system|overlay|none
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT
@@ -512,6 +513,7 @@ private final class ShowcaseApp : Component
                 }, ButtonStyle.secondary, "open-alert"), new Button("Toast", () {
                     _toastVisible.value = true;
                 }, ButtonStyle.secondary, "open-toast"),
+                new WindowControls("window-controls"),
         ], 8, MainAxisAlignment.end, CrossAxisAlignment.center, MainAxisSize.min),], 0,
             MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max);
     }
@@ -592,7 +594,7 @@ private final class ShowcaseApp : Component
                     new TapCounter("B", _builds, "counter-b"), new SizedBox(0, 8),
                     new Label("Change any control above: the instance number moves on, the taps stay.",
                         TextRole.caption),
-                ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min));
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min));
     }
 
     private Widget inputCard(const Theme theme)
@@ -847,8 +849,8 @@ private final class ShowcaseApp : Component
         const bool toastVisible = _toastVisible.value;
 
         Widget main = new Column([
-            controlsCard(theme), stateCard(theme), inputCard(theme), pulseCard(theme),
-            layoutCard(theme), tabsCard(theme), splitCard(theme),
+            controlsCard(theme), stateCard(theme), inputCard(theme),
+            pulseCard(theme), layoutCard(theme), tabsCard(theme), splitCard(theme),
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
         Widget side = sideColumn(theme);
         Widget footer = new Align(new Label(format(
@@ -856,9 +858,8 @@ private final class ShowcaseApp : Component
                 _backend), TextRole.caption), Alignment.center);
 
         Widget[] children = [
-            header(theme), new SizedBox(0, 12), new Divider(1), new SizedBox(0,
-                    12),
-            new Expanded(new Row([
+            new TitleBar(header(theme), 64, Insets(20, 0, 20, 0)), new Divider(1),
+            new Expanded(new Padding(new Row([
                 new Expanded(new Row([
                     new Expanded(new ScrollView(main, Axis.vertical, _mainScroll, "main-scroll")),
                     new Scrollbar(_mainScroll, Axis.vertical, 10, 28, "main-bar"),
@@ -872,8 +873,8 @@ private final class ShowcaseApp : Component
                 new Scrollbar(_sideScroll, Axis.vertical, 10, 28, "side-bar"),
             ], 4, MainAxisAlignment.start, CrossAxisAlignment.start,
             MainAxisSize.max), 2),
-        ], 14, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max)),
-            new SizedBox(0, 10), footer,];
+        ], 14, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max),
+            Insets(20, 12, 20, 0))), new SizedBox(0, 10), footer,];
         if (drawerOpen)
             children ~= new Drawer(drawerContent(theme), true, () {
                 _drawerOpen.value = false;
@@ -893,7 +894,7 @@ private final class ShowcaseApp : Component
             }, "showcase-toast");
 
         return new Padding(new Column(children, 0, MainAxisAlignment.start,
-                CrossAxisAlignment.stretch, MainAxisSize.max), Insets(20, 16, 20, 12));
+                CrossAxisAlignment.stretch, MainAxisSize.max), Insets(0, 0, 0, 12));
     }
 }
 
@@ -902,6 +903,7 @@ int main(string[] args)
     string backend = "cairo";
     bool showDebug;
     bool startLight;
+    TitleBarStyle titleBar = TitleBarStyle.overlay;
     foreach (arg; args[1 .. $])
     {
         if (arg == "--debug")
@@ -910,9 +912,17 @@ int main(string[] args)
             startLight = true;
         else if (arg.startsWith("--backend="))
             backend = arg["--backend=".length .. $];
+        else if (arg == "--titlebar=system")
+            titleBar = TitleBarStyle.system;
+        else if (arg == "--titlebar=overlay")
+            titleBar = TitleBarStyle.overlay;
+        else if (arg == "--titlebar=none")
+            titleBar = TitleBarStyle.none;
         else if (arg == "--help" || arg == "-h")
         {
-            writeln("usage: showcase [--backend=cairo|wgpu] [--debug] [--light]");
+            writeln(
+                    "usage: showcase [--backend=cairo|wgpu] [--debug] [--light]"
+                    ~ " [--titlebar=system|overlay|none]");
             return 0;
         }
         else
@@ -946,7 +956,9 @@ int main(string[] args)
         theme = startLight ? Theme.light(book, "system") : Theme.dark(book, "system");
     else
         theme = startLight ? Theme.light(font) : Theme.dark(font);
-    runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug), theme,
-            WindowSpec("dgui — widget showcase", 1160, 820), backend, true, showDebug);
+    auto window = WindowSpec("dgui — widget showcase", 1160, 820);
+    window.titleBar = titleBar;
+    runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug),
+            theme, window, backend, true, showDebug);
     return 0;
 }

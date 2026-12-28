@@ -20,7 +20,7 @@ import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
     PointerButton, PointerPhase, TextInputEvent, WheelEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
-import dgui.platform : CursorShape, Platform, SystemTheme;
+import dgui.platform : CursorShape, Platform, SystemTheme, TitleBarMetrics, TitleBarStyle;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
 import dgui.render.displaylist : DisplayList;
 import dgui.render.renderer : Renderer;
@@ -346,6 +346,13 @@ abstract class Element
 
     /// Whether this element can receive keyboard focus.
     @property bool canFocus() const
+    {
+        return false;
+    }
+
+    /// Whether pressing this element's background moves the window when the
+    /// application draws its own title bar.
+    @property bool isWindowDragArea() const
     {
         return false;
     }
@@ -1003,13 +1010,15 @@ final class UiRuntime
     package(dgui) Renderer renderer;
 
     /// Mounts `rootWidget` and prepares the runtime for a first pump.
-    this(Widget rootWidget, Theme theme, Size viewportSize)
+    this(Widget rootWidget, Theme theme, Size viewportSize, Platform platform = null)
     {
         assert(rootWidget !is null, "dgui.ui: UiRuntime requires a root widget");
         assert(viewportSize.width > 0 && viewportSize.height > 0,
                 "dgui.ui: viewport size must be positive");
         this.theme = theme;
         this.viewportSize = viewportSize;
+        // Attached first so that the initial build sees the window.
+        _platform = platform;
         focus = new FocusTree(this);
         root = createRoot(rootWidget);
         markNeedsPump();
@@ -1181,6 +1190,55 @@ final class UiRuntime
     {
         if (_platform !is null)
             _platform.setWindowMaximumSize(size);
+    }
+
+    /// Minimizes the window through the attached platform.
+    void minimizeWindow()
+    {
+        if (_platform !is null)
+            _platform.minimizeWindow();
+    }
+
+    /// Maximizes or restores the window through the attached platform.
+    void toggleMaximizeWindow()
+    {
+        if (_platform !is null)
+            _platform.toggleMaximizeWindow();
+    }
+
+    /// True while the window is maximized.
+    bool windowMaximized() const
+    {
+        return _platform !is null && _platform.windowMaximized();
+    }
+
+    /// Title bar style of the window, or `system` without a platform.
+    TitleBarStyle titleBarStyle() const
+    {
+        return _platform !is null ? _platform.titleBarStyle() : TitleBarStyle.system;
+    }
+
+    /// Space occupied by native window buttons over the content.
+    TitleBarMetrics titleBarMetrics()
+    {
+        return _platform !is null ? _platform.titleBarMetrics() : TitleBarMetrics.init;
+    }
+
+    /**
+     * True when a press at `position` should move the window: it lands on an
+     * element whose `isWindowDragArea` is set, with no interactive element
+     * (focusable, or requesting its own cursor) and no overlay in between.
+     */
+    bool isWindowDragArea(Vec2 position)
+    {
+        for (auto element = pointerTarget(position); element !is null; element = element.parent)
+        {
+            if (element.isWindowDragArea)
+                return true;
+            if (element.canFocus || element.cursorAt(position) != CursorShape.arrow)
+                return false;
+        }
+        return false;
     }
 
     /// Current operating-system appearance, or `SystemTheme.unknown`.
@@ -1830,7 +1888,7 @@ final class UiRuntime
         }
     }
 
-    private Element wheelHitTarget(Vec2 position)
+    private Element pointerTarget(Vec2 position)
     {
         foreach_reverse (handle; _overlays)
         {
@@ -1887,7 +1945,7 @@ final class UiRuntime
             }
         }
         _wheelTarget = null;
-        auto target = wheelHitTarget(ev.position);
+        auto target = pointerTarget(ev.position);
         if (target is null)
             return;
         if (routeWheel(target, ev, handler))
