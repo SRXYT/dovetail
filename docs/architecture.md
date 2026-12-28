@@ -235,6 +235,8 @@ M4 implementation (`dgui.text`):
     `FocusTree` (Tab traversal, focus callbacks, unmount cleanup), event
     dispatch (hit test, pointer capture, wheel bubbling, key/text routing),
     and public `CustomWidget` measure/arrange/paint protocol.
+  - `BuildContext.state` keeps one state object per component on its element,
+    so it survives parent rebuilds ([ADR 0010](decisions/0010-persistent-component-state.md)).
   - Reconciliation matches by runtime type + `key`; unkeyed siblings match
     positionally; keyed reorder preserves element identity and focus.
   - `dgui.theme`: dark/light `ColorScheme`, `TextRole` sizes, spacing/radius/

@@ -10,6 +10,10 @@ and this project adheres to
 
 ### Added
 
+- **Persistent component state:** `BuildContext.state(factory)` keeps a
+  component's state object across parent rebuilds; ADR 0010. The counter
+  example, app template and cookbook use it.
+
 - **Accessibility, IME, and animation follow-ups:** `TextEditingEvent`,
   `PlatformEventKind.textEditing`, SDL composition event translation,
   `UiRuntime.dispatchTextEditing`, `Element.onTextEditing`,
@@ -127,6 +131,7 @@ and this project adheres to
 - Obscured `TextField`s no longer expose their text through copy, cut or the
   accessibility tree.
 - `TextField` replaces pasted line breaks with spaces.
+- `templates/basic-app` compiles again.
 
 ### Fixed (post-M6)
 

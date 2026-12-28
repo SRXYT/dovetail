@@ -83,17 +83,21 @@ colors or linear gradients (`Paint.linearGradient`). Text is shaped through
 Prefer composition for anything interactive or reusable:
 
 ```d
-final class Badge extends Component
+final class BadgeState
 {
-    private Signal!int clicks;
+    Signal!int clicks;
 
     this()
     {
         clicks = new Signal!int(0);
     }
+}
 
+final class Badge : Component
+{
     override Widget build(BuildContext context)
     {
+        auto clicks = context.state(() => new BadgeState()).clicks;
         const colors = context.theme.colors;
         return new Container(
             new Row([
@@ -110,14 +114,17 @@ Component rules:
 
 - Read reactive state (`Signal`, `Computed`) during `build`; reads are tracked
   and changing only that state rebuilds only the components that observed it.
-- Initialize reference fields (`Signal`, `ScrollController`, `Computed`) in
-  the constructor, **not** in class field initializers. D stores field
+- Initialize reference fields (`Signal`, `ScrollController`, `Computed`) of
+  state classes and components in the constructor, **not** in class field initializers. D stores field
   initializers in the class's shared `.init` template, so
   `private Signal!int count = new Signal!int(0);` would be shared between
   instances.
-- Keep stateful child components as fields created in the parent's constructor,
-  and return the same instance from `build`. Writing `new Child()` in `build`
-  replaces the child, and its state, on every parent rebuild (see
+- Keep state in `context.state(() => new MyState())`. It returns the same
+  object on every build, even when a parent rebuild replaces the component with
+  `new Child()`. State kept in component fields only survives while the parent
+  reuses the same instance, which is fine for the root component. State starts
+  fresh when the type or `key` changes or the component unmounts, including a
+  virtual-list row scrolled out of view (see
   [ADR 0010](../decisions/0010-persistent-component-state.md)).
 - In lists, put stable `key`s on the top-level sibling widget so reconciliation
   matches elements by key instead of position, and **build each row in its own

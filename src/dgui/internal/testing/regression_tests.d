@@ -1,5 +1,6 @@
 /**
- * Regression tests for runtime, focus, overlay and text-field bugs.
+ * Regression tests for runtime, focus, overlay and text-field bugs, and tests
+ * for persistent component state.
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT
@@ -337,4 +338,171 @@ unittest
     assert(value == "a b c d", value);
     tester.typeText("\ne");
     assert(value == "a b c d e", value);
+}
+
+version (unittest)
+{
+    private final class TallyState
+    {
+        static int created;
+        Signal!int count;
+
+        this()
+        {
+            created++;
+            count = new Signal!int(0);
+        }
+    }
+
+    /// Button that counts its own clicks in persistent state.
+    private final class Tally : Component
+    {
+        string prefix;
+
+        this(string prefix, string key = "")
+        {
+            super(key);
+            this.prefix = prefix;
+        }
+
+        override Widget build(BuildContext context)
+        {
+            auto count = context.state(() => new TallyState()).count;
+            return new Button(prefix ~ count.value.to!string, () {
+                count.value = count.value + 1;
+            });
+        }
+    }
+
+    private bool isButton(Widget widget, string label)
+    {
+        auto button = cast(Button) widget;
+        return button !is null && button.label == label;
+    }
+
+    private bool hasButton(ref WidgetTester tester, string label)
+    {
+        return tester.findElement((Widget w) => isButton(w, label)) !is null;
+    }
+
+    private string stateError(scope void delegate(BuildContext) use)
+    {
+        auto tester = WidgetTester(testTheme(), Size(300, 200));
+        string message;
+        tester.pumpWidget(new ContextProbe((BuildContext context) {
+                try
+                    use(context);
+                catch (UiException e)
+                    message = e.msg;
+            }));
+        return message;
+    }
+
+    private final class ContextProbe : Component
+    {
+        void delegate(BuildContext) use;
+
+        this(void delegate(BuildContext) use)
+        {
+            this.use = use;
+        }
+
+        override Widget build(BuildContext context)
+        {
+            use(context);
+            return new Label("probe");
+        }
+    }
+}
+
+unittest
+{
+    // State survives parent rebuilds while configuration still updates.
+    auto tester = WidgetTester(testTheme(), Size(300, 200));
+    auto prefix = new Signal!string("a");
+    TallyState.created = 0;
+    tester.pumpWidget(new Host(() => cast(Widget) new Tally(prefix.value)));
+    tester.tapWidget((Widget w) => isButton(w, "a0"));
+    tester.pump();
+    assert(hasButton(tester, "a1"));
+    prefix.value = "b";
+    tester.pump();
+    assert(hasButton(tester, "b1"));
+    tester.tapWidget((Widget w) => isButton(w, "b1"));
+    tester.pump();
+    assert(hasButton(tester, "b2"));
+    assert(TallyState.created == 1);
+}
+
+unittest
+{
+    // Siblings have separate state, which follows their key on reorder.
+    auto tester = WidgetTester(testTheme(), Size(300, 200));
+    auto order = new Signal!(string[])(["x", "y"]);
+    tester.pumpWidget(new Host(() {
+            Widget[] rows;
+            foreach (name; order.value)
+                rows ~= new Tally(name, name);
+            return cast(Widget) new Column(rows);
+        }));
+    tester.tapWidget((Widget w) => isButton(w, "x0"));
+    tester.pump();
+    assert(hasButton(tester, "x1") && hasButton(tester, "y0"));
+    order.value = ["y", "x"];
+    tester.pump();
+    assert(hasButton(tester, "x1") && hasButton(tester, "y0"));
+
+    // Leaving the tree drops the state.
+    order.value = ["y"];
+    tester.pump();
+    order.value = ["y", "x"];
+    tester.pump();
+    assert(hasButton(tester, "x0"));
+}
+
+unittest
+{
+    // A changed key starts fresh.
+    auto tester = WidgetTester(testTheme(), Size(300, 200));
+    auto key = new Signal!string("one");
+    tester.pumpWidget(new Host(() => cast(Widget) new Tally("n", key.value)));
+    tester.tapWidget((Widget w) => isButton(w, "n0"));
+    tester.pump();
+    assert(hasButton(tester, "n1"));
+    key.value = "two";
+    tester.pump();
+    assert(hasButton(tester, "n0"));
+}
+
+unittest
+{
+    // Misuse is reported, and the factory's reads are not tracked.
+    assert(stateError((BuildContext c) { c.state(() => new TallyState()); }) == "");
+    assert(stateError((BuildContext c) { c.state(() => cast(TallyState) null); }).length > 0);
+    assert(stateError((BuildContext c) {
+            c.state(() => new TallyState());
+            c.state(() => new Object());
+        }) == "", "a base class view of the same object is allowed");
+    assert(stateError((BuildContext c) {
+            c.state(() => new TallyState());
+            c.state(() => new ScrollController());
+        }).length > 0);
+
+    bool rejected;
+    try
+        BuildContext.init.state(() => new TallyState());
+    catch (UiException)
+        rejected = true;
+    assert(rejected);
+
+    auto tester = WidgetTester(testTheme(), Size(300, 200));
+    auto initial = new Signal!int(5);
+    int builds;
+    tester.pumpWidget(new ContextProbe((BuildContext context) {
+            builds++;
+            context.state(() { initial.value; return new TallyState(); });
+        }));
+    initial.value = 6;
+    tester.pump();
+    assert(builds == 1);
 }

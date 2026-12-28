@@ -81,7 +81,9 @@ third-party D packages.
   .animateTo` and timed `Toast`. `ImageView` needs `runtime.renderer` (set by
   `App`/`WidgetTester`). See ADR 0008 and
   `docs/cookbook/widgets-and-overlays.md`.
-- Components: read `Signal`/`Computed` in `build` only; initialize reference
+- Components: keep state in `context.state(() => new MyState())`; component
+  fields are replaced when a parent rebuilds with `new Child()` (ADR 0010).
+  Read `Signal`/`Computed` in `build` only; initialize reference
   fields (`Signal`, `Computed`, controllers) in constructors — D class field
   initializers are stored in the shared class `.init` and are NOT per-instance.
   Controlled inputs (`TextField`, `Checkbox`) report edits via callbacks; the

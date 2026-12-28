@@ -237,7 +237,9 @@ fully responsible for everything they submit.
 
 ## UI runtime and widget rules
 
-- Widgets are descriptions; components own persistent state. Read reactive
+- Widgets are descriptions. Component state that must survive a parent rebuild
+  goes in `context.state(() => new MyState())`, not in component fields
+  (ADR 0010). Read reactive
   state (`Signal`/`Computed`) only during `Component.build` so dependency
   tracking works. Do not store runtime/element references in widgets.
 - **D class-initializer pitfall:** never initialize class-type reference

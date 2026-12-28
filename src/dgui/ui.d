@@ -123,11 +123,9 @@ abstract class Widget
  * automatically: when one changes, only this component is marked dirty and
  * rebuilt on the next frame.
  *
- * State fields (for example `Signal!int`) belong to the component instance.
- * They survive that component's own rebuilds, but a parent that writes
- * `new Child()` in its `build` replaces the instance, and its state, whenever
- * the parent rebuilds. Create stateful children in the parent's constructor
- * and return the same instance from `build` to keep their state.
+ * Fields hold configuration passed in by the parent. A parent that writes
+ * `new Child()` in its `build` replaces the instance on every rebuild, so keep
+ * state that must survive (signals, controllers) in {@link BuildContext.state}.
  */
 abstract class Component : Widget
 {
@@ -156,6 +154,41 @@ struct BuildContext
     /// The active runtime. Prefer passing callbacks/callouts instead of using
     /// the runtime directly; it is exposed for advanced/custom components.
     UiRuntime runtime;
+
+    private ComponentElement _element;
+
+    /**
+     * Returns this component's persistent state object, creating it with
+     * `factory` on the first build.
+     *
+     * The same object is returned on every later build, including after a
+     * parent rebuild replaces the component instance. It lasts as long as the
+     * component keeps its place in the tree: a changed type or `key`, or
+     * unmounting (for example a virtual-list row scrolled out of view), starts
+     * fresh. Signals read inside `factory` are not tracked.
+     *
+     * Each component has one state object; group several values in one class.
+     * Throws {@link UiException} when the context does not belong to a mounted
+     * component, when `factory` returns null, or when `T` differs from the
+     * type used earlier.
+     */
+    T state(T)(scope T delegate() factory) if (is(T == class))
+    {
+        if (_element is null || !_element.mounted)
+            throw new UiException("BuildContext.state requires a mounted component");
+        if (_element._state is null)
+        {
+            T created;
+            trackReads(null, { created = factory(); });
+            if (created is null)
+                throw new UiException("BuildContext.state factory returned null");
+            _element._state = created;
+        }
+        auto existing = cast(T) _element._state;
+        if (existing is null)
+            throw new UiException("BuildContext.state was already created with another type");
+        return existing;
+    }
 }
 
 /**
@@ -559,6 +592,7 @@ private final class ComponentElement : RenderElement, ReactiveObserver
     private ReactiveSource[] _collected;
     private bool _dirty = true;
     private bool _building;
+    private Object _state;
     package(dgui) bool _queued;
 
     this(Component component)
@@ -622,6 +656,7 @@ private final class ComponentElement : RenderElement, ReactiveObserver
             _child.unmount();
             _child = null;
         }
+        _state = null;
         super.unmount();
     }
 
@@ -654,7 +689,7 @@ private final class ComponentElement : RenderElement, ReactiveObserver
             _building = false;
         Widget built;
         runtime._componentBuilds++;
-        auto context = BuildContext(runtime.theme, runtime);
+        auto context = BuildContext(runtime.theme, runtime, this);
         trackReads(this, { built = component.build(context); });
 
         if (built is null)
