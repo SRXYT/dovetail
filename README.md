@@ -61,29 +61,44 @@ void main()
 
 ## Getting started
 
-You need a Mac with Apple silicon and [Homebrew](https://brew.sh).
+You need a Mac with Apple silicon, [Homebrew](https://brew.sh) and LDC 1.43 or
+newer ([why LDC](docs/decisions/0003-toolchain-baseline.md)).
 
 ```sh
 brew install ldc dub sdl3 cairo freetype harfbuzz
 git clone https://github.com/SRXYT/dovetail.git
-cd dovetail
-./scripts/fetch-wgpu.sh    # downloads the pinned wgpu library
-./scripts/build-stb.sh     # builds the image decoder
 ```
 
-Both scripts install a library into Homebrew's `lib` folder and are needed only
-once. Then run the showcase:
+Dovetail is not on the DUB registry yet, so point your `dub.json` at the clone:
+
+```json
+"dependencies": {
+    "dovetail": { "path": "../dovetail" }
+}
+```
+
+Paste the example above into `source/app.d` and run
+`dub run --compiler=ldc2`. [`templates/basic-app`](templates/basic-app) is a
+fuller starting point.
+
+### GPU rendering
+
+Dovetail draws with Cairo by default. To add the wgpu renderer, install its
+library once by running `./scripts/fetch-wgpu.sh` in the Dovetail folder, select
+the configuration in your `dub.json`, and pass `"wgpu"` to `runApp`:
+
+```json
+"subConfigurations": { "dovetail": "wgpu" }
+```
+
+## Examples
+
+The examples include both renderers, so run `./scripts/fetch-wgpu.sh` first:
 
 ```sh
 cd examples/showcase
 dub run --compiler=ldc2 -- --backend=wgpu
 ```
-
-To start your own application, copy [`templates/basic-app`](templates/basic-app)
-and set the path to Dovetail in its `dub.json`. The compiler must be LDC 1.43 or
-newer; [ADR 0003](docs/decisions/0003-toolchain-baseline.md) explains why.
-
-## Examples
 
 ![The text editor example](docs/screenshots/editor.png)
 

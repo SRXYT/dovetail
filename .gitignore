@@ -1,6 +1,6 @@
 # D / dub build artifacts
 .dub/
-dovetail-test-library
+dovetail-test-*
 examples/*/hello
 examples/*/events
 examples/*/render_demo
@@ -37,4 +37,3 @@ coverage/
 
 # Fetched native binaries (see scripts/fetch-wgpu.sh)
 third_party/wgpu-native/lib/
-third_party/stb/

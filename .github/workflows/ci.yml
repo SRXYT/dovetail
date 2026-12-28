@@ -35,3 +35,17 @@ jobs:
 
       - name: Release build (LDC)
         run: dub build -b release --compiler=ldc2
+
+  package:
+    name: Install as a package
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Deliberately without scripts/fetch-wgpu.sh.
+      - name: Install what an application needs
+        run: brew install ldc dub sdl3 cairo freetype harfbuzz
+
+      - name: Install and use the package
+        run: ./scripts/test-package.sh

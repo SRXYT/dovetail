@@ -1,5 +1,6 @@
 /*
- * Project-owned C shim compiling the stb_image implementation once.
+ * Project-owned C shim with the stb_image implementation. The D compiler
+ * builds it (ImportC); it cannot parse the CPU intrinsics, hence NO_SIMD.
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT
@@ -10,6 +11,7 @@
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_BMP
 #define STBI_NO_STDIO
+#define STBI_NO_SIMD
 #include "stb_image.h"
 
 unsigned char *dovetail_stbi_load(const unsigned char *data, int length, int *width,

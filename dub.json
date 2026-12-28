@@ -1,23 +1,72 @@
 {
 	"name": "dovetail",
 	"description": "A modern declarative GUI framework for D.",
-	"authors": ["Liam Pegus"],
+	"homepage": "https://github.com/SRXYT/dovetail",
+	"authors": [
+		"Liam Pegus"
+	],
 	"copyright": "Copyright © 2026 Liam Pegus",
 	"license": "MIT",
 	"targetType": "library",
 	"targetName": "dovetail",
-	"sourcePaths": ["src"],
-	"importPaths": ["src"],
+	"systemDependencies": "SDL3, Cairo, FreeType and HarfBuzz (brew install sdl3 cairo freetype harfbuzz)",
+	"sourcePaths": [
+		"src"
+	],
+	"sourceFiles": [
+		"src/dovetail/internal/c/stb_image_impl.c"
+	],
+	"importPaths": [
+		"src"
+	],
 	"dflags-ldc": [
 		"-I=/opt/homebrew/include",
 		"-I=/opt/homebrew/include/cairo",
 		"-I=/opt/homebrew/include/freetype2/freetype",
-		"-I=/opt/homebrew/include/webgpu",
 		"-P-I/opt/homebrew/include",
 		"-P-I/opt/homebrew/include/cairo",
 		"-P-I/opt/homebrew/include/freetype2",
-		"-P-I/opt/homebrew/include/webgpu",
 		"-L-L/opt/homebrew/lib"
 	],
-	"libs": ["SDL3", "cairo", "freetype", "harfbuzz", "wgpu_native", "dovetail_stb"]
+	"libs": [
+		"SDL3",
+		"cairo",
+		"freetype",
+		"harfbuzz"
+	],
+	"configurations": [
+		{
+			"name": "library",
+			"excludedSourceFiles": [
+				"src/dovetail/render/gpu.d",
+				"src/dovetail/internal/c/wgpu.d"
+			]
+		},
+		{
+			"name": "wgpu",
+			"versions": [
+				"DovetailWgpu"
+			],
+			"dflags-ldc": [
+				"-I=$DOVETAIL_PACKAGE_DIR/third_party/wgpu-native/include/webgpu",
+				"-P-I$DOVETAIL_PACKAGE_DIR/third_party/wgpu-native/include/webgpu"
+			],
+			"libs": [
+				"wgpu_native"
+			]
+		},
+		{
+			"name": "unittest",
+			"versions": [
+				"DovetailWgpu"
+			],
+			"dflags-ldc": [
+				"-I=$DOVETAIL_PACKAGE_DIR/third_party/wgpu-native/include/webgpu",
+				"-P-I$DOVETAIL_PACKAGE_DIR/third_party/wgpu-native/include/webgpu"
+			],
+			"libs": [
+				"wgpu_native"
+			]
+		}
+	]
 }

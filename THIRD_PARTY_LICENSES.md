@@ -16,7 +16,7 @@ libraries are not vendored or redistributed in this repository.
 | Component | Version tested | License | Used for | Notes |
 | --------- | -------------- | ------- | -------- | ----- |
 | wgpu-native | v29.0.1.1 (prebuilt macOS arm64 release) | MIT OR Apache-2.0 (see `third_party/wgpu-native/LICENSE.MIT` / `LICENSE.APACHE`) | GPU renderer backend (`dovetail.render.gpu`), Metal first | Headers (`webgpu.h`, `wgpu.h`) vendored under `third_party/wgpu-native/include/webgpu/`; `libwgpu_native.dylib` is downloaded by `scripts/fetch-wgpu.sh`, SHA-256 verified, and dynamically linked. Full source: https://github.com/gfx-rs/wgpu-native |
-| stb_image (nothings/stb) | vendored snapshot (`src/dovetail/internal/c/stb_image.h`) | Public Domain (Unlicense) or MIT — dual, see end of header | PNG/JPEG/BMP decoding (`dovetail.image`) | Compiled once into `libdovetail_stb.a` by `scripts/build-stb.sh`; wrapper `stb_image_impl.c` is project MIT code. |
+| stb_image (nothings/stb) | vendored snapshot (`src/dovetail/internal/c/stb_image.h`) | Public Domain (Unlicense) or MIT — dual, see end of header | PNG/JPEG/BMP decoding (`dovetail.image`) | Compiled by the D compiler as part of the package; wrapper `stb_image_impl.c` is project MIT code. |
 
 Development/tooling note: the `--backend=wgpu` window path uses macOS
 Objective-C runtime calls (`objc_msgSend`, `sel_registerName`) from the system

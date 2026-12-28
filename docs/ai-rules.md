@@ -149,8 +149,10 @@ fully responsible for everything they submit.
 - Native dependencies: wgpu-native v29.0.1.1 is pinned in
   `scripts/fetch-wgpu.sh` (SHA-256 verified; headers vendored under
   `third_party/wgpu-native/include`); stb_image is compiled by
-  `scripts/build-stb.sh` into `libdovetail_stb.a`. Both scripts run from
-  `check.sh`; update THIRD_PARTY_LICENSES and ADR 0007 for any version bump.
+  LDC as part of the package. The GPU renderer exists only in the DUB
+  configuration `wgpu`; code outside `dovetail.render.gpu` that uses it needs
+  `version (DovetailWgpu)`. Update THIRD_PARTY_LICENSES and ADR 0007 for any
+  version bump.
 - `dovetail.image` is the only public consumer of the stb shim; `decodeImage`
   copies into a D `ubyte[]` and frees the C buffer. Add image formats by
   editing the shim's `STBI_ONLY_*` defines and documenting in ADR 0007.

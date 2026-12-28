@@ -1,6 +1,6 @@
 /**
- * Declarations for the project's stb_image C shim (compiled once into
- * libdovetail_stb.a by scripts/build-stb.sh).
+ * Declarations for the project's stb_image C shim, `stb_image_impl.c`, which
+ * `dub.json` compiles together with the library.
  *
  * Internal — not part of the public API.
  *

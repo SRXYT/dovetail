@@ -9,8 +9,8 @@ path in `dub.json` (or use a published package once available), then build:
 dub build -b release --compiler=ldc2
 ```
 
-`scripts/fetch-wgpu.sh` and `scripts/build-stb.sh` must have been run once for
-the Dovetail checkout (`scripts/check.sh` runs them).
+An application that uses the GPU renderer also needs `scripts/fetch-wgpu.sh`, run
+once in the Dovetail folder.
 
 ## `.app` bundle (macOS)
 
@@ -44,11 +44,10 @@ MyApp.app/
 - Fonts: `FontBook.system()` loads macOS system Arial/Menlo faces without
   bundling; ship custom fonts in `Resources/fonts` and load with
   `FontFace.load(resourcePath("fonts/MyFont.ttf"))`.
-- The fetch/build scripts install `libwgpu_native.dylib` and `libdovetail_stb.a`
-  into the Homebrew prefix; when distributing a `--backend=wgpu` bundle,
-  copy required dylibs into `Contents/Frameworks` and adjust the rpath or use
-  `install_name_tool`, or ship with `--backend=cairo` (still linked to
-  `libdovetail_stb.a` statically and SDL3/Cairo from Homebrew).
+- To give the bundle to someone else, copy the Homebrew libraries it links
+  (`otool -L` lists SDL3, Cairo, FreeType, HarfBuzz and their dependencies) into
+  `Contents/Frameworks` and point the executable at them with
+  `install_name_tool`. With the GPU renderer, include `libwgpu_native.dylib`.
 - Code signing/notarization is outside Dovetail; use `codesign` as usual.
 
 ## Window, lifecycle, and files
@@ -65,3 +64,13 @@ MyApp.app/
 - Global shortcuts: `new Shortcut(Key.s, Modifiers(false, false, false, true),
   action, "save")` or `runtime.registerShortcut` / `unregisterShortcut`.
 - `runtime.systemTheme()` and `onSystemThemeChanged` expose OS appearance.
+
+## Releasing Dovetail
+
+The DUB registry publishes a version for each tag of the form `v1.2.3`.
+
+1. Set `dovetailVersion` in `src/dovetail/package.d` and move the `[Unreleased]`
+   changelog entries under the new version.
+2. Commit, then run `./scripts/check.sh` and `./scripts/test-package.sh wgpu`,
+   which installs the commit as a package.
+3. Tag the commit and push the tag.
