@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Added
 
 - A logo, in `docs/logo`.
@@ -374,6 +376,7 @@ The first release. This section covers the project from its start.
   their chips, the scene centers on resize, and `--screenshot=FILE.png`
   renders an offscreen 2x frame.
 
-[Unreleased]: https://github.com/SRXYT/dovetail/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/SRXYT/dovetail/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/SRXYT/dovetail/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/SRXYT/dovetail/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/SRXYT/dovetail/releases/tag/v0.1.0
