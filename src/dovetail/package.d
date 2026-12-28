@@ -11,7 +11,7 @@
 module dovetail;
 
 /// Framework version (Semantic Versioning; pre-1.0 until the API freezes).
-enum dovetailVersion = "0.1.1";
+enum dovetailVersion = "0.2.0";
 
 public import dovetail.color;
 public import dovetail.events;
@@ -45,7 +45,7 @@ public import dovetail.render.renderer;
 
 unittest
 {
-    assert(dovetailVersion == "0.1.1");
+    assert(dovetailVersion == "0.2.0");
 
     // The package module re-exports the core API.
     DisplayList list;

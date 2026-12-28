@@ -7,8 +7,8 @@ been built so far is recorded in the [milestone history](milestones.md) and the
 
 ## Now
 
-- [ ] Self-contained application bundles, so that a packaged app runs on a Mac
-      without Homebrew.
+- [ ] Application bundles that run on older macOS versions than the Mac that
+      made them.
 
 ## Next
 

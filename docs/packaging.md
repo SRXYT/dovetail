@@ -13,41 +13,73 @@ once in the Dovetail folder.
 
 ## `.app` bundle (macOS)
 
-For the showcase demo, `scripts/package-showcase.sh [output.app]` builds a
-release binary and creates a signed (ad-hoc) `Showcase.app` at the repository
-root with `DejaVuSans.ttf` and `shapes.png` in `Contents/Resources`.
-`scripts/package-editor.sh` does the same for the text editor. Both call
-`scripts/package-example.sh`.
+`scripts/bundle-macos.sh` turns your executable into an application that runs on
+a Mac without Homebrew. Build a release, then run the script from the Dovetail
+package, using the version in your `dub.selections.json`:
 
-> **These bundles run only on a Mac that has the Homebrew libraries.** To give an
-> application to someone else, bundle the libraries as described below, then
-> sign and notarize it.
+```sh
+dub build -b release --compiler=ldc2
+bash ~/.dub/packages/dovetail/VERSION/dovetail/scripts/bundle-macos.sh \
+    --executable myapp --name "My App" --id com.example.myapp \
+    --icon icon.png --resource assets
+```
 
-A bundle is laid out like this:
+The script
+
+- copies SDL3, Cairo and every library they need into `Contents/Frameworks` and
+  points the executable at the copies;
+- stops with an error if anything still depends on a file outside the bundle;
+- writes `Info.plist` and makes the icon from a square PNG or `.icns` file;
+- copies the libraries' licenses into `Contents/Resources/Licenses`;
+- signs the result.
+
+`--help` lists all options. `scripts/package-showcase.sh` and
+`scripts/package-editor.sh` bundle the two larger examples.
 
 ```
-MyApp.app/
+My App.app/
   Contents/
     Info.plist
-    MacOS/MyApp          # release executable (+ any dylibs it needs)
-    Resources/           # fonts, icons, images, data files
+    MacOS/myapp          # the executable
+    Frameworks/          # SDL3, Cairo, FreeType, HarfBuzz, ...
+    Resources/           # icon, licenses, and your fonts, images and data
 ```
 
-- Create `Contents/MacOS` and `Contents/Resources`; copy the built binary.
-- Add an `Info.plist` with `CFBundleExecutable`, `CFBundleIdentifier`,
-  `CFBundleName`, `CFBundleIconFile`, `CFBundlePackageType=APPL`,
-  `NSHighResolutionCapable=true`.
-- `resourcePath("assets/logo.png")` searches `DOVETAIL_RESOURCE_DIR`, the
-  executable directory, `../Resources` (the app bundle layout), and then the
-  current directory. Copy app assets into `Contents/Resources`.
-- Fonts: `FontBook.system()` loads macOS system Arial/Menlo faces without
-  bundling; ship custom fonts in `Resources/fonts` and load with
-  `FontFace.load(resourcePath("fonts/MyFont.ttf"))`.
-- To give the bundle to someone else, copy the Homebrew libraries it links
-  (`otool -L` lists SDL3, Cairo, FreeType, HarfBuzz and their dependencies) into
-  `Contents/Frameworks` and point the executable at them with
-  `install_name_tool`. With the GPU renderer, include `libwgpu_native.dylib`.
-- Code signing/notarization is outside Dovetail; use `codesign` as usual.
+`resourcePath("assets/logo.png")` searches `DOVETAIL_RESOURCE_DIR`, the
+executable directory, `../Resources` (the bundle), and then the current
+directory. `FontBook.system()` uses fonts that come with macOS; load your own
+with `FontFace.load(resourcePath("fonts/MyFont.ttf"))`.
+
+### Which Macs it runs on
+
+Apple silicon only, and only on the macOS version of the Mac that made the
+bundle, or newer: Homebrew builds its libraries for the macOS version it runs
+on. The script prints the version and records it in `Info.plist`, so an older
+Mac shows a clear message. To support an older version, make the bundle on a Mac
+that runs it, or link libraries that you built with a lower
+`MACOSX_DEPLOYMENT_TARGET`.
+
+### Giving it to other people
+
+Without `--sign`, the bundle has an ad-hoc signature. That is enough for your own
+Mac, but macOS blocks such an application when someone downloads it. To avoid
+that, you need a paid Apple Developer account:
+
+```sh
+bash .../bundle-macos.sh ... --sign "Developer ID Application: Your Name (TEAMID)"
+ditto -c -k --keepParent "My App.app" MyApp.zip
+xcrun notarytool submit MyApp.zip --keychain-profile PROFILE --wait
+xcrun stapler staple "My App.app"
+```
+
+### Licenses
+
+A bundle redistributes the libraries, so their licenses apply to you. Most only
+ask that you include their text, which the script does. Cairo, GLib and gettext
+are under the LGPL (Cairo alternatively under the MPL), which also asks that
+people can get the library's source and replace the library: they stay separate
+files, and `LIBRARIES.txt` says where each source is. Check the folder before you
+publish, above all if you sell the application.
 
 ## Window, lifecycle, and files
 

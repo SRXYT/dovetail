@@ -7,7 +7,7 @@ libraries are not vendored or redistributed in this repository.
 | Component | Version tested | License | Used for | Notes |
 | --------- | -------------- | ------- | -------- | ----- |
 | SDL3      | 3.4.22         | zlib License | Window creation, event loop, input, texture presentation | Dynamically linked (`libSDL3`). Permissive; no source-copy obligations for dynamic linking. |
-| Cairo     | 1.18.6         | GNU LGPL-2.1 **or** MPL-1.1 (dual) | 2D vector rendering backend | Dynamically linked against the system library. If Dovetail is ever distributed with a bundled Cairo, review LGPL/MPL obligations first. |
+| Cairo     | 1.18.6         | GNU LGPL-2.1 **or** MPL-1.1 (dual) | 2D vector rendering backend | Dynamically linked against the system library. Application bundles made with `scripts/bundle-macos.sh` include it; see [Licenses](docs/packaging.md#licenses). |
 | FreeType  | 2.15.0         | FreeType License (FTL) or GPLv2 | Glyph rasterization | Dynamically linked. FTL requires the attribution notice in documentation: *"Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved."* |
 | HarfBuzz  | 15.2.0         | MIT (old MIT) | Text shaping | Dynamically linked; headers consumed via ImportC and the project's `src/dovetail/internal/c/harfbuzz_shim.h` (MIT). |
 

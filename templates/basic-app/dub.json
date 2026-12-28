@@ -5,7 +5,7 @@
 	"license": "MIT",
 	"targetType": "executable",
 	"dependencies": {
-		"dovetail": "~>0.1.0"
+		"dovetail": "~>0.2.0"
 	},
 	"sourcePaths": ["source"],
 	"importPaths": ["source"]
