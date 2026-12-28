@@ -107,7 +107,7 @@ renderer is closed. Decode failures throw `ImageException`.
 
 `examples/showcase` is a runnable tour of every built-in widget, a custom
 `PulseCanvas` widget, a looping animation in a child component, live
-dark/light theme switching through `UiRuntime.theme`, and the debug overlay:
+theme switching through `UiRuntime.theme`, and the debug overlay:
 
 ```sh
 cd examples/showcase && dub run --compiler=ldc2

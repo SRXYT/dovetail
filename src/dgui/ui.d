@@ -953,8 +953,6 @@ final class OverlayHandle
  */
 final class UiRuntime
 {
-    /// Active theme.
-    Theme theme;
     /// Root element of the tree.
     Element root;
     /// Keyboard focus manager.
@@ -970,6 +968,7 @@ final class UiRuntime
     private AnimationController[] _animations;
     private AnimationController[] _transientAnimations;
     private bool _debugOverlay;
+    private Theme _theme;
     private OverlayHandle[] _overlays;
     private Element[] _hoverChain;
     private CursorShape _cursorShape = CursorShape.arrow;
@@ -1015,13 +1014,40 @@ final class UiRuntime
         assert(rootWidget !is null, "dgui.ui: UiRuntime requires a root widget");
         assert(viewportSize.width > 0 && viewportSize.height > 0,
                 "dgui.ui: viewport size must be positive");
-        this.theme = theme;
+        _theme = theme;
         this.viewportSize = viewportSize;
         // Attached first so that the initial build sees the window.
         _platform = platform;
         focus = new FocusTree(this);
         root = createRoot(rootWidget);
         markNeedsPump();
+    }
+
+    /// Active theme.
+    @property Theme theme()
+    {
+        return _theme;
+    }
+
+    /// Switches the theme and rebuilds every component, including overlays.
+    @property void theme(Theme value)
+    {
+        assert(value.font !is null, "dgui.ui: theme requires a font");
+        _theme = value;
+        markComponentsDirty(root);
+        foreach (handle; _overlays)
+            markComponentsDirty(handle._element);
+        markNeedsPump();
+    }
+
+    private void markComponentsDirty(Element element)
+    {
+        if (element is null)
+            return;
+        if (auto component = cast(ComponentElement) element)
+            component.markDirty();
+        foreach (child; element.directChildren())
+            markComponentsDirty(child);
     }
 
     /// True when a pump/frame is needed.

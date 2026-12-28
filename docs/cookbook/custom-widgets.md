@@ -198,3 +198,20 @@ Backend contract reminders (see ADR 0005 / `Renderer` docs):
 - `endFrame` presents the frame; `close` releases resources and must be
   idempotent.
 - `CairoRenderer` remains the reference implementation for golden tests.
+
+## Switching themes
+
+`themePresets()` lists the built-in color schemes: Dark, Light, Nord, Dracula,
+Solarized Dark, Solarized Light, Gruvbox, Forest, Rose and High Contrast. Start
+with one, or switch at runtime:
+
+```d
+auto theme = Theme.dark(book, "system").withColors(ColorScheme.nord());
+
+// Later, for example from a DropdownButton callback:
+runtime.theme = runtime.theme.withColors(ColorScheme.rose());
+```
+
+Assigning `runtime.theme` rebuilds every component. Use `withColors` rather than
+`Theme.dark(font)` to switch: it keeps the font book, sizes and spacing. For your
+own look, fill in a `ColorScheme` and pass it to `withColors`.

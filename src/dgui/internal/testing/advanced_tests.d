@@ -2338,6 +2338,17 @@ version (unittest)
             }
         }
 
+        private final class ThemeProbe : Component
+        {
+            ColorScheme seen;
+
+            override Widget build(BuildContext context)
+            {
+                seen = context.theme.colors;
+                return new SizedBox(10, 10);
+            }
+        }
+
         unittest
         {
             // FontBook themes/weights, global shortcuts, close handler, window
@@ -2349,6 +2360,26 @@ version (unittest)
             auto theme = Theme.dark(book, "demo");
             assert(theme.textStyle(TextRole.heading, FontWeight.bold).weight == FontWeight.bold);
             assert(theme.fontBook is book);
+
+            // Switching colors keeps the font book, family and sizes, and
+            // rebuilds components that read nothing reactive.
+            theme.titleSize = 40;
+            const nord = theme.withColors(ColorScheme.nord());
+            assert(nord.colors == ColorScheme.nord());
+            assert(nord.fontBook is book && nord.fontFamily == "demo" && nord.titleSize == 40);
+            auto themed = WidgetTester(theme, Size(200, 100));
+            auto probe = new ThemeProbe();
+            auto overlayProbe = new ThemeProbe();
+            themed.pumpWidget(new Align(probe));
+            themed.runtime.showOverlay(overlayProbe, OverlaySpec());
+            themed.pump();
+            themed.runtime.theme = themed.runtime.theme.withColors(ColorScheme.rose());
+            assert(themed.runtime.needsPump);
+            themed.pump();
+            assert(probe.seen == ColorScheme.rose());
+            assert(overlayProbe.seen == ColorScheme.rose());
+            themed.runtime.dispose();
+            themed.close();
 
             auto tester = WidgetTester(theme, Size(320, 220));
             auto host = new FontShortcutHost();

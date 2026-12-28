@@ -10,6 +10,7 @@
  *   dub run --compiler=ldc2
  *   dub run --compiler=ldc2 -- --backend=wgpu --debug
  *   dub run --compiler=ldc2 -- --light
+ *   dub run --compiler=ldc2 -- --theme=nord
  *   dub run --compiler=ldc2 -- --titlebar=system|overlay|none
  *
  * Copyright (c) 2026 Liam Pegus
@@ -18,11 +19,14 @@
 module app;
 
 import dgui;
+import std.algorithm : find, map;
+import std.array : array;
 import std.file : exists;
 import std.format : format;
 import std.math : PI, sin;
 import std.stdio : stderr, writeln;
 import std.string : startsWith;
+import std.uni : icmp;
 
 private string findAsset(string relative, string bundledName)
 {
@@ -197,11 +201,11 @@ private final class TapCounter : Component
 /// Root component holding the shared state of the showcase.
 private final class ShowcaseApp : Component
 {
-    private FontFace _font;
     private Image _image;
     private string _backend;
     private string[] _tags;
-    private Signal!bool _dark;
+    private ThemePreset[] _themes;
+    private Signal!string _themeName;
     private Signal!bool _debug;
     private Signal!bool _notifications;
     private Signal!bool _emailUpdates;
@@ -236,13 +240,13 @@ private final class ShowcaseApp : Component
     private int _builds;
     private UiRuntime _runtime;
 
-    this(FontFace font, Image image, string backend, bool startDark, bool startDebug)
+    this(Image image, string backend, string themeName, bool startDebug)
     {
-        _font = font;
         _image = image;
         _backend = backend;
         _tags = ["Controls", "Text", "Layout", "Data", "Overlays"];
-        _dark = new Signal!bool(startDark);
+        _themes = themePresets();
+        _themeName = new Signal!string(themeName);
         _debug = new Signal!bool(startDebug);
         _notifications = new Signal!bool(true);
         _emailUpdates = new Signal!bool(false);
@@ -288,11 +292,16 @@ private final class ShowcaseApp : Component
         _pulse.forward();
     }
 
-    private void toggleTheme()
+    private void selectTheme(string name)
     {
-        const bool next = !_dark.value;
-        _runtime.theme = next ? Theme.dark(_font) : Theme.light(_font);
-        _dark.value = next;
+        foreach (preset; _themes)
+        {
+            if (preset.name != name)
+                continue;
+            // Keeps the fonts; only the colors change.
+            _runtime.theme = _runtime.theme.withColors(preset.colors);
+            _themeName.value = name;
+        }
     }
 
     private void toggleDebug()
@@ -483,7 +492,6 @@ private final class ShowcaseApp : Component
     private Widget header(const Theme theme)
     {
         const colors = theme.colors;
-        const bool dark = _dark.value;
         const bool debugOn = _debug.value;
         return new Row([
             new Button("Menu", () { _drawerOpen.value = true; }, ButtonStyle.secondary, "menu"),
@@ -504,9 +512,8 @@ private final class ShowcaseApp : Component
                     TextRole.caption),
         ], 2, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min)),
             new Row([
-                new Tooltip(new Button(dark ? "Light" : "Dark", () {
-                        toggleTheme();
-                    }, ButtonStyle.secondary, "theme"), "Toggle dark / light theme", 6, "theme-tip"),
+                new DropdownButton(_themes.map!(preset => preset.name).array,
+                        _themeName.value, (string name) { selectTheme(name); }, "Theme", "theme"),
                 new Button(debugOn ? "Hide debug" : "Debug", () { toggleDebug(); },
                         ButtonStyle.secondary, "debug"), new Button("Alert", () {
                     _dialogOpen.value = true;
@@ -767,14 +774,12 @@ private final class ShowcaseApp : Component
     private Widget sideColumn(const Theme theme)
     {
         const colors = theme.colors;
-        const bool dark = _dark.value;
-        Widget paletteCard = card(theme, "Theme tokens", dark
-                ? "ColorScheme.dark(); toggled live through UiRuntime.theme."
-                : "ColorScheme.light(); toggled live through UiRuntime.theme.",
+        Widget paletteCard = card(theme, "Theme tokens",
+                _themeName.value ~ " theme; pick another one in the title bar.",
                 new Column([
-            new PaletteSwatches("palette"), new SizedBox(0, 8),
-            new Label("background · surface · variant · primary · error · onSurface",
-                TextRole.caption),
+                    new PaletteSwatches("palette"), new SizedBox(0, 8),
+                    new Label("background · surface · variant · primary · error · onSurface",
+                        TextRole.caption),
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
 
         Widget imageCard = card(theme, "Image decoding & ImageView",
@@ -902,14 +907,16 @@ int main(string[] args)
 {
     string backend = "cairo";
     bool showDebug;
-    bool startLight;
+    string themeName = "Dark";
     TitleBarStyle titleBar = TitleBarStyle.overlay;
     foreach (arg; args[1 .. $])
     {
         if (arg == "--debug")
             showDebug = true;
         else if (arg == "--light")
-            startLight = true;
+            themeName = "Light";
+        else if (arg.startsWith("--theme="))
+            themeName = arg["--theme=".length .. $];
         else if (arg.startsWith("--backend="))
             backend = arg["--backend=".length .. $];
         else if (arg == "--titlebar=system")
@@ -920,8 +927,7 @@ int main(string[] args)
             titleBar = TitleBarStyle.none;
         else if (arg == "--help" || arg == "-h")
         {
-            writeln(
-                    "usage: showcase [--backend=cairo|wgpu] [--debug] [--light]"
+            writeln("usage: showcase [--backend=cairo|wgpu] [--debug] [--light] [--theme=NAME]"
                     ~ " [--titlebar=system|overlay|none]");
             return 0;
         }
@@ -934,6 +940,13 @@ int main(string[] args)
     if (backend != "cairo" && backend != "wgpu")
     {
         stderr.writeln("showcase: unknown backend: ", backend, " (expected cairo or wgpu)");
+        return 2;
+    }
+    const matches = themePresets().find!(preset => icmp(preset.name, themeName) == 0);
+    if (matches.length == 0)
+    {
+        stderr.writefln("showcase: unknown theme: %s (expected one of: %-(%s, %))",
+                themeName, themePresets().map!(preset => preset.name));
         return 2;
     }
     const fontPath = findAsset("tests/fonts/DejaVuSans.ttf", "DejaVuSans.ttf");
@@ -953,12 +966,13 @@ int main(string[] args)
     auto book = FontBook.system();
     Theme theme;
     if (book.hasFamily("system"))
-        theme = startLight ? Theme.light(book, "system") : Theme.dark(book, "system");
+        theme = Theme.dark(book, "system");
     else
-        theme = startLight ? Theme.light(font) : Theme.dark(font);
+        theme = Theme.dark(font);
+    theme = theme.withColors(matches[0].colors);
     auto window = WindowSpec("dgui — widget showcase", 1160, 820);
     window.titleBar = titleBar;
-    runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug),
-            theme, window, backend, true, showDebug);
+    runApp(new ShowcaseApp(image, backend, matches[0].name, showDebug), theme,
+            window, backend, true, showDebug);
     return 0;
 }

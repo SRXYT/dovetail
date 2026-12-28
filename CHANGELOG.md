@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **Themes:** eight new `ColorScheme`s (`nord`, `dracula`, `solarizedDark`,
+  `solarizedLight`, `gruvbox`, `forest`, `rose`, `highContrast`),
+  `themePresets()` for pickers and `Theme.withColors`. The showcase has a theme
+  dropdown and `--theme=NAME`.
+
 - **Custom title bars:** `WindowSpec.titleBar` (`TitleBarStyle.system`,
   `overlay`, `none`), `TitleBar` drag area and `WindowControls` buttons in
   `dgui.titlebar`; `minimizeWindow`, `toggleMaximizeWindow`,
@@ -119,6 +124,14 @@ and this project adheres to
   `PaletteSwatches` CustomWidgets, live dark/light theme switching via
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
+
+### Fixed (themes)
+
+- Assigning `UiRuntime.theme` now rebuilds all components and requests a frame;
+  before, nothing changed until something else triggered a rebuild.
+- Switching theme in the showcase no longer loses the system font and bold
+  headings.
+- The close button of `WindowControls` uses `onError` on its error background.
 
 ### Fixed (runtime and text-field review)
 

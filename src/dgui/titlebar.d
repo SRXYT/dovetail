@@ -258,7 +258,7 @@ private final class WindowButtonElement : RenderElement
         if (_focused)
             list.strokeRoundedRect(rect, 6, Paint.solid(colors.primary), 2);
 
-        auto glyph = Paint.solid(danger ? colors.onPrimary : colors.onSurface);
+        auto glyph = Paint.solid(danger ? colors.onError : colors.onSurface);
         const double cx = rect.x + rect.width / 2;
         const double cy = rect.y + rect.height / 2;
         final switch (action)

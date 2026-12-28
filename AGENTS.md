@@ -64,6 +64,8 @@ third-party D packages.
   `runtime.describeTree()`, examples accept `--debug` and `--backend=wgpu`.
 - D numeric fields and locals default to NaN, not 0: initialize doubles
   explicitly (`_progress = 0`, `double x = 0;`) including layout accumulators.
+- Themes: switch with `runtime.theme = runtime.theme.withColors(scheme)` so
+  fonts are kept; `themePresets()` lists the built-in schemes.
 - App essentials: `FontBook.system()` / `Theme.dark(book, family)` for
   weights; global `Shortcut` widgets; `runtime.onCloseRequest` for close
   confirmation; `runtime.openFileDialog`/`saveFileDialog`/`onFileDrop`;
