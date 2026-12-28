@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="128" height="128">
+  <title>Dovetail</title>
+  <g transform="translate(-8 8)">
+    <path fill="#CFC4FF" d="M196 268L52 220V412L196 364Z"/>
+    <path fill="#7C5CFF" d="M196 268H292V188A68 68 0 0 1 420 156L476 188H428V220A144 144 0 0 1 284 364H196Z"/>
+    <path fill="#A08BFF" d="M116 84H164A128 128 0 0 1 292 212V268H252A136 136 0 0 1 116 132Z"/>
+    <circle fill="#FFFFFF" cx="364" cy="180" r="14"/>
+  </g>
+</svg>

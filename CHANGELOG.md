@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A logo, in `docs/logo`.
+
 ## [0.1.1] - 2026-12-28
 
 ### Fixed
