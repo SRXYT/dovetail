@@ -10,6 +10,56 @@ and this project adheres to
 
 ### Added
 
+- **Text editor example** (`examples/editor`, `scripts/package-editor.sh`) and
+  what it needs: ADR 0014.
+  - `TextController`: selection, history, clipboard commands and focus of a
+    `TextField` or `TextArea`; `TextSelection`.
+  - `TextArea.lineNumbers`, `fillHeight`, `framed`, `tabText`, `autoIndent`,
+    `font`, `fontSize` and `highlights`.
+  - Word, line and document movement and deletion with Option, Control and
+    Command; undo groups typed words and keeps 1000 steps.
+  - `Button.keepsFocus` for toolbars and `Button.autofocus` for the default
+    button of a dialog.
+  - `MenuButton`; `ButtonStyle.plain`; `WindowSpec.closeShortcut`; `Element.wantsTab`;
+    `Key.digit0`, `minus` and `equal`. Tabs are drawn four spaces wide.
+
+- **Widget polish and motion:** ADR 0012.
+  - `ColorScheme.success`/`warning`/`hover`/`pressed`/`focus` and the derived
+    `hoverTint`, `pressedTint`, `focusRing`, `raised`, `thumb`, `disabled`;
+    `Theme.radiusSmall`/`radiusLarge`, `motionFast`/`motion`,
+    `Theme.shadow(Elevation)`; `Color.mix`/`luminance`.
+  - `DisplayList.drawShadow`, `strokePath`, `pushOpacity`/`popOpacity`; images
+    honor the paint's alpha in both backends.
+  - `Transition`, `UiRuntime.transition`, `requestFrameAt`, `reducedMotion`
+    and `focusVisible`; `Platform.reducedMotion` (macOS setting).
+  - `dgui.icons`: 32 vector icons, `drawIcon` and `drawSpinner`.
+  - `dgui.menus`: `Menu`/`MenuRow` with icons, checkmarks, shortcuts,
+    separators, arrow keys and scrolling; used by every menu and dropdown.
+  - `dgui.feedback`: `Spinner`, `Skeleton` and `EmptyState`; `SearchBox` in
+    `dgui.overlays`; `Surface` in `dgui.widgets`.
+  - `Button` size, icon, loading, `ghost` and `danger`; indeterminate
+    `Checkbox` and `ProgressBar`; `TextField` label, icon, clear and reveal
+    buttons and a blinking caret; `TextArea.label`; `Slider.formatValue` and
+    value bubble; `TabStyle.segmented`; `ListTile` icons; `Table` sorting and
+    right-aligned numbers; `ToastKind`, toast action and stacking;
+    `DatePicker.today`; `OverlaySpec.motion`, `margin` and `stacked`.
+
+- **Themes:** eight new `ColorScheme`s (`nord`, `dracula`, `solarizedDark`,
+  `solarizedLight`, `gruvbox`, `forest`, `rose`, `highContrast`),
+  `themePresets()` for pickers and `Theme.withColors`. The showcase has a theme
+  dropdown and `--theme=NAME`.
+
+- **Custom title bars:** `WindowSpec.titleBar` (`TitleBarStyle.system`,
+  `overlay`, `none`), `TitleBar` drag area and `WindowControls` buttons in
+  `dgui.titlebar`; `minimizeWindow`, `toggleMaximizeWindow`,
+  `windowMaximized`, `titleBarStyle` and `titleBarMetrics` on `Platform` and
+  `UiRuntime`; `Element.isWindowDragArea`; optional `platform` argument for
+  `UiRuntime`. The showcase accepts `--titlebar=system|overlay|none`; ADR 0011.
+
+- **Persistent component state:** `BuildContext.state(factory)` keeps a
+  component's state object across parent rebuilds; ADR 0010. The counter
+  example, app template, cookbook and a new showcase card use it.
+
 - **Accessibility, IME, and animation follow-ups:** `TextEditingEvent`,
   `PlatformEventKind.textEditing`, SDL composition event translation,
   `UiRuntime.dispatchTextEditing`, `Element.onTextEditing`,
@@ -108,6 +158,81 @@ and this project adheres to
   `PaletteSwatches` CustomWidgets, live dark/light theme switching via
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
+
+### Changed (text editing)
+
+- A triple click in a `TextArea` selects one line instead of the whole text.
+
+### Changed (module structure)
+
+- `dgui.controls` is split into `dgui.lists`, `dgui.navigation`, `dgui.forms`
+  and `dgui.textarea`, and `TextField` moved to `dgui.textfield`. The old
+  modules re-export them, so no import has to change.
+- `TextField` and `TextArea` share a `TextInput` base class and one editing
+  implementation. `TextArea` wraps only edited paragraphs again, shapes only
+  visible lines, scrolls with the wheel, takes Page Up/Down and a
+  `scrollController`, and turns pasted `\r\n` into `\n`.
+
+### Fixed (window resizing)
+
+- Content is laid out and drawn while the user drags a window edge, instead of
+  being stretched until the button is released. `Platform` implementations must
+  add `setRedrawHandler`; ADR 0013.
+- Maximizing and restoring by double-clicking the title bar or with
+  `WindowControls` draws every step of the animation.
+- Live resizing is smooth: frames no longer wait for the display, repeated
+  events for one size are drawn once, and on macOS the wgpu backend shows each
+  frame together with the new window size. Custom renderers can implement the
+  optional `LiveResizeRenderer`.
+- Spaces and other blank glyphs were rasterized again in every frame.
+- `vsync: false` had no effect on the wgpu backend.
+- Windows can no longer shrink until nothing fits: `WindowSpec.minWidth` and
+  `minHeight` default to 320 × 240. Set them to 0 for no limit.
+
+### Changed (widget polish)
+
+- All built-in widgets share hover, pressed and focus painting. Focus rings
+  show only after keyboard input; text fields always show their focus.
+- Menus contain `MenuRow` widgets instead of `Button`. Dialog actions are
+  aligned right, scrollbars are thin and fade when idle, table rows have
+  dividers and no gap.
+- `Platform` implementations must add `reducedMotion`.
+
+### Fixed (widget polish)
+
+- Drawers leave room for the native window buttons in an `overlay` title bar.
+- Hover and pressed tints were invisible or wrong in some themes.
+- Dropdowns open on the current value; menus support the arrow keys.
+- A text field keeps the caret at the end when its text is replaced.
+- The showcase animation resumes in the direction it was going.
+
+### Fixed (themes)
+
+- Assigning `UiRuntime.theme` now rebuilds all components and requests a frame;
+  before, nothing changed until something else triggered a rebuild.
+- Switching theme in the showcase no longer loses the system font and bold
+  headings.
+- The close button of `WindowControls` uses `onError` on its error background.
+
+### Fixed (runtime and text-field review)
+
+- A listener that throws inside `batch` no longer stops other signals from
+  being delivered, then or in later batches.
+- A component whose `build` throws is retried on the next pump instead of
+  never updating again; subtrees that fail while mounting are released.
+- State changed during layout or paint now requests another frame.
+- Text and keys no longer reach a focused widget behind a modal overlay.
+- Escape no longer passes through a modal with `dismissOnEscape = false` to
+  dismiss the overlay below it.
+- Pressing a second mouse button no longer interrupts a drag.
+- Switching to another window and back restores the focused widget
+  (`UiRuntime.dispatchWindowFocus`); losing the window cancels a drag.
+- Closing the window runs `onCloseRequest` once instead of twice.
+- Finished scroll, page and toast animations are released.
+- Obscured `TextField`s no longer expose their text through copy, cut or the
+  accessibility tree.
+- `TextField` replaces pasted line breaks with spaces.
+- `templates/basic-app` compiles again.
 
 ### Fixed (post-M6)
 

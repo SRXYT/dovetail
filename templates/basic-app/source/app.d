@@ -5,44 +5,49 @@
 module app;
 
 import dgui;
+import std.format : format;
 
-final class MyApp : Component
+/// State kept across rebuilds by `BuildContext.state`.
+final class MyAppState
 {
-    private Signal!int _count;
-    private Signal!string _status;
-    private string _title = "My app";
+    Signal!int count;
+    Signal!string status;
 
     this()
     {
-        _count = new Signal!int(0);
-        _status = new Signal!string("Ready");
+        count = new Signal!int(0);
+        status = new Signal!string("Ready");
     }
+}
 
+final class MyApp : Component
+{
     override Widget build(BuildContext context)
     {
-        const runtime = context.runtime;
+        auto state = context.state(() => new MyAppState());
+        auto runtime = context.runtime;
         auto title = new Label("My app", TextRole.title);
         title.weight = FontWeight.bold;
         return new Padding(new Column([
             new Shortcut(Key.s, Modifiers(false, false, false, true), () {
-                _status.value = "Saved";
+                state.status.value = "Saved";
             }, "save"),
             new Shortcut(Key.o, Modifiers(false, false, false, true), () {
                 runtime.openFileDialog("Open", "", [], false, (string[] paths) {
-                    _status.value = paths.length > 0 ? "Opened " ~ paths[0] : "Cancelled";
+                    state.status.value = paths.length > 0 ? "Opened " ~ paths[0] : "Cancelled";
                 });
             }, "open"),
             title,
-            new Label(format("Count: %d · %s", _count.value, _status.value),
+            new Label(format("Count: %d · %s", state.count.value, state.status.value),
                     TextRole.body),
             new Row([
                 new Button("Increment", () {
-                    _count.value = _count.value + 1;
+                    state.count.value = state.count.value + 1;
                 }, ButtonStyle.primary, "inc"),
                 new Button("Open file", () {
                     runtime.openFileDialog("Open", "", [], false, (string[] paths) {
-                        _status.value = paths.length > 0 ? "Opened " ~ paths[0] : "Cancelled";
-                    }, "open-btn"),
+                        state.status.value = paths.length > 0 ? "Opened " ~ paths[0] : "Cancelled";
+                    });
                 }, ButtonStyle.secondary, "open-btn"),
             ], 8, MainAxisAlignment.start, CrossAxisAlignment.center,
                     MainAxisSize.min),

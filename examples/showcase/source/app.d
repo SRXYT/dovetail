@@ -10,6 +10,8 @@
  *   dub run --compiler=ldc2
  *   dub run --compiler=ldc2 -- --backend=wgpu --debug
  *   dub run --compiler=ldc2 -- --light
+ *   dub run --compiler=ldc2 -- --theme=nord
+ *   dub run --compiler=ldc2 -- --titlebar=system|overlay|none
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT
@@ -17,11 +19,15 @@
 module app;
 
 import dgui;
+import std.algorithm : filter, find, map, sort, SwapStrategy;
+import std.array : array;
 import std.file : exists;
 import std.format : format;
 import std.math : PI, sin;
 import std.stdio : stderr, writeln;
 import std.string : startsWith;
+import std.traits : EnumMembers;
+import std.uni : icmp;
 
 private string findAsset(string relative, string bundledName)
 {
@@ -107,13 +113,14 @@ private final class PaletteSwatches : CustomWidget
 
     override void paint(ref DisplayList list, Rect bounds, Theme theme)
     {
-        const Color[6] swatches = [
+        const Color[8] swatches = [
             theme.colors.background, theme.colors.surface,
             theme.colors.surfaceVariant, theme.colors.primary,
-            theme.colors.error, theme.colors.onSurface
+            theme.colors.success, theme.colors.warning, theme.colors.error,
+            theme.colors.onSurface
         ];
         const double gap = 8;
-        const double gaps = gap * 5;
+        const double gaps = gap * 7;
         const double width = (bounds.width - gaps) / swatches.length;
         foreach (i, c; swatches)
         {
@@ -156,21 +163,80 @@ private final class PulsePanel : Component
     }
 }
 
-/// Root component holding all interactive state for the showcase.
+/// State of one `TapCounter`, kept across parent rebuilds.
+private final class TapCounterState
+{
+    Signal!int taps;
+
+    this()
+    {
+        taps = new Signal!int(0);
+    }
+}
+
+/// Self-contained counter. Its parent creates a new instance on every rebuild;
+/// `BuildContext.state` keeps the taps.
+private final class TapCounter : Component
+{
+    private string _name;
+    private int _parentBuild;
+
+    this(string name, int parentBuild, string key)
+    {
+        super(key);
+        _name = name;
+        _parentBuild = parentBuild;
+    }
+
+    override Widget build(BuildContext context)
+    {
+        auto taps = context.state(() => new TapCounterState()).taps;
+        return new Row([
+            new Button(format("Tap %s", _name), () { taps.value = taps.value + 1; },
+                    ButtonStyle.secondary, "tap"),
+            new Label(format("%d taps · instance %d", taps.value,
+                    _parentBuild), TextRole.caption),
+        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min);
+    }
+}
+
+/// A toast on screen; `id` keeps it apart from others with the same text.
+private struct ToastEntry
+{
+    int id;
+    string message;
+    ToastKind kind;
+}
+
+private struct Member
+{
+    string name;
+    string role;
+    int score;
+}
+
+/// Root component holding the shared state of the showcase.
 private final class ShowcaseApp : Component
 {
-    private FontFace _font;
     private Image _image;
     private string _backend;
     private string[] _tags;
-    private Signal!bool _dark;
+    private ThemePreset[] _themes;
+    private Signal!string _themeName;
     private Signal!bool _debug;
     private Signal!bool _notifications;
     private Signal!bool _emailUpdates;
     private Signal!bool _pulseRunning;
     private Signal!bool _drawerOpen;
     private Signal!bool _dialogOpen;
-    private Signal!bool _toastVisible;
+    private Signal!(ToastEntry[]) _toasts;
+    private int _nextToast;
+    private Signal!string _query;
+    private Signal!bool _loading;
+    private Signal!int _view;
+    private Signal!int _sortColumn;
+    private Signal!bool _sortAscending;
+    private Member[] _members;
     private Signal!string _name;
     private Signal!string _email;
     private Signal!string _notes;
@@ -190,27 +256,38 @@ private final class ShowcaseApp : Component
     private Signal!bool _advancedOpen;
     private Signal!int _tileTaps;
     private AnimationController _pulse;
+    private bool _pulseForward = true;
     private ScrollController _mainScroll;
     private ScrollController _sideScroll;
     private ScrollController _listScroll;
     private ScrollController _tableScroll;
     private FormController _form;
+    private int _builds;
     private UiRuntime _runtime;
 
-    this(FontFace font, Image image, string backend, bool startDark, bool startDebug)
+    this(Image image, string backend, string themeName, bool startDebug)
     {
-        _font = font;
         _image = image;
         _backend = backend;
         _tags = ["Controls", "Text", "Layout", "Data", "Overlays"];
-        _dark = new Signal!bool(startDark);
+        _themes = themePresets();
+        _themeName = new Signal!string(themeName);
         _debug = new Signal!bool(startDebug);
         _notifications = new Signal!bool(true);
         _emailUpdates = new Signal!bool(false);
         _pulseRunning = new Signal!bool(true);
         _drawerOpen = new Signal!bool(false);
         _dialogOpen = new Signal!bool(false);
-        _toastVisible = new Signal!bool(false);
+        _toasts = new Signal!(ToastEntry[])(null);
+        _query = new Signal!string("");
+        _loading = new Signal!bool(false);
+        _view = new Signal!int(0);
+        _sortColumn = new Signal!int(0);
+        _sortAscending = new Signal!bool(true);
+        foreach (i; 0 .. 40)
+            _members ~= Member(format("Member %02d", i + 1), [
+            "Designer", "Developer", "Manager"
+        ][i % 3], 70 + (i * 7) % 30);
         _name = new Signal!string("Ada Lovelace");
         _email = new Signal!string("ada@example.com");
         _notes = new Signal!string("Prefer dark mode");
@@ -241,19 +318,59 @@ private final class ShowcaseApp : Component
 
         _pulse = new AnimationController(2.4, Easing.easeInOutCubic);
         _pulse.onCompleted = () {
-            if (_pulse.progress >= 1)
-                _pulse.reverse();
-            else
+            _pulseForward = _pulse.progress < 1;
+            if (_pulseForward)
                 _pulse.forward();
+            else
+                _pulse.reverse();
         };
         _pulse.forward();
     }
 
-    private void toggleTheme()
+    private void selectTheme(string name)
     {
-        const bool next = !_dark.value;
-        _runtime.theme = next ? Theme.dark(_font) : Theme.light(_font);
-        _dark.value = next;
+        foreach (preset; _themes)
+        {
+            if (preset.name != name)
+                continue;
+            // Keeps the fonts; only the colors change.
+            _runtime.theme = _runtime.theme.withColors(preset.colors);
+            _themeName.value = name;
+        }
+    }
+
+    private void showToast(string message, ToastKind kind = ToastKind.success)
+    {
+        _toasts.value = _toasts.value ~ ToastEntry(_nextToast++, message, kind);
+    }
+
+    private Toast toastFor(ToastEntry entry)
+    {
+        auto toast = new Toast(entry.message, 4, () {
+            _toasts.value = _toasts.value.filter!(t => t.id != entry.id).array;
+        }, format("toast-%d", entry.id), entry.kind);
+        // Stays clear of the footer.
+        toast.bottomInset = 40;
+        if (entry.kind == ToastKind.warning)
+        {
+            toast.actionLabel = "Undo";
+            toast.onAction = () { showToast("Restored", ToastKind.info); };
+        }
+        return toast;
+    }
+
+    private void sortMembers(int column, bool ascending)
+    {
+        _sortColumn.value = column;
+        _sortAscending.value = ascending;
+        bool less(const Member a, const Member b)
+        {
+            if (column == 2)
+                return a.score < b.score;
+            return column == 0 ? a.name < b.name : a.role < b.role;
+        }
+
+        sort!((a, b) => ascending ? less(a, b) : less(b, a), SwapStrategy.stable)(_members);
     }
 
     private void toggleDebug()
@@ -273,10 +390,11 @@ private final class ShowcaseApp : Component
         else
         {
             _pulseRunning.value = true;
-            if (_pulse.progress >= 1)
-                _pulse.reverse();
-            else
+            // Continue in the direction it was going.
+            if (_pulseForward)
                 _pulse.forward();
+            else
+                _pulse.reverse();
         }
     }
 
@@ -305,7 +423,7 @@ private final class ShowcaseApp : Component
         _notes.value = "Prefer dark mode";
         _password.value = "";
         _formMessage.value = "";
-        _toastVisible.value = true;
+        showToast("Form reset", ToastKind.warning);
     }
 
     private Label boldLabel(string text, TextRole role)
@@ -321,35 +439,33 @@ private final class ShowcaseApp : Component
         const bool open = _advancedOpen.value;
         const double spin = _spin.value;
         const int tileTaps = _tileTaps.value;
+        Widget[] icons;
+        foreach (icon; EnumMembers!IconName)
+            if (icon != IconName.none)
+                icons ~= new Icon(icon, 20, colors.onSurfaceVariant);
+        auto recent = new ListTile("Recent document", format("Opened %d times",
+                tileTaps), "", "", true, () {
+            _tileTaps.value = _tileTaps.value + 1;
+        }, "essentials-tile");
+        recent.icon = IconName.file;
+        recent.trailingIcon = IconName.chevronRight;
         return card(theme, "Essential kit",
                 "Icons, list tiles, expansion sections, spin boxes, system fonts (bold headings) and undo/redo.",
                 new Column([
-                    new Row([
-                        new Icon(IconName.search, 20, colors.onSurfaceVariant),
-                        new Icon(IconName.check, 20, colors.primary),
-                        new Icon(IconName.folder, 20, colors.onSurfaceVariant),
-                        new Icon(IconName.file, 20, colors.onSurfaceVariant),
-                        new Icon(IconName.info, 20, colors.onSurfaceVariant),
-                        new Icon(IconName.warning, 20, colors.error),
-                        new Label(format("ListTile taps: %d", tileTaps), TextRole.caption),
-
-
-
-        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min), new SizedBox(0, 10),
-            new ListTile("Recent document", "Edited just now", "L", ">", true, () {
-                _tileTaps.value = _tileTaps.value + 1;
-            }, "essentials-tile"), new ExpansionTile("Advanced settings",
-                    new Row([
+                    new Wrap(icons, 12, 10), new SizedBox(0, 12), recent,
+                    new ExpansionTile("Advanced settings", new Row([
                         new Label("Opacity", TextRole.label), new SizedBox(8, 0),
                         new Expanded(new SpinBox(spin, 0, 100, 5, 0, (double v) {
                                 _spin.value = v;
                             }, "essentials-spin")),
-        ], 0, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), open, (bool v) {
-            _advancedOpen.value = v;
-        }, "Keyboard-adjustable numeric field", "essentials-expansion"), new SizedBox(0, 8),
-            new Label("Right-click text fields for Cut/Copy/Paste/Undo/Redo; Ctrl/Cmd+Z and Shift+Z also work.",
-                    TextRole.caption),], 0, MainAxisAlignment.start,
-            CrossAxisAlignment.stretch, MainAxisSize.min));
+                    ], 0, MainAxisAlignment.start, CrossAxisAlignment.center,
+                    MainAxisSize.max), open, (bool v) { _advancedOpen.value = v; },
+                    "Keyboard-adjustable numeric field", "essentials-expansion"),
+                    new SizedBox(0, 8),
+                    new Label(
+                        "Right-click text fields for Cut/Copy/Paste/Undo/Redo; Ctrl/Cmd+Z and Shift+Z also work.",
+                        TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
     }
 
     private Widget card(const Theme theme, string title, string caption, Widget body)
@@ -406,13 +522,66 @@ private final class ShowcaseApp : Component
 
     private Widget tableCell(int row, int col, ColorScheme colors)
     {
+        const member = _members[row];
         if (col == 0)
-            return new Label(format("Member %02d", row + 1), TextRole.caption);
-        if (col == 1)
-            return new Label(["Designer", "Developer", "Manager"][row % 3],
-                    TextRole.caption, colors.onSurfaceVariant);
-        return new Label(format("%d", 70 + (row * 7) % 30), TextRole.caption,
-                colors.onSurfaceVariant);
+            return new Label(member.name, TextRole.caption, colors.onSurface);
+        return new Label(col == 1 ? member.role : format("%d", member.score), TextRole.caption);
+    }
+
+    private Widget membersTable(ColorScheme colors)
+    {
+        auto table = new Table(["Name", "Role", "Score"], 40, (int r,
+                int c) => tableCell(r, c, colors), [2.0, 1.2, 0.8], 34, 36, 8,
+                _tableScroll, "demo-table");
+        table.numericColumns = [false, false, true];
+        table.sortColumn = _sortColumn.value;
+        table.sortAscending = _sortAscending.value;
+        table.onSort = &sortMembers;
+        return table;
+    }
+
+    /// Search with suggestions and the states of content that is not there yet.
+    private Widget feedbackCard(const Theme theme)
+    {
+        const int view = _view.value;
+        Widget content;
+        if (view == 0)
+            content = new Column([
+            cast(Widget) new Skeleton(180), new Skeleton(260), new Skeleton(220)
+        ], 10, MainAxisAlignment.center, CrossAxisAlignment.start, MainAxisSize.min);
+        else if (view == 1)
+            content = new Spinner(28);
+        else
+        {
+            auto add = new Button("Add project", () {
+                showToast("Project added");
+            });
+            add.icon = IconName.add;
+            add.size = ButtonSize.small;
+            content = new EmptyState(IconName.folder, "No projects yet",
+                    "Projects you create appear here.", add);
+        }
+        auto search = new SearchBox(_query.value, [
+            "Badge", "Button", "Card", "Checkbox", "Chip", "DatePicker",
+            "Dialog", "Drawer", "DropdownButton", "ListView",
+            "Menu", "ProgressBar", "SearchBox", "Slider", "Spinner", "Switch",
+            "TabBar", "Table", "TextField", "Toast"
+        ], (string v) { _query.value = v; }, (string v) {
+            if (v.length > 0)
+                showToast("Searched for " ~ v, ToastKind.info);
+        }, "search");
+        search.placeholder = "Search widgets";
+        return card(theme, "Search, loading & empty states",
+                "SearchBox suggests while typing; Skeleton, Spinner and EmptyState fill the gaps.",
+                new Column([
+                    cast(Widget) search, new SizedBox(0, 12),
+                    new Row([
+                        cast(Widget) new TabBar(["Skeleton", "Spinner", "Empty"], view, (int i) {
+                            _view.value = i;
+                        }, "view-tabs", TabStyle.segmented),
+                    ], 0, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
+                    new SizedBox(0, 8), new SizedBox(new Align(content), 0, 170),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
     }
 
     private Widget drawerContent(const Theme theme)
@@ -444,11 +613,12 @@ private final class ShowcaseApp : Component
     private Widget header(const Theme theme)
     {
         const colors = theme.colors;
-        const bool dark = _dark.value;
         const bool debugOn = _debug.value;
+        auto menuButton = new Button("", () { _drawerOpen.value = true; },
+                ButtonStyle.ghost, "menu");
+        menuButton.icon = IconName.menu;
         return new Row([
-            new Button("Menu", () { _drawerOpen.value = true; }, ButtonStyle.secondary, "menu"),
-            new SizedBox(10, 0),
+            menuButton, new SizedBox(10, 0),
             new Avatar("DG", 44, colors.primary, colors.onPrimary),
             new SizedBox(12, 0),
             new Expanded(new Column([
@@ -465,15 +635,23 @@ private final class ShowcaseApp : Component
                     TextRole.caption),
         ], 2, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min)),
             new Row([
-                new Tooltip(new Button(dark ? "Light" : "Dark", () {
-                        toggleTheme();
-                    }, ButtonStyle.secondary, "theme"), "Toggle dark / light theme", 6, "theme-tip"),
+                new DropdownButton(_themes.map!(preset => preset.name).array,
+                        _themeName.value, (string name) { selectTheme(name); }, "Theme", "theme"),
                 new Button(debugOn ? "Hide debug" : "Debug", () { toggleDebug(); },
                         ButtonStyle.secondary, "debug"), new Button("Alert", () {
                     _dialogOpen.value = true;
                 }, ButtonStyle.secondary, "open-alert"), new Button("Toast", () {
-                    _toastVisible.value = true;
+                    const kinds = [
+                        ToastKind.success, ToastKind.info, ToastKind.warning,
+                        ToastKind.error
+                    ];
+                    const messages = [
+                        "Saved successfully", "A new version is available",
+                        "Item moved to the bin", "Could not reach the server"
+                    ];
+                    showToast(messages[_nextToast % 4], kinds[_nextToast % 4]);
                 }, ButtonStyle.secondary, "open-toast"),
+                new WindowControls("window-controls"),
         ], 8, MainAxisAlignment.end, CrossAxisAlignment.center, MainAxisSize.min),], 0,
             MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max);
     }
@@ -489,8 +667,26 @@ private final class ShowcaseApp : Component
         Widget[] chips;
         foreach (i, tag; _tags)
             chips ~= tagChip(cast(int) i, tag, theme);
+        Button button(string label, ButtonStyle style, IconName icon,
+                ButtonSize size, void delegate() action)
+        {
+            auto result = new Button(label, action, style, "variant-" ~ label);
+            result.icon = icon;
+            result.size = size;
+            return result;
+        }
+
+        auto save = button("Save", ButtonStyle.primary, IconName.download, ButtonSize.medium, () {
+            _loading.value = true;
+        });
+        save.loading = _loading.value;
+        auto all = new Checkbox("All updates", notifications && updates, (bool v) {
+            _notifications.value = v;
+            _emailUpdates.value = v;
+        }, "all-updates");
+        all.indeterminate = notifications != updates;
         return card(theme, "Buttons, selection controls & inputs",
-                "Primary/secondary/disabled buttons, checkboxes, switch, radios, slider, chips and a dropdown.",
+                "Button styles, sizes and icons, loading states, selection controls, slider, chips and a dropdown.",
                 new Column([
                     new Row([
                         new Button("Primary", () {
@@ -505,44 +701,69 @@ private final class ShowcaseApp : Component
                             _clicks.value = 0;
                         }, ButtonStyle.secondary, "reset-clicks"),
                     ], 10, MainAxisAlignment.start, CrossAxisAlignment.center,
+                    MainAxisSize.min), new SizedBox(0, 10),
+                    new Row([
+                        save,
+                        button("Ghost", ButtonStyle.ghost, IconName.none, ButtonSize.medium, () {
+                            _loading.value = false;
+                        }),
+                        button("Delete", ButtonStyle.danger, IconName.trash,
+                            ButtonSize.medium, () {
+                            showToast("Item moved to the bin", ToastKind.warning);
+                        }),
+                        button("Small", ButtonStyle.secondary, IconName.edit,
+                            ButtonSize.small, () {}),
+                        button("Large", ButtonStyle.secondary, IconName.none,
+                            ButtonSize.large, () {}),
+                    ], 10, MainAxisAlignment.start, CrossAxisAlignment.center,
                     MainAxisSize.min), new SizedBox(0, 14), new Divider(1),
                     new SizedBox(0, 12),
                     new Row([
-                        new Checkbox("Notifications", notifications, (bool v) {
+                        all, new Checkbox("Notifications", notifications, (bool v) {
                             _notifications.value = v;
                         }, "notifications"),
                         new Switch("Email updates", updates, (bool v) {
                             _emailUpdates.value = v;
-                        }, "updates"),
-                        new Label(notifications
-                            ? "notifications on" : "notifications off", TextRole.caption),
+                        }, "updates"), new Checkbox("Locked", true),
+                    ], 16, MainAxisAlignment.start, CrossAxisAlignment.center,
+                    MainAxisSize.max), new SizedBox(0, 10),
+                    new Row([
+                        new Label("Plan", TextRole.label),
+                        new RadioGroup!string(["Starter", "Pro", "Team"],
+                            plan, (string s) => s, (string s) { _plan.value = s; },
+                            Axis.horizontal, 12, "plan-group"),
+                    ], 14, MainAxisAlignment.start, CrossAxisAlignment.center,
+                    MainAxisSize.min), new SizedBox(0, 10),
+                    new Row([
+                        new Label("Volume", TextRole.label),
+                        new Expanded(new Slider(volume, 0, 100, 5, (double v) {
+                                _volume.value = v;
+                            }, "volume")),
+                        new Label(format("%.0f%%", volume), TextRole.caption,
+                            Color(0, 0, 0, 0), "volume-label"),
+                    ], 10, MainAxisAlignment.start, CrossAxisAlignment.center,
+                    MainAxisSize.max), new SizedBox(0, 10), new Wrap(chips, 6,
+                        6), new SizedBox(0, 10),
+                    new Row([
+                        new DropdownButton(["Designer", "Developer", "Manager"], role, (string v) {
+                            _role.value = v;
+                        }, "Pick role", "role-dropdown"),
+                        new Label(format("Role: %s", role), TextRole.caption,
+                        Color(0, 0, 0, 0), "role-label"),
+                    ], 12, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+    }
 
-
-
-        ], 16, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), new SizedBox(0, 10),
-            new Row([
-                new Label("Plan", TextRole.label),
-                new RadioGroup!string(["Starter", "Pro", "Team"], plan, (string s) => s, (string s) {
-                    _plan.value = s;
-                }, Axis.horizontal, 12, "plan-group"),
-        ], 14, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min), new SizedBox(0, 10),
-            new Row([
-                new Label("Volume", TextRole.label),
-                new Expanded(new Slider(volume, 0, 100, 5, (double v) {
-                        _volume.value = v;
-                    }, "volume")),
-                new Label(format("%.0f%%", volume), TextRole.caption, Color(0,
-                        0, 0, 0), "volume-label"),
-        ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max),
-            new SizedBox(0, 10), new Wrap(chips, 6, 6), new SizedBox(0, 10),
-            new Row([
-                new DropdownButton(["Designer", "Developer", "Manager"], role, (string v) {
-                    _role.value = v;
-                }, "Pick role", "role-dropdown"),
-                new Label(format("Role: %s", role), TextRole.caption, Color(0,
-                    0, 0, 0), "role-label"),
-        ], 12, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.min),], 0,
-            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
+    private Widget stateCard(const Theme theme)
+    {
+        return card(theme, "Persistent component state",
+                "Every rebuild of this page creates new counters; context.state keeps their taps.",
+                new Column([
+                    new TapCounter("A", _builds, "counter-a"), new SizedBox(0, 8),
+                    new TapCounter("B", _builds, "counter-b"), new SizedBox(0, 8),
+                    new Label("Change any control above: the instance number moves on, the taps stay.",
+                        TextRole.caption),
+        ], 0, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.min));
     }
 
     private Widget inputCard(const Theme theme)
@@ -551,22 +772,29 @@ private final class ShowcaseApp : Component
         auto nameField = new TextField(_name.value, "Your name", (string v) {
             _name.value = v;
         }, "name-input");
-        nameField.helperText = "Display name";
+        nameField.label = "Display name";
+        nameField.icon = IconName.user;
+        nameField.clearable = true;
         nameField.validator = (string v) => validateRequired(v, "Name is required");
         auto emailField = new TextField(_email.value, "name@example.com", (string v) {
             _email.value = v;
         }, "email-input");
-        emailField.helperText = "Work email";
+        emailField.label = "Work email";
+        emailField.icon = IconName.mail;
+        emailField.clearable = true;
         emailField.validator = (string v) => validateEmail(v);
         auto passwordField = new TextField(_password.value, "Password", (string v) {
             _password.value = v;
         }, "password-input");
         passwordField.obscure = true;
-        passwordField.helperText = "Obscured input";
+        passwordField.label = "Password";
+        passwordField.icon = IconName.lock;
+        passwordField.revealable = true;
         auto notesArea = new TextArea(_notes.value, "Notes...", (string v) {
             _notes.value = v;
         }, "notes-area", 64, 110);
-        notesArea.helperText = "Notes (min 3 characters)";
+        notesArea.label = "Notes";
+        notesArea.helperText = "At least 3 characters";
         notesArea.validator = (string v) => validateMinLength(v, 3,
                 "Notes need at least 3 characters");
         Widget body = new Form(new Column([
@@ -591,6 +819,8 @@ private final class ShowcaseApp : Component
     {
         const bool pulseRunning = _pulseRunning.value;
         const double manual = _manualProgress.value;
+        auto waiting = new ProgressBar(0, 6, "indeterminate");
+        waiting.indeterminate = pulseRunning;
         return card(theme, "Animation & custom widget",
                 "An AnimationController drives a ProgressBar and CustomWidget; the manual bar is plain state.",
                 new Column([
@@ -609,7 +839,8 @@ private final class ShowcaseApp : Component
                         new Expanded(new Column([
                             new Label(format("Manual ProgressBar: %.0f%%", manual * 100),
                                 TextRole.label), new SizedBox(0, 6),
-                            new ProgressBar(manual, 10),
+                            new ProgressBar(manual, 10), new SizedBox(0, 10),
+                            waiting,
                         ], 0, MainAxisAlignment.start,
                         CrossAxisAlignment.stretch, MainAxisSize.min)),
                         new Button("-10%", () { adjustProgress(-0.1); },
@@ -715,14 +946,13 @@ private final class ShowcaseApp : Component
     private Widget sideColumn(const Theme theme)
     {
         const colors = theme.colors;
-        const bool dark = _dark.value;
-        Widget paletteCard = card(theme, "Theme tokens", dark
-                ? "ColorScheme.dark(); toggled live through UiRuntime.theme."
-                : "ColorScheme.light(); toggled live through UiRuntime.theme.",
+        Widget paletteCard = card(theme, "Theme tokens",
+                _themeName.value ~ " theme; pick another one in the title bar.",
                 new Column([
-            new PaletteSwatches("palette"), new SizedBox(0, 8),
-            new Label("background · surface · variant · primary · error · onSurface",
-                TextRole.caption),
+                    new PaletteSwatches("palette"), new SizedBox(0, 8),
+                    new Label(
+                        "background · surface · variant · primary · success · warning · error · onSurface",
+                        TextRole.caption),
         ], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min));
 
         Widget imageCard = card(theme, "Image decoding & ImageView",
@@ -751,10 +981,8 @@ private final class ShowcaseApp : Component
                     TextRole.caption),], 0, MainAxisAlignment.start,
             CrossAxisAlignment.stretch, MainAxisSize.min));
 
-        Widget tableCard = card(theme, "Table", "Fixed header with a virtualized, scrollable body.",
-                new SizedBox(new Table(["Name", "Role", "Score"], 40, (int r,
-                    int c) => tableCell(r, c, colors), [2.0, 1.2, 0.8], 30, 36,
-                    8, _tableScroll, "demo-table"), 0, 196, "table-frame"));
+        Widget tableCard = card(theme, "Table", "Click a title to sort. Virtualized body, right-aligned numbers.",
+                new SizedBox(membersTable(colors), 0, 196, "table-frame"));
 
         Widget contextCard = card(theme, "ContextMenuRegion",
                 "Right-click the panel to open a PopupMenu at the pointer.",
@@ -766,9 +994,11 @@ private final class ShowcaseApp : Component
             [
                 PopupMenuItem("Copy name", () {
                     _runtime.setClipboardText(_name.value);
-                    _toastVisible.value = true;
-                }), PopupMenuItem("Show toast", () { _toastVisible.value = true; }),
-                PopupMenuItem("Reset form", () { resetForm(); }),
+                    showToast("Name copied");
+                }, true, "", IconName.copy), PopupMenuItem("Show toast", () {
+                    showToast("Hello", ToastKind.info);
+                }, true, "", IconName.info), PopupMenuItem.separator(),
+                PopupMenuItem("Reset form", () { resetForm(); }, true, "", IconName.trash),
                 PopupMenuItem("Disabled item", null, false),
         ], "context-region"));
 
@@ -782,22 +1012,22 @@ private final class ShowcaseApp : Component
             Axis.horizontal, null, "chip-scroll"));
 
         return new Column([
-            essentialsCard(theme), paletteCard, imageCard, listCard, tableCard,
-            contextCard, scrollHint,
+            essentialsCard(theme), feedbackCard(theme), paletteCard, imageCard,
+            listCard, tableCard, contextCard, scrollHint,
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
     }
 
     override Widget build(BuildContext context)
     {
         _runtime = context.runtime;
+        _builds++;
         const theme = context.theme;
         const bool drawerOpen = _drawerOpen.value;
         const bool dialogOpen = _dialogOpen.value;
-        const bool toastVisible = _toastVisible.value;
 
         Widget main = new Column([
-            controlsCard(theme), inputCard(theme), pulseCard(theme),
-            layoutCard(theme), tabsCard(theme), splitCard(theme),
+            controlsCard(theme), stateCard(theme), inputCard(theme),
+            pulseCard(theme), layoutCard(theme), tabsCard(theme), splitCard(theme),
         ], 14, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.min);
         Widget side = sideColumn(theme);
         Widget footer = new Align(new Label(format(
@@ -805,9 +1035,8 @@ private final class ShowcaseApp : Component
                 _backend), TextRole.caption), Alignment.center);
 
         Widget[] children = [
-            header(theme), new SizedBox(0, 12), new Divider(1), new SizedBox(0,
-                    12),
-            new Expanded(new Row([
+            new TitleBar(header(theme), 64, Insets(20, 0, 20, 0)), new Divider(1),
+            new Expanded(new Padding(new Row([
                 new Expanded(new Row([
                     new Expanded(new ScrollView(main, Axis.vertical, _mainScroll, "main-scroll")),
                     new Scrollbar(_mainScroll, Axis.vertical, 10, 28, "main-bar"),
@@ -821,8 +1050,8 @@ private final class ShowcaseApp : Component
                 new Scrollbar(_sideScroll, Axis.vertical, 10, 28, "side-bar"),
             ], 4, MainAxisAlignment.start, CrossAxisAlignment.start,
             MainAxisSize.max), 2),
-        ], 14, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max)),
-            new SizedBox(0, 10), footer,];
+        ], 14, MainAxisAlignment.start, CrossAxisAlignment.start, MainAxisSize.max),
+            Insets(20, 12, 20, 0))), new SizedBox(0, 10), footer,];
         if (drawerOpen)
             children ~= new Drawer(drawerContent(theme), true, () {
                 _drawerOpen.value = false;
@@ -836,13 +1065,11 @@ private final class ShowcaseApp : Component
                         new Button("Nice!", () { _dialogOpen.value = false; },
                             ButtonStyle.primary, "dialog-ok"),
         ], () { _dialogOpen.value = false; }, true, true, "showcase-dialog");
-        if (toastVisible)
-            children ~= new Toast("Saved successfully", 2.0, () {
-                _toastVisible.value = false;
-            }, "showcase-toast");
+        foreach (entry; _toasts.value)
+            children ~= toastFor(entry);
 
         return new Padding(new Column(children, 0, MainAxisAlignment.start,
-                CrossAxisAlignment.stretch, MainAxisSize.max), Insets(20, 16, 20, 12));
+                CrossAxisAlignment.stretch, MainAxisSize.max), Insets(0, 0, 0, 12));
     }
 }
 
@@ -850,18 +1077,28 @@ int main(string[] args)
 {
     string backend = "cairo";
     bool showDebug;
-    bool startLight;
+    string themeName = "Dark";
+    TitleBarStyle titleBar = TitleBarStyle.overlay;
     foreach (arg; args[1 .. $])
     {
         if (arg == "--debug")
             showDebug = true;
         else if (arg == "--light")
-            startLight = true;
+            themeName = "Light";
+        else if (arg.startsWith("--theme="))
+            themeName = arg["--theme=".length .. $];
         else if (arg.startsWith("--backend="))
             backend = arg["--backend=".length .. $];
+        else if (arg == "--titlebar=system")
+            titleBar = TitleBarStyle.system;
+        else if (arg == "--titlebar=overlay")
+            titleBar = TitleBarStyle.overlay;
+        else if (arg == "--titlebar=none")
+            titleBar = TitleBarStyle.none;
         else if (arg == "--help" || arg == "-h")
         {
-            writeln("usage: showcase [--backend=cairo|wgpu] [--debug] [--light]");
+            writeln("usage: showcase [--backend=cairo|wgpu] [--debug] [--light] [--theme=NAME]"
+                    ~ " [--titlebar=system|overlay|none]");
             return 0;
         }
         else
@@ -873,6 +1110,13 @@ int main(string[] args)
     if (backend != "cairo" && backend != "wgpu")
     {
         stderr.writeln("showcase: unknown backend: ", backend, " (expected cairo or wgpu)");
+        return 2;
+    }
+    const matches = themePresets().find!(preset => icmp(preset.name, themeName) == 0);
+    if (matches.length == 0)
+    {
+        stderr.writefln("showcase: unknown theme: %s (expected one of: %-(%s, %))",
+                themeName, themePresets().map!(preset => preset.name));
         return 2;
     }
     const fontPath = findAsset("tests/fonts/DejaVuSans.ttf", "DejaVuSans.ttf");
@@ -892,10 +1136,15 @@ int main(string[] args)
     auto book = FontBook.system();
     Theme theme;
     if (book.hasFamily("system"))
-        theme = startLight ? Theme.light(book, "system") : Theme.dark(book, "system");
+        theme = Theme.dark(book, "system");
     else
-        theme = startLight ? Theme.light(font) : Theme.dark(font);
-    runApp(new ShowcaseApp(font, image, backend, !startLight, showDebug), theme,
-            WindowSpec("dgui — widget showcase", 1160, 820), backend, true, showDebug);
+        theme = Theme.dark(font);
+    theme = theme.withColors(matches[0].colors);
+    auto window = WindowSpec("dgui — widget showcase", 1160, 820);
+    window.minWidth = 940;
+    window.minHeight = 560;
+    window.titleBar = titleBar;
+    runApp(new ShowcaseApp(image, backend, matches[0].name, showDebug), theme,
+            window, backend, true, showDebug);
     return 0;
 }

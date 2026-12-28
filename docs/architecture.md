@@ -109,21 +109,33 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.render.cairo`             | Cairo renderer backend (offscreen + SDL window presentation) | Done (M4) |
 | `dgui.internal.testing.golden`  | Golden PNG comparison helper (library, used by tests + `dgui.testing`) | Done (M4/M5) |
 | `dgui.platform`                 | `Platform` interface, `WindowSpec`, `PlatformEvent`, `FrameScheduler`, `HeadlessPlatform` | Done (M3) |
+| `dgui.titlebar`                 | `TitleBar` window drag area, `WindowControls` | Done |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
 | `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime` (+ overlay layer, hover/cursor/clipboard), `FocusTree`, `CustomWidget` protocol | Done (M5/M6/post-M6) |
-| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `TextField` (selection/clipboard/obscure/validation), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |
+| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |
 | `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
 | `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
 | `dgui.app`                      | `App` event loop, `runApp`, `RendererRegistry` (`cairo`, `wgpu`), debug overlay flag | Done (M5/M6) |
-| `dgui.animation`                | `Easing`, `AnimationController`, `applyEasing`   | Done (M6) |
+| `dgui.animation`                | `Easing`, `AnimationController`, `Transition`, `applyEasing` | Done (M6) |
 | `dgui.image`                    | `Image`, `decodeImage`, `loadImage` (PNG/JPEG/BMP via stb_image shim) | Done (M6) |
 | `dgui.render.gpu`               | GPU renderer backend (wgpu-native, Metal first)  | Done (M6) |
-| `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Scrollbar`, `ListView`, `GridView`, `Table`, `SplitPane`, `TabBar`, `PageView`, `FormController`/`Form`, `TextArea` | Done (post-M6) |
-| `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `ContextMenuRegion` | Done (post-M6) |
+| `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Icon`, `ListTile`, `ExpansionTile`, `SpinBox`, `Shortcut`, `Semantics`; re-exports the four modules below | Done (post-M6) |
+| `dgui.lists`                    | `Scrollbar` and virtualized `ListView`, `GridView`, `Table` | Done |
+| `dgui.navigation`               | `SplitPane`, `TabBar`, `PageView` | Done |
+| `dgui.forms`                    | Validators, `FormController`, `Form` | Done |
+| `dgui.textarea`                 | `TextArea` and its cached line layout | Done |
+| `dgui.textfield`                | `TextField`, re-exported by `dgui.widgets` | Done |
+| `dgui.editing`                  | `TextInput` base, `TextController` and shared editing: selection, undo, clipboard, IME, input box | Done |
+| `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `SearchBox`, `ContextMenuRegion` | Done (post-M6) |
+| `dgui.icons`                    | `IconName`, `drawIcon`, `drawSpinner`: stroked vector icons | Done |
+| `dgui.menus`                    | `Menu`, `MenuRow`, `PopupMenuItem`, `showMenu`: rows shared by every menu | Done |
+| `dgui.feedback`                 | `Spinner`, `Skeleton`, `EmptyState` | Done |
 | `dgui.pickers`                  | `CalendarDate`/`TimeValue`, date math, `DatePicker`, `TimePicker` | Done (post-M6) |
 | `dgui.resources`                | `resourcePath` search (env, exe dir, `../Resources`, cwd) | Done (post-M6) |
 | `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
 | `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
+| `dgui.internal.testing.editor_tests` | `TextController`, undo, movement keys, editor options of `TextArea`, `MenuButton` (unittest only) | Done |
+| `dgui.internal.testing.polish_tests` | Motion, focus, menu, input and feedback tests (unittest only) | Done |
 | `dgui.internal.testing.advanced_tests` | Post-M6 widget/overlay/picker/list/layout/editing tests (unittest only) | Done (post-M6) |
 
 ## Text
@@ -235,6 +247,8 @@ M4 implementation (`dgui.text`):
     `FocusTree` (Tab traversal, focus callbacks, unmount cleanup), event
     dispatch (hit test, pointer capture, wheel bubbling, key/text routing),
     and public `CustomWidget` measure/arrange/paint protocol.
+  - `BuildContext.state` keeps one state object per component on its element,
+    so it survives parent rebuilds ([ADR 0010](decisions/0010-persistent-component-state.md)).
   - Reconciliation matches by runtime type + `key`; unkeyed siblings match
     positionally; keyed reorder preserves element identity and focus.
   - `dgui.theme`: dark/light `ColorScheme`, `TextRole` sizes, spacing/radius/

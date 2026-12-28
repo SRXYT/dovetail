@@ -7,14 +7,16 @@
 module dgui.pickers;
 
 import dgui.color : Color, Paint;
-import dgui.events : Key, KeyAction, KeyEvent, PointerButton, PointerEvent, PointerPhase;
+import dgui.events : Key, KeyAction, KeyEvent, PointerButton, PointerEvent;
 import dgui.geometry : Constraints, Rect, Size, Vec2;
+import dgui.icons : drawIcon, IconName;
 import dgui.layout : LayoutNode;
 import dgui.platform : CursorShape;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : ShapedText, shapeText;
+import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
 import dgui.ui : Element, RenderElement, UiRuntime, Widget;
+import std.datetime.systime : Clock;
 import std.format : format;
 
 /// Calendar date with one-based month and day.
@@ -130,6 +132,8 @@ final class DatePicker : Widget
     CalendarDate value;
     /// Called with the newly selected date.
     void delegate(CalendarDate) onChanged;
+    /// Date marked as today; the default reads the system clock.
+    CalendarDate today;
 
     /// Creates a date picker showing `value`.
     this(CalendarDate value, void delegate(CalendarDate) onChanged = null, string key = "")
@@ -138,6 +142,8 @@ final class DatePicker : Widget
         super(key);
         this.value = value;
         this.onChanged = onChanged;
+        const now = Clock.currTime;
+        today = CalendarDate(now.year, now.month, now.day);
     }
 
     /// Creates the date picker element.
@@ -145,6 +151,19 @@ final class DatePicker : Widget
     {
         return new DatePickerElement(this);
     }
+}
+
+/// Pointer position that is inside no part of a picker.
+private enum Vec2 nowhere = Vec2(-1, -1);
+
+/// Paints an icon button of a picker, tinted while `pointer` is over it.
+private void paintIconZone(ref DisplayList list, Theme theme, IconName icon, Rect zone, Vec2 pointer)
+{
+    const bool over = zone.contains(pointer);
+    if (over)
+        list.fillRoundedRect(zone, theme.radiusSmall, Paint.solid(theme.colors.hoverTint));
+    drawIcon(list, icon, Rect(zone.x, zone.y + (zone.height - 18) / 2, zone.width, 18),
+            over ? theme.colors.onSurface : theme.colors.onSurfaceVariant);
 }
 
 private double calendarCellWidth(Rect rect)
@@ -189,10 +208,12 @@ private final class DatePickerNode : LayoutNode
 
 private final class DatePickerElement : RenderElement
 {
+    // Month on display, which need not be that of the selected date.
     private int _viewYear;
     private int _viewMonth;
-    private bool _focused;
+    // Selected date when the month last followed it.
     private CalendarDate _lastValue;
+    private Vec2 _pointer = nowhere;
 
     this(DatePicker widget)
     {
@@ -229,18 +250,6 @@ private final class DatePickerElement : RenderElement
     {
         _layoutNode = new DatePickerNode();
         return _layoutNode;
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     private void shiftMonth(int delta)
@@ -352,27 +361,27 @@ private final class DatePickerElement : RenderElement
             next = addDays(next, 7);
             break;
         case Key.pageUp:
-            _viewMonth--;
-            if (_viewMonth < 1)
-            {
-                _viewMonth = 12;
-                _viewYear--;
-            }
-            requestPump();
+            shiftMonth(-1);
             return true;
         case Key.pageDown:
-            _viewMonth++;
-            if (_viewMonth > 12)
-            {
-                _viewMonth = 1;
-                _viewYear++;
-            }
-            requestPump();
+            shiftMonth(1);
             return true;
         default:
             return false;
         }
         emitDate(next);
+        return true;
+    }
+
+    override void onHoverChanged(bool hovered)
+    {
+        if (!hovered)
+            _pointer = nowhere;
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        _pointer = point;
         return true;
     }
 
@@ -392,14 +401,14 @@ private final class DatePickerElement : RenderElement
         auto w = cast(DatePicker) widget;
         const colors = theme.colors;
         const Rect rect = bounds;
-        list.fillRoundedRect(rect, 14, Paint.solid(colors.surface));
-        list.strokeRoundedRect(rect, 14, Paint.solid(_focused ? colors.primary
-                : colors.outline.withAlpha(0.8f)), _focused ? 2 : 1);
+        list.fillRoundedRect(rect, theme.radiusLarge, Paint.solid(colors.surface));
+        list.strokeRoundedRect(rect, theme.radiusLarge, Paint.solid(colors.outline), 1);
+        paintFocusRing(list, theme, rect, theme.radiusLarge);
         const string header = format("%s %d", monthNames[_viewMonth - 1], _viewYear);
         drawCentered(list, theme, header, Rect(rect.x + 44, rect.y + 10,
                 rect.width - 88, 28), TextRole.label, colors.onSurface);
-        drawCentered(list, theme, "<", prevRect(), TextRole.body, colors.onSurfaceVariant);
-        drawCentered(list, theme, ">", nextRect(), TextRole.body, colors.onSurfaceVariant);
+        paintIconZone(list, theme, IconName.chevronLeft, prevRect(), _pointer);
+        paintIconZone(list, theme, IconName.chevronRight, nextRect(), _pointer);
         foreach (i, name; weekdayNames)
         {
             const double cellW = calendarCellWidth(rect);
@@ -412,9 +421,14 @@ private final class DatePickerElement : RenderElement
             const Rect cell = calendarDayRect(rect, _viewYear, _viewMonth, day);
             const bool selected = w.value.year == _viewYear
                 && w.value.month == _viewMonth && w.value.day == day;
+            const mark = Rect(cell.x + 2, cell.y + 1, cell.width - 4, cell.height - 2);
+            const double radius = theme.radiusSmall + 2;
             if (selected)
-                list.fillRoundedRect(Rect(cell.x + 2, cell.y + 1, cell.width - 4,
-                        cell.height - 2), 8, Paint.solid(colors.primary));
+                list.fillRoundedRect(mark, radius, Paint.solid(colors.primary));
+            else if (cell.contains(_pointer))
+                list.fillRoundedRect(mark, radius, Paint.solid(colors.hoverTint));
+            if (!selected && w.today == CalendarDate(_viewYear, _viewMonth, day))
+                list.strokeRoundedRect(mark, radius, Paint.solid(colors.primary), 1.5);
             drawCentered(list, theme, format("%d", day), Rect(cell.x, cell.y,
                     cell.width, cell.height), TextRole.body, selected
                     ? colors.onPrimary : colors.onSurface);
@@ -484,7 +498,8 @@ private final class TimePickerNode : LayoutNode
 
 private final class TimePickerElement : RenderElement
 {
-    private bool _focused;
+
+    private Vec2 _pointer = nowhere;
 
     this(TimePicker widget)
     {
@@ -500,18 +515,6 @@ private final class TimePickerElement : RenderElement
     {
         _layoutNode = new TimePickerNode();
         return _layoutNode;
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -588,6 +591,18 @@ private final class TimePickerElement : RenderElement
         }
     }
 
+    override void onHoverChanged(bool hovered)
+    {
+        if (!hovered)
+            _pointer = nowhere;
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        _pointer = point;
+        return true;
+    }
+
     private void drawCentered(ref DisplayList list, Theme theme, string text,
             Rect r, TextRole role, Color color)
     {
@@ -604,22 +619,18 @@ private final class TimePickerElement : RenderElement
         auto w = cast(TimePicker) widget;
         const colors = theme.colors;
         const Rect rect = bounds;
-        list.fillRoundedRect(rect, 14, Paint.solid(colors.surface));
-        list.strokeRoundedRect(rect, 14, Paint.solid(_focused ? colors.primary
-                : colors.outline.withAlpha(0.8f)), _focused ? 2 : 1);
+        list.fillRoundedRect(rect, theme.radiusLarge, Paint.solid(colors.surface));
+        list.strokeRoundedRect(rect, theme.radiusLarge, Paint.solid(colors.outline), 1);
+        paintFocusRing(list, theme, rect, theme.radiusLarge);
         const double half = rect.width / 2;
         drawCentered(list, theme, "Hour", Rect(rect.x + 12, rect.y + 10,
                 half - 18, 18), TextRole.caption, colors.onSurfaceVariant);
         drawCentered(list, theme, "Minute", Rect(rect.x + half + 6, rect.y + 10,
                 half - 18, 18), TextRole.caption, colors.onSurfaceVariant);
-        drawCentered(list, theme, "+", timeHourUpRect(rect), TextRole.body,
-                colors.onSurfaceVariant);
-        drawCentered(list, theme, "-", timeHourDownRect(rect), TextRole.body,
-                colors.onSurfaceVariant);
-        drawCentered(list, theme, "+", timeMinuteUpRect(rect), TextRole.body,
-                colors.onSurfaceVariant);
-        drawCentered(list, theme, "-", timeMinuteDownRect(rect), TextRole.body,
-                colors.onSurfaceVariant);
+        paintIconZone(list, theme, IconName.chevronUp, timeHourUpRect(rect), _pointer);
+        paintIconZone(list, theme, IconName.chevronDown, timeHourDownRect(rect), _pointer);
+        paintIconZone(list, theme, IconName.chevronUp, timeMinuteUpRect(rect), _pointer);
+        paintIconZone(list, theme, IconName.chevronDown, timeMinuteDownRect(rect), _pointer);
         drawCentered(list, theme, format("%02d", w.value.hour),
                 Rect(rect.x + 12, rect.y + 54, half - 18, 42), TextRole.title, colors.onSurface);
         drawCentered(list, theme, format("%02d", w.value.minute),

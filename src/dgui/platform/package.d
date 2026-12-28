@@ -17,7 +17,7 @@ module dgui.platform;
 
 import dgui.events : FocusEvent, KeyEvent, PointerEvent, TextEditingEvent,
     TextInputEvent, WheelEvent;
-import dgui.geometry : Size;
+import dgui.geometry : Size, Vec2;
 
 @safe:
 
@@ -59,6 +59,35 @@ enum SystemTheme
     dark,
 }
 
+/// Who draws the window title bar.
+enum TitleBarStyle
+{
+    /// The operating system draws a standard title bar above the content.
+    system,
+    /// Content extends under a transparent title bar and the native window
+    /// buttons stay visible. Without native support (other than macOS) this
+    /// behaves like `none`.
+    overlay,
+    /// No native title bar or buttons; the application draws everything.
+    none,
+}
+
+/// Space that native window buttons occupy over the content. All zero unless
+/// the style is `TitleBarStyle.overlay` and the window is not fullscreen.
+struct TitleBarMetrics
+{
+    /// Height of the native title bar in logical pixels.
+    double height = 0;
+    /// Width to keep free at the leading (left) edge in logical pixels.
+    double leadingInset = 0;
+}
+
+/// Draws a frame at the current window size.
+alias RedrawHandler = void delegate() @system;
+
+/// Decides whether pressing at a logical window position drags the window.
+alias DragAreaTest = bool delegate(Vec2 position) @system;
+
 /// Payload for a file dropped on the window.
 struct DropEvent
 {
@@ -82,16 +111,36 @@ struct WindowSpec
     /// Whether to request a Metal-capable window (macOS). Required by the
     /// wgpu GPU backend window presentation; harmless for Cairo.
     bool metal = false;
-    /// Minimum logical window width (0 disables the constraint).
-    double minWidth = 0;
+    /// Minimum logical window width (0 disables the constraint). Choose the
+    /// smallest size at which the content still fits.
+    double minWidth = 320;
     /// Minimum logical window height (0 disables the constraint).
-    double minHeight = 0;
+    double minHeight = 240;
     /// Maximum logical window width (0 disables the constraint).
     double maxWidth = 0;
     /// Maximum logical window height (0 disables the constraint).
     double maxHeight = 0;
     /// Whether to open the window in fullscreen mode.
     bool fullscreen = false;
+    /// Who draws the title bar. With `overlay` and `none`, put a
+    /// `dgui.titlebar.TitleBar` at the top so the window can be moved.
+    TitleBarStyle titleBar = TitleBarStyle.system;
+    /// Whether Cmd+W closes the window (macOS). Turn it off to use the shortcut
+    /// for something else, such as closing a tab.
+    bool closeShortcut = true;
+
+    /// Minimum size to apply: never larger than the initial or maximum size.
+    Size minimumSize() const @safe pure nothrow @nogc
+    {
+        static double limit(double minimum, double initial, double maximum)
+        {
+            if (minimum > initial)
+                minimum = initial;
+            return maximum > 0 && minimum > maximum ? maximum : minimum;
+        }
+
+        return Size(limit(minWidth, width, maxWidth), limit(minHeight, height, maxHeight));
+    }
 }
 
 /// Error raised by platform operations, such as a failed window creation.
@@ -246,8 +295,46 @@ interface Platform
     /// Sets the maximum window size in logical pixels (0 disables an axis).
     void setWindowMaximumSize(Size size);
 
+    /// Effective title bar style of the open window.
+    TitleBarStyle titleBarStyle() const;
+
+    /// Space currently occupied by native window buttons.
+    TitleBarMetrics titleBarMetrics();
+
+    /**
+     * Installs the test deciding where a press drags the window; null removes
+     * it. Only used when {@link titleBarStyle} is not `system`. The platform
+     * handles the drag, and a double press maximizes or restores the window,
+     * so those presses are not reported as pointer events.
+     */
+    void setDragAreaTest(DragAreaTest test);
+
+    /**
+     * Installs a handler that draws a frame while the user resizes the window;
+     * null removes it. Some systems, such as macOS, do not return from
+     * {@link pollEvent} or {@link waitEvents} until the mouse button is
+     * released, so the handler is called from inside them. Sizes handled this
+     * way are not reported again as `resized` events.
+     */
+    void setRedrawHandler(RedrawHandler handler);
+
+    /// Minimizes the window.
+    void minimizeWindow();
+
+    /// Maximizes the window, or restores it when already maximized. Does
+    /// nothing for windows that are not resizable. May take effect with the
+    /// next {@link pollEvent}, so that the redraw handler can draw the
+    /// system's animation.
+    void toggleMaximizeWindow();
+
+    /// True while the window is maximized.
+    bool windowMaximized() const;
+
     /// Current operating-system appearance (best effort).
     SystemTheme systemTheme() const;
+
+    /// True when the user asked the system to minimize animations.
+    bool reducedMotion() const;
 
     /**
      * Opens a native file-open dialog. `extensions` are file extensions
@@ -345,6 +432,7 @@ final class HeadlessPlatform : Platform
     private string _title = "";
     private bool _fullscreen;
     private Size _minimumSize = Size(0, 0);
+    private RedrawHandler _redrawHandler;
     private Size _maximumSize = Size(0, 0);
     private SystemTheme _systemTheme = SystemTheme.light;
     private string[][] _openDialogResults;
@@ -352,6 +440,12 @@ final class HeadlessPlatform : Platform
     private string _lastOpenDialogTitle = "";
     private string _lastSaveDialogTitle = "";
     private bool _lastOpenAllowMultiple;
+    private TitleBarStyle _titleBarStyle = TitleBarStyle.system;
+    private TitleBarMetrics _titleBarMetrics;
+    private DragAreaTest _dragAreaTest;
+    private bool _resizable = true;
+    private bool _minimized;
+    private bool _maximized;
 
     /**
      * Creates a headless platform that opens with the given initial device
@@ -380,8 +474,10 @@ final class HeadlessPlatform : Platform
         _queue = null;
         _title = spec.title;
         _fullscreen = spec.fullscreen;
-        _minimumSize = Size(spec.minWidth, spec.minHeight);
+        _minimumSize = spec.minimumSize;
         _maximumSize = Size(spec.maxWidth, spec.maxHeight);
+        _titleBarStyle = spec.titleBar;
+        _resizable = spec.resizable;
     }
 
     /// Closes the virtual window and drops queued events. Idempotent.
@@ -402,6 +498,11 @@ final class HeadlessPlatform : Platform
         _maximumSize = Size(0, 0);
         _openDialogResults = null;
         _saveDialogResults = null;
+        _titleBarStyle = TitleBarStyle.system;
+        _titleBarMetrics = TitleBarMetrics.init;
+        _dragAreaTest = null;
+        _minimized = false;
+        _maximized = false;
     }
 
     /// True while open.
@@ -511,10 +612,93 @@ final class HeadlessPlatform : Platform
             _maximumSize = size;
     }
 
+    /// Title bar style the window was opened with.
+    TitleBarStyle titleBarStyle() const
+    {
+        return _titleBarStyle;
+    }
+
+    /// Metrics from {@link setTitleBarMetrics}; zero while fullscreen or when
+    /// the style is not `overlay`.
+    TitleBarMetrics titleBarMetrics()
+    {
+        return _titleBarStyle == TitleBarStyle.overlay && !_fullscreen
+            ? _titleBarMetrics : TitleBarMetrics.init;
+    }
+
+    /// Records the handler used by {@link resizeLive}.
+    void setRedrawHandler(RedrawHandler handler)
+    {
+        _redrawHandler = handler;
+    }
+
+    /// Test support: resizes like a user dragging the window edge, drawing at
+    /// once instead of queueing a `resized` event.
+    @trusted void resizeLive(Size logical)
+    {
+        resize(logical, _dpr);
+        if (!_open || _redrawHandler is null)
+            return;
+        _queue = _queue[0 .. $ - 1];
+        _redrawHandler();
+    }
+
+    /// Records the drag area test while open.
+    void setDragAreaTest(DragAreaTest test)
+    {
+        if (_open)
+            _dragAreaTest = test;
+    }
+
+    /// Records that the window was minimized.
+    void minimizeWindow()
+    {
+        if (_open)
+            _minimized = true;
+    }
+
+    /// Flips the recorded maximized state of a resizable window.
+    void toggleMaximizeWindow()
+    {
+        if (_open && _resizable)
+            _maximized = !_maximized;
+    }
+
+    /// Recorded maximized state.
+    bool windowMaximized() const
+    {
+        return _maximized;
+    }
+
+    /// Test support: sets the metrics reported for `TitleBarStyle.overlay`.
+    void setTitleBarMetrics(TitleBarMetrics metrics)
+    {
+        _titleBarMetrics = metrics;
+    }
+
+    /// Test support: whether a press at `position` would drag the window.
+    @trusted bool dragsWindowAt(Vec2 position)
+    {
+        return _titleBarStyle != TitleBarStyle.system && _dragAreaTest !is null
+            && _dragAreaTest(position);
+    }
+
+    /// Test support: whether the window was minimized.
+    bool minimized() const
+    {
+        return _minimized;
+    }
+
     /// Returns the simulated system appearance.
     SystemTheme systemTheme() const
     {
         return _systemTheme;
+    }
+
+    /// Always true, so headless frames show the final state of transitions.
+    bool reducedMotion() const
+    {
+        return true;
     }
 
     /// Test support: sets the simulated system appearance.
@@ -879,4 +1063,31 @@ unittest
     assert(opened.length == 0);
     platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
     assert(saved.length == 0);
+}
+
+unittest
+{
+    // Windows have a minimum size, but it never enlarges the requested window.
+    WindowSpec spec;
+    assert(spec.minimumSize == Size(320, 240));
+    spec.width = 100;
+    spec.maxHeight = 200;
+    assert(spec.minimumSize == Size(100, 200));
+    spec.minWidth = spec.minHeight = 0;
+    assert(spec.minimumSize == Size(0, 0));
+
+    // A live resize draws at once and is not reported again.
+    auto platform = new HeadlessPlatform();
+    platform.open();
+    platform.resizeLive(Size(500, 400));
+    PlatformEvent event;
+    assert(platform.pollEvent(event) && event.kind == PlatformEventKind.resized);
+    Size drawn;
+    platform.setRedrawHandler(() { drawn = platform.logicalSize; });
+    platform.resizeLive(Size(600, 300));
+    assert(drawn == Size(600, 300) && !platform.pollEvent(event));
+    platform.close();
+    drawn = Size.init;
+    platform.resizeLive(Size(700, 300));
+    assert(drawn == Size.init);
 }

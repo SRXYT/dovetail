@@ -1,8 +1,8 @@
 /**
  * M5 counter example.
  *
- * Shows a declarative dgui app: a `Component` holding a `Signal!int`, built
- * from theme-aware widgets. Clicking +/−/Reset (or focusing a button and
+ * Shows a declarative dgui app: a `Component` whose persistent state holds a
+ * `Signal!int`, built from theme-aware widgets. Clicking +/−/Reset (or focusing a button and
  * pressing Enter/Space) updates the signal; only the component rebuilds on
  * the next frame.
  *
@@ -30,17 +30,21 @@ private string findTestFont()
     return null;
 }
 
-private final class CounterApp : Component
+private final class CounterState
 {
-    private Signal!int count;
+    Signal!int count;
 
     this()
     {
         count = new Signal!int(0);
     }
+}
 
+private final class CounterApp : Component
+{
     override Widget build(BuildContext context)
     {
+        auto count = context.state(() => new CounterState()).count;
         const colors = context.theme.colors;
         return new Align(new Container(new Column([
             new Label("Counter", TextRole.heading),

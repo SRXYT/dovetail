@@ -56,6 +56,59 @@ struct ColorScheme
     Color error;
     /// Text/icon color drawn on `error`.
     Color onError;
+    /// Positive status accent.
+    Color success = Color(0.18f, 0.70f, 0.42f);
+    /// Cautionary status accent.
+    Color warning = Color(0.92f, 0.62f, 0.13f);
+    /// Tint over hovered controls; transparent derives it from `onSurface`.
+    Color hover = Color.transparent;
+    /// Tint over pressed controls; transparent derives it from `onSurface`.
+    Color pressed = Color.transparent;
+    /// Keyboard focus ring; transparent uses `primary`.
+    Color focus = Color.transparent;
+
+    /// True when the background is dark.
+    @property bool isDark() const
+    {
+        return background.luminance < 0.18;
+    }
+
+    /// Hover tint to paint over a control drawn on a surface color.
+    @property Color hoverTint() const
+    {
+        return hover.a > 0 ? hover : onSurface.withAlpha(0.07f);
+    }
+
+    /// Pressed tint to paint over a control drawn on a surface color.
+    @property Color pressedTint() const
+    {
+        return pressed.a > 0 ? pressed : onSurface.withAlpha(0.13f);
+    }
+
+    /// Color of the keyboard focus ring.
+    @property Color focusRing() const
+    {
+        return focus.a > 0 ? focus : primary;
+    }
+
+    /// Background for menus, dialogs and other floating surfaces: slightly
+    /// lighter than `surface` in dark schemes, where shadows are hard to see.
+    @property Color raised() const
+    {
+        return isDark ? surface.mix(onSurface, 0.04) : surface;
+    }
+
+    /// Color of switch and slider thumbs: near white in every scheme.
+    @property Color thumb() const
+    {
+        return isDark ? onSurface : surface;
+    }
+
+    /// Text and icon color for disabled controls.
+    @property Color disabled() const
+    {
+        return surface.mix(onSurfaceVariant, 0.5);
+    }
 
     /// Dark color scheme (default for dgui).
     static ColorScheme dark()
@@ -88,8 +141,207 @@ struct ColorScheme
         scheme.outline = Color(0.765f, 0.788f, 0.839f);
         scheme.error = Color(0.776f, 0.157f, 0.157f);
         scheme.onError = Color(1, 1, 1);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
         return scheme;
     }
+
+    /// Cool blue-grey dark scheme based on the Nord palette.
+    static ColorScheme nord()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x2E3440);
+        scheme.surface = rgb(0x3B4252);
+        scheme.surfaceVariant = rgb(0x434C5E);
+        scheme.primary = rgb(0x88C0D0);
+        scheme.onPrimary = rgb(0x2E3440);
+        scheme.onSurface = rgb(0xECEFF4);
+        scheme.onSurfaceVariant = rgb(0xC2CAD8);
+        scheme.outline = rgb(0x4C566A);
+        scheme.error = rgb(0xE08A93);
+        scheme.onError = rgb(0x2E3440);
+        return scheme;
+    }
+
+    /// Purple dark scheme based on the Dracula palette.
+    static ColorScheme dracula()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x21222C);
+        scheme.surface = rgb(0x282A36);
+        scheme.surfaceVariant = rgb(0x383A4C);
+        scheme.primary = rgb(0xBD93F9);
+        scheme.onPrimary = rgb(0x21222C);
+        scheme.onSurface = rgb(0xF8F8F2);
+        scheme.onSurfaceVariant = rgb(0xB3B9D4);
+        scheme.outline = rgb(0x44475A);
+        scheme.error = rgb(0xFF5555);
+        scheme.onError = rgb(0x21222C);
+        return scheme;
+    }
+
+    /// Teal dark scheme based on Solarized, with stronger text contrast.
+    static ColorScheme solarizedDark()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x002B36);
+        scheme.surface = rgb(0x073642);
+        scheme.surfaceVariant = rgb(0x0F4552);
+        scheme.primary = rgb(0x4AA8E8);
+        scheme.onPrimary = rgb(0x002B36);
+        scheme.onSurface = rgb(0xEEE8D5);
+        scheme.onSurfaceVariant = rgb(0xA9B7B7);
+        scheme.outline = rgb(0x2A5A66);
+        scheme.error = rgb(0xF0716A);
+        scheme.onError = rgb(0x002B36);
+        return scheme;
+    }
+
+    /// Cream light scheme based on Solarized, with stronger text contrast.
+    static ColorScheme solarizedLight()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0xEEE8D5);
+        scheme.surface = rgb(0xFDF6E3);
+        scheme.surfaceVariant = rgb(0xE6DFC9);
+        scheme.primary = rgb(0x1F6FA8);
+        scheme.onPrimary = rgb(0xFFFFFF);
+        scheme.onSurface = rgb(0x073642);
+        scheme.onSurfaceVariant = rgb(0x4C6168);
+        scheme.outline = rgb(0xCFC7AE);
+        scheme.error = rgb(0xC4261D);
+        scheme.onError = rgb(0xFFFFFF);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
+        return scheme;
+    }
+
+    /// Warm retro dark scheme based on the Gruvbox palette.
+    static ColorScheme gruvbox()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x1D2021);
+        scheme.surface = rgb(0x282828);
+        scheme.surfaceVariant = rgb(0x3C3836);
+        scheme.primary = rgb(0xFABD2F);
+        scheme.onPrimary = rgb(0x282828);
+        scheme.onSurface = rgb(0xEBDBB2);
+        scheme.onSurfaceVariant = rgb(0xBDAE93);
+        scheme.outline = rgb(0x504945);
+        scheme.error = rgb(0xFB4934);
+        scheme.onError = rgb(0x1D2021);
+        return scheme;
+    }
+
+    /// Deep green dark scheme.
+    static ColorScheme forest()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x0D1512);
+        scheme.surface = rgb(0x14201B);
+        scheme.surfaceVariant = rgb(0x1E2E27);
+        scheme.primary = rgb(0x4ADE80);
+        scheme.onPrimary = rgb(0x0A2014);
+        scheme.onSurface = rgb(0xE6F4EC);
+        scheme.onSurfaceVariant = rgb(0x9AB8A8);
+        scheme.outline = rgb(0x2C4238);
+        scheme.error = rgb(0xF87171);
+        scheme.onError = rgb(0x2A0A0A);
+        return scheme;
+    }
+
+    /// Soft pink light scheme.
+    static ColorScheme rose()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0xFDF4F6);
+        scheme.surface = rgb(0xFFFFFF);
+        scheme.surfaceVariant = rgb(0xF8E3E8);
+        scheme.primary = rgb(0xBE185D);
+        scheme.onPrimary = rgb(0xFFFFFF);
+        scheme.onSurface = rgb(0x3B1220);
+        scheme.onSurfaceVariant = rgb(0x7D4A5B);
+        scheme.outline = rgb(0xE8C3CE);
+        scheme.error = rgb(0xB91C1C);
+        scheme.onError = rgb(0xFFFFFF);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
+        return scheme;
+    }
+
+    /// Black, white and yellow scheme for maximum legibility.
+    static ColorScheme highContrast()
+    {
+        ColorScheme scheme;
+        scheme.background = rgb(0x000000);
+        scheme.surface = rgb(0x000000);
+        scheme.surfaceVariant = rgb(0x1F1F1F);
+        scheme.primary = rgb(0xFFD60A);
+        scheme.onPrimary = rgb(0x000000);
+        scheme.onSurface = rgb(0xFFFFFF);
+        scheme.onSurfaceVariant = rgb(0xE0E0E0);
+        scheme.outline = rgb(0xFFFFFF);
+        scheme.error = rgb(0xFF6B6B);
+        scheme.onError = rgb(0x000000);
+        return scheme;
+    }
+}
+
+private Color rgb(uint hex)
+{
+    return Color.fromRGB8((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF);
+}
+
+/// A built-in color scheme with a display name, for theme pickers.
+struct ThemePreset
+{
+    /// Human-readable name, unique among `themePresets`.
+    string name;
+    /// True when the scheme has a dark background.
+    bool isDark;
+    /// The scheme; apply it with `Theme.withColors`.
+    ColorScheme colors;
+}
+
+/// All built-in color schemes in display order, starting with dark and light.
+ThemePreset[] themePresets()
+{
+    return [
+        ThemePreset("Dark", true, ColorScheme.dark()),
+        ThemePreset("Light", false, ColorScheme.light()),
+        ThemePreset("Nord", true, ColorScheme.nord()),
+        ThemePreset("Dracula", true, ColorScheme.dracula()),
+        ThemePreset("Solarized Dark", true, ColorScheme.solarizedDark()),
+        ThemePreset("Solarized Light", false, ColorScheme.solarizedLight()),
+        ThemePreset("Gruvbox", true, ColorScheme.gruvbox()),
+        ThemePreset("Forest", true, ColorScheme.forest()),
+        ThemePreset("Rose", false, ColorScheme.rose()),
+        ThemePreset("High Contrast", true, ColorScheme.highContrast()),
+    ];
+}
+
+/// How far a surface floats above the page; sets the size of its shadow.
+enum Elevation
+{
+    /// Flat on the page, without a shadow.
+    none,
+    /// Slightly raised, such as a switch thumb.
+    low,
+    /// Floating next to the page, such as a menu or tooltip.
+    medium,
+    /// In front of everything, such as a dialog.
+    high,
+}
+
+/// Shadow parameters for `DisplayList.drawShadow`.
+struct Shadow
+{
+    /// Reach beyond the surface in logical pixels.
+    double blur = 0;
+    /// Downward offset in logical pixels.
+    double offsetY = 0;
+    /// Shadow color including its strength.
+    Color color = Color.transparent;
 }
 
 /**
@@ -124,6 +376,14 @@ struct Theme
     double spacing = 8;
     /// Default corner radius in logical pixels.
     double radius = 10;
+    /// Corner radius of small parts such as checkboxes and menu rows.
+    double radiusSmall = 6;
+    /// Corner radius of large surfaces such as dialogs.
+    double radiusLarge = 14;
+    /// Duration of small state changes such as hover, in seconds.
+    double motionFast = 0.12;
+    /// Duration of larger changes such as an opening menu, in seconds.
+    double motion = 0.18;
     /// Default interactive control height in logical pixels.
     double controlHeight = 40;
 
@@ -165,6 +425,37 @@ struct Theme
         theme.fontBook = book;
         theme.fontFamily = family;
         return theme;
+    }
+
+    /**
+     * Copy of this theme with `scheme` as its colors. Fonts, sizes and spacing
+     * are kept, so prefer this over `Theme.dark/light` to switch a running app:
+     * ---
+     * runtime.theme = runtime.theme.withColors(ColorScheme.nord());
+     * ---
+     */
+    Theme withColors(ColorScheme scheme)
+    {
+        Theme result = this;
+        result.colors = scheme;
+        return result;
+    }
+
+    /// Shadow of a surface at `elevation`, stronger in dark schemes.
+    Shadow shadow(Elevation elevation) const
+    {
+        const float strength = colors.isDark ? 1.0f : 0.5f;
+        final switch (elevation)
+        {
+        case Elevation.none:
+            return Shadow.init;
+        case Elevation.low:
+            return Shadow(5, 1, Color(0, 0, 0, 0.45f * strength));
+        case Elevation.medium:
+            return Shadow(16, 6, Color(0, 0, 0, 0.55f * strength));
+        case Elevation.high:
+            return Shadow(32, 12, Color(0, 0, 0, 0.65f * strength));
+        }
     }
 
     /// Font size in logical pixels for `role`.
@@ -215,4 +506,60 @@ unittest
     assert(theme.fontSize(TextRole.caption) == 12);
     assert(theme.radius == 10);
     assert(theme.controlHeight == 40);
+}
+
+unittest
+{
+    import std.algorithm : max, min;
+
+    static double contrast(Color a, Color b)
+    {
+        const double x = a.luminance;
+        const double y = b.luminance;
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05);
+    }
+
+    // Every preset is uniquely named, classified correctly and legible.
+    bool[string] names;
+    foreach (preset; themePresets())
+    {
+        assert(preset.name !in names);
+        names[preset.name] = true;
+        const c = preset.colors;
+        assert(preset.isDark == c.isDark, preset.name);
+        foreach (surface; [c.background, c.surface, c.surfaceVariant])
+        {
+            assert(contrast(c.onSurface, surface) >= 7, preset.name);
+            assert(contrast(c.onSurfaceVariant, surface) >= 4.5, preset.name);
+        }
+        foreach (surface; [c.background, c.surface])
+        {
+            assert(contrast(c.primary, surface) >= 3, preset.name);
+            assert(contrast(c.error, surface) >= 3, preset.name);
+            assert(contrast(c.success, surface) >= 3, preset.name);
+            assert(contrast(c.warning, surface) >= 3, preset.name);
+        }
+        // The original dark scheme predates the 4.5 target for filled buttons.
+        const double filled = preset.name == "Dark" ? 2.8 : 4.5;
+        assert(contrast(c.onPrimary, c.primary) >= filled, preset.name);
+        assert(contrast(c.onError, c.error) >= filled, preset.name);
+    }
+    assert(names.length == 10);
+
+    // Derived colors can be overridden.
+    auto scheme = ColorScheme.light();
+    assert(!scheme.isDark && scheme.raised == scheme.surface);
+    assert(ColorScheme.dark().raised != ColorScheme.dark().surface);
+    assert(scheme.focusRing == scheme.primary);
+    assert(scheme.hoverTint.a > 0 && scheme.pressedTint.a > scheme.hoverTint.a);
+    scheme.hover = scheme.pressed = scheme.focus = Color.red;
+    assert(scheme.hoverTint == Color.red && scheme.pressedTint == Color.red
+            && scheme.focusRing == Color.red);
+
+    // Higher surfaces cast larger shadows.
+    Theme theme;
+    theme.colors = scheme;
+    assert(theme.shadow(Elevation.none).blur == 0);
+    assert(theme.shadow(Elevation.low).blur < theme.shadow(Elevation.medium).blur);
+    assert(theme.shadow(Elevation.medium).blur < theme.shadow(Elevation.high).blur);
 }

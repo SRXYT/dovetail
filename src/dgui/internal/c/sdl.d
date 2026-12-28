@@ -23,8 +23,14 @@ public import SDL3.SDL;
  */
 enum : SDL_WindowFlags
 {
+    /// SDL_WINDOW_FULLSCREEN
+    dguiWindowFullscreen = 0x0000000000000001,
+    /// SDL_WINDOW_BORDERLESS
+    dguiWindowBorderless = 0x0000000000000010,
     /// SDL_WINDOW_RESIZABLE
     dguiWindowResizable = 0x0000000000000020,
+    /// SDL_WINDOW_MAXIMIZED
+    dguiWindowMaximized = 0x0000000000000080,
     /// SDL_WINDOW_HIGH_PIXEL_DENSITY
     dguiWindowHighPixelDensity = 0x0000000000002000,
     /// SDL_WINDOW_METAL

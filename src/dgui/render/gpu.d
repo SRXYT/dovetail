@@ -30,10 +30,12 @@ import dgui.internal.c.sdl;
 import dgui.internal.c.wgpu;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.displaylist : Command, CommandKind, DisplayList;
-import dgui.render.renderer : Renderer, RenderException;
-import dgui.text : FontFace, GlyphBitmap, ShapedText;
-import std.math : ceil, fabs, floor, round;
+import dgui.render.renderer : LiveResizeRenderer, Renderer, RenderException;
+import dgui.text : FontFace, GlyphBitmap;
+import std.math : ceil, floor, round;
 import std.string : toStringz;
+
+version (OSX) static import cocoa = dgui.internal.c.cocoa;
 
 private enum int atlasSize = 2048;
 
@@ -328,7 +330,7 @@ version (OSX)
  * via `framePixels`) or with an open `SdlPlatform` for Metal-layer window
  * presentation. Call `close()` when done (before closing the platform).
  */
-final class GpuRenderer : Renderer
+final class GpuRenderer : Renderer, LiveResizeRenderer
 {
     private bool _onScreen;
     private SdlPlatform _platform;
@@ -350,7 +352,10 @@ final class GpuRenderer : Renderer
 
     private WGPUTextureFormat _surfaceFormat;
     private WGPUCompositeAlphaMode _alphaMode;
-    private WGPUPresentMode _presentMode;
+    private bool _immediateSupported;
+    private bool _vsync = true;
+    private bool _liveResize;
+    version (OSX) private void* _metalLayer;
     private int _surfaceWidth;
     private int _surfaceHeight;
 
@@ -447,10 +452,14 @@ final class GpuRenderer : Renderer
             throw new RenderException("wgpuInstanceCreateSurface failed");
         initDevice();
         version (OSX)
+        {
             attachMetalDevice(layer);
+            cocoa.pinLayerContents(layer);
+            _metalLayer = layer;
+        }
         createDeviceResources();
         // vsync false maps to Immediate present mode when available.
-        _preferImmediate = !vsync;
+        _vsync = vsync;
     }
 
     version (OSX)
@@ -469,7 +478,6 @@ final class GpuRenderer : Renderer
         }
     }
 
-    private bool _preferImmediate;
     private bool _frameSkipped;
 
     /// True when this renderer presents into an SDL window.
@@ -693,14 +701,34 @@ final class GpuRenderer : Renderer
         _pixelSize = Size(width, height);
         _logicalSize = Size(width / devicePixelRatio, height / devicePixelRatio);
         _dpr = devicePixelRatio;
+        // Nothing else refers to these, so their memory can be reused.
         _vertices.length = 0;
+        _vertices.assumeSafeAppend();
         _batches.length = 0;
+        _batches.assumeSafeAppend();
         _stateStack.length = 0;
         _transform = Mat2D.identity;
         _clip = Rect(0, 0, _logicalSize.width, _logicalSize.height);
         _frameSkipped = false;
         _inFrame = true;
         _hasFrame = false;
+    }
+
+    /**
+     * Presents without waiting for the display while `active`. On macOS frames
+     * then also reach the screen together with the new window size.
+     */
+    @trusted void setLiveResize(bool active)
+    {
+        if (_liveResize == active)
+            return;
+        _liveResize = active;
+        // Zero never matches a frame, so the next one configures the surface
+        // again with the matching present mode.
+        _surfaceWidth = 0;
+        _surfaceHeight = 0;
+        version (OSX)
+            cocoa.setPresentsWithTransaction(_metalLayer, active);
     }
 
     /// Records drawing commands into GPU vertices/batches in logical pixels.
@@ -761,193 +789,174 @@ final class GpuRenderer : Renderer
     {
         if (!_inFrame)
             throw new RenderException("GpuRenderer.endFrame called without beginFrame");
-        const uint vertexCount = cast(uint) _vertices.length;
-        if (vertexCount > 0)
-        {
-            ensureVertexBuffer(vertexCount * vertexStride);
-            wgpuQueueWriteBuffer(_queue, _vertexBuffer, 0, _vertices.ptr,
-                    vertexCount * vertexStride);
-        }
+        scope (exit)
+            _inFrame = false;
+        uploadVertices();
 
-        WGPUTextureView targetView;
         WGPUTexture surfaceTexture;
-        bool haveSurfaceTexture;
+        WGPUTextureView target;
+        scope (exit)
+        {
+            if (surfaceTexture !is null)
+            {
+                if (target !is null)
+                    wgpuTextureViewRelease(target);
+                wgpuTextureRelease(surfaceTexture);
+            }
+        }
         if (_onScreen)
         {
-            configureSurfaceIfNeeded();
-            WGPUSurfaceTexture surfaceState;
-            wgpuSurfaceGetCurrentTexture(_surface, &surfaceState);
-            if (surfaceState.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
-                    && surfaceState.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)
+            surfaceTexture = acquireSurfaceTexture();
+            if (surfaceTexture is null)
             {
-                if (surfaceState.texture !is null)
-                    wgpuTextureRelease(surfaceState.texture);
-                _surfaceWidth = 0;
-                _surfaceHeight = 0;
-                configureSurfaceIfNeeded();
-                wgpuSurfaceGetCurrentTexture(_surface, &surfaceState);
+                _frameSkipped = true;
+                return;
             }
-            const bool occluded = surfaceState.status == cast(
-                    WGPUSurfaceGetCurrentTextureStatus) 0x30001;
-            if (surfaceState.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
-                    && surfaceState.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)
-            {
-                if (surfaceState.texture !is null)
-                    wgpuTextureRelease(surfaceState.texture);
-                _inFrame = false;
-                if (occluded)
-                {
-                    _frameSkipped = true;
-                    return;
-                }
-                throw new RenderException("wgpu surface texture unavailable");
-            }
-            surfaceTexture = surfaceState.texture;
-            haveSurfaceTexture = true;
-            targetView = wgpuTextureCreateView(surfaceTexture, null);
-            if (targetView is null)
-            {
-                wgpuTextureRelease(surfaceTexture);
-                _inFrame = false;
+            target = wgpuTextureCreateView(surfaceTexture, null);
+            if (target is null)
                 throw new RenderException("wgpu failed to create surface texture view");
-            }
             ensurePipeline(_surfaceFormat);
         }
         else
         {
             ensureOffscreenTarget();
-            targetView = _targetView;
+            target = _targetView;
             ensurePipeline(WGPUTextureFormat_BGRA8Unorm);
         }
 
+        submitFrame(target);
+        if (!_onScreen)
+            readBackOffscreen();
+        else if (wgpuSurfacePresent(_surface) != WGPUStatus_Success)
+            throw new RenderException("wgpuSurfacePresent failed");
+    }
+
+    private void uploadVertices()
+    {
+        if (_vertices.length == 0)
+            return;
+        const size = _vertices.length * vertexStride;
+        ensureVertexBuffer(cast(uint) size);
+        wgpuQueueWriteBuffer(_queue, _vertexBuffer, 0, _vertices.ptr, size);
+    }
+
+    /// Gets the texture of the next frame in the window, or null while the
+    /// window is covered. The caller releases it.
+    private WGPUTexture acquireSurfaceTexture()
+    {
+        // wgpu-native reports covered windows with a status of its own.
+        enum occludedStatus = cast(WGPUSurfaceGetCurrentTextureStatus) 0x30001;
+        WGPUSurfaceTexture state;
+        foreach (attempt; 0 .. 2)
+        {
+            configureSurfaceIfNeeded();
+            wgpuSurfaceGetCurrentTexture(_surface, &state);
+            if (state.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+                    || state.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)
+                return state.texture;
+            if (state.texture !is null)
+                wgpuTextureRelease(state.texture);
+            // The surface may be out of date; configure it again and retry once.
+            _surfaceWidth = 0;
+            _surfaceHeight = 0;
+        }
+        if (state.status == occludedStatus)
+            return null;
+        throw new RenderException("wgpu surface texture unavailable");
+    }
+
+    /// Records the frame into a command buffer and submits it.
+    private void submitFrame(WGPUTextureView target)
+    {
         auto encoder = wgpuDeviceCreateCommandEncoder(_device, null);
         if (encoder is null)
-        {
-            if (haveSurfaceTexture)
-            {
-                wgpuTextureViewRelease(targetView);
-                wgpuTextureRelease(surfaceTexture);
-            }
-            _inFrame = false;
             throw new RenderException("wgpu failed to create command encoder");
-        }
+        scope (exit)
+            wgpuCommandEncoderRelease(encoder);
 
+        encodeRenderPass(encoder, target);
+        if (!_onScreen)
+            encodeReadback(encoder);
+
+        auto commandBuffer = wgpuCommandEncoderFinish(encoder, null);
+        if (commandBuffer is null)
+            throw new RenderException("wgpu failed to finish command buffer");
+        wgpuQueueSubmit(_queue, 1, &commandBuffer);
+        wgpuCommandBufferRelease(commandBuffer);
+    }
+
+    /// Clears `target` and draws all batches into it.
+    private void encodeRenderPass(WGPUCommandEncoder encoder, WGPUTextureView target)
+    {
         WGPURenderPassColorAttachment attachment;
-        attachment.view = targetView;
+        attachment.view = target;
         attachment.depthSlice = 0xFFFFFFFF;
-        attachment.resolveTarget = null;
         attachment.loadOp = WGPULoadOp_Clear;
         attachment.storeOp = WGPUStoreOp_Store;
         attachment.clearValue.r = 0;
         attachment.clearValue.g = 0;
         attachment.clearValue.b = 0;
         attachment.clearValue.a = 0;
-        WGPURenderPassDescriptor passDescriptor;
-        passDescriptor.label = WGPUStringView.init;
-        passDescriptor.colorAttachmentCount = 1;
-        passDescriptor.colorAttachments = &attachment;
-        passDescriptor.depthStencilAttachment = null;
-        passDescriptor.occlusionQuerySet = null;
-        passDescriptor.timestampWrites = null;
-        auto pass = wgpuCommandEncoderBeginRenderPass(encoder, &passDescriptor);
+        WGPURenderPassDescriptor descriptor;
+        descriptor.colorAttachmentCount = 1;
+        descriptor.colorAttachments = &attachment;
+        auto pass = wgpuCommandEncoderBeginRenderPass(encoder, &descriptor);
         if (pass is null)
-        {
-            wgpuCommandEncoderRelease(encoder);
-            if (haveSurfaceTexture)
-            {
-                wgpuTextureViewRelease(targetView);
-                wgpuTextureRelease(surfaceTexture);
-            }
-            _inFrame = false;
             throw new RenderException("wgpu failed to begin render pass");
-        }
-        if (vertexCount > 0)
-        {
-            wgpuRenderPassEncoderSetPipeline(pass, _pipeline);
-            wgpuRenderPassEncoderSetVertexBuffer(pass, 0, _vertexBuffer, 0,
-                    vertexCount * vertexStride);
-            uint lastX = 0xFFFFFFFF, lastY = 0xFFFFFFFF, lastW = 0, lastH = 0;
-            WGPUBindGroup lastGroup;
-            foreach (batch; _batches)
-            {
-                if (batch.scissorWidth == 0 || batch.scissorHeight == 0)
-                    continue;
-                if (batch.scissorX != lastX || batch.scissorY != lastY
-                        || batch.scissorWidth != lastW || batch.scissorHeight != lastH)
-                {
-                    wgpuRenderPassEncoderSetScissorRect(pass, batch.scissorX,
-                            batch.scissorY, batch.scissorWidth, batch.scissorHeight);
-                    lastX = batch.scissorX;
-                    lastY = batch.scissorY;
-                    lastW = batch.scissorWidth;
-                    lastH = batch.scissorHeight;
-                }
-                auto group = bindGroupFor(batch.texture);
-                if (group is null)
-                    continue;
-                if (group !is lastGroup)
-                {
-                    wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, null);
-                    lastGroup = group;
-                }
-                wgpuRenderPassEncoderDraw(pass, batch.vertexCount, 1, batch.firstVertex, 0);
-            }
-        }
+        if (_vertices.length > 0)
+            encodeBatches(pass);
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
+    }
 
-        if (!_onScreen)
+    /// Draws the batches, changing GPU state only where it differs.
+    private void encodeBatches(WGPURenderPassEncoder pass)
+    {
+        wgpuRenderPassEncoderSetPipeline(pass, _pipeline);
+        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, _vertexBuffer, 0,
+                _vertices.length * vertexStride);
+        uint lastX = uint.max, lastY = uint.max, lastWidth = 0, lastHeight = 0;
+        WGPUBindGroup lastGroup;
+        foreach (batch; _batches)
         {
-            WGPUTexelCopyTextureInfo source;
-            source.texture = _targetTexture;
-            source.mipLevel = 0;
-            source.origin.x = 0;
-            source.origin.y = 0;
-            source.origin.z = 0;
-            source.aspect = WGPUTextureAspect_All;
-            WGPUTexelCopyBufferInfo destination;
-            destination.layout.offset = 0;
-            destination.layout.bytesPerRow = _readbackBytesPerRow;
-            destination.layout.rowsPerImage = cast(uint) _targetHeight;
-            destination.buffer = _readbackBuffer;
-            WGPUExtent3D copySize;
-            copySize.width = cast(uint) _targetWidth;
-            copySize.height = cast(uint) _targetHeight;
-            copySize.depthOrArrayLayers = 1;
-            wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &copySize);
-        }
-
-        auto commandBuffer = wgpuCommandEncoderFinish(encoder, null);
-        wgpuCommandEncoderRelease(encoder);
-        if (commandBuffer is null)
-        {
-            if (haveSurfaceTexture)
+            if (batch.scissorWidth == 0 || batch.scissorHeight == 0)
+                continue;
+            if (batch.scissorX != lastX || batch.scissorY != lastY
+                    || batch.scissorWidth != lastWidth || batch.scissorHeight != lastHeight)
             {
-                wgpuTextureViewRelease(targetView);
-                wgpuTextureRelease(surfaceTexture);
+                lastX = batch.scissorX;
+                lastY = batch.scissorY;
+                lastWidth = batch.scissorWidth;
+                lastHeight = batch.scissorHeight;
+                wgpuRenderPassEncoderSetScissorRect(pass, lastX, lastY, lastWidth, lastHeight);
             }
-            _inFrame = false;
-            throw new RenderException("wgpu failed to finish command buffer");
-        }
-        wgpuQueueSubmit(_queue, 1, &commandBuffer);
-        wgpuCommandBufferRelease(commandBuffer);
-
-        if (_onScreen)
-        {
-            wgpuTextureViewRelease(targetView);
-            if (wgpuSurfacePresent(_surface) != WGPUStatus_Success)
+            auto group = bindGroupFor(batch.texture);
+            if (group is null)
+                continue;
+            if (group !is lastGroup)
             {
-                wgpuTextureRelease(surfaceTexture);
-                _inFrame = false;
-                throw new RenderException("wgpuSurfacePresent failed");
+                wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, null);
+                lastGroup = group;
             }
-            wgpuTextureRelease(surfaceTexture);
+            wgpuRenderPassEncoderDraw(pass, batch.vertexCount, 1, batch.firstVertex, 0);
         }
-        else
-        {
-            readBackOffscreen();
-        }
-        _inFrame = false;
+    }
+
+    /// Copies the offscreen target into the buffer that the CPU reads.
+    private void encodeReadback(WGPUCommandEncoder encoder)
+    {
+        WGPUTexelCopyTextureInfo source;
+        source.texture = _targetTexture;
+        source.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyBufferInfo destination;
+        destination.layout.bytesPerRow = _readbackBytesPerRow;
+        destination.layout.rowsPerImage = cast(uint) _targetHeight;
+        destination.buffer = _readbackBuffer;
+        WGPUExtent3D size;
+        size.width = cast(uint) _targetWidth;
+        size.height = cast(uint) _targetHeight;
+        size.depthOrArrayLayers = 1;
+        wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &size);
     }
 
     // -----------------------------------------------------------------------
@@ -1012,11 +1021,10 @@ final class GpuRenderer : Renderer
                 }
             }
             _alphaMode = caps.alphaModeCount > 0 ? caps.alphaModes[0] : WGPUCompositeAlphaMode_Auto;
-            _presentMode = WGPUPresentMode_Fifo;
             foreach (i; 0 .. caps.presentModeCount)
             {
-                if (_preferImmediate && caps.presentModes[i] == WGPUPresentMode_Immediate)
-                    _presentMode = caps.presentModes[i];
+                if (caps.presentModes[i] == WGPUPresentMode_Immediate)
+                    _immediateSupported = true;
             }
         }
     }
@@ -1202,7 +1210,8 @@ final class GpuRenderer : Renderer
         config.usage = WGPUTextureUsage_RenderAttachment;
         config.width = cast(uint) width;
         config.height = cast(uint) height;
-        config.presentMode = _presentMode;
+        config.presentMode = _immediateSupported && (!_vsync || _liveResize)
+            ? WGPUPresentMode_Immediate : WGPUPresentMode_Fifo;
         config.alphaMode = _alphaMode;
         wgpuSurfaceConfigure(_surface, &config);
         _surfaceWidth = width;
@@ -1384,12 +1393,10 @@ final class GpuRenderer : Renderer
         if (scissor.width == 0 || scissor.height == 0)
             return;
         const uint first = cast(uint) _vertices.length;
-        _vertices ~= corners[0];
-        _vertices ~= corners[1];
-        _vertices ~= corners[2];
-        _vertices ~= corners[0];
-        _vertices ~= corners[2];
-        _vertices ~= corners[3];
+        const Vertex[6] triangles = [
+            corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]
+        ];
+        _vertices ~= triangles[];
         if (_batches.length > 0)
         {
             auto previous = &_batches[$ - 1];
@@ -1587,7 +1594,7 @@ final class GpuRenderer : Renderer
         const float[4] vs = [v0, v0, v1, v1];
         Vertex base;
         base.mode = 2;
-        fillColorVertex(base, Color(1, 1, 1, 1));
+        fillColorVertex(base, Color(1, 1, 1, command.paint.color.a));
         Vertex[4] corners;
         foreach (i; 0 .. 4)
         {
@@ -1627,11 +1634,15 @@ final class GpuRenderer : Renderer
         const int pixelHeight = physicalSize >= 1 ? cast(int)(physicalSize + 0.5) : 1;
         const GlyphKey key = GlyphKey(face.cacheId, pixelHeight, glyphId);
         if (auto existing = key in _glyphRegions)
-            return existing;
+            return existing.width > 0 ? existing : null;
 
         const GlyphBitmap bitmap = face.rasterizeGlyph(glyphId, physicalSize);
         if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.coverage.length == 0)
+        {
+            // Remember blank glyphs such as spaces, too.
+            _glyphRegions[key] = GlyphRegion.init;
             return null;
+        }
         const int gw = bitmap.width + 2;
         const int gh = bitmap.height + 2;
         if (_atlasX + gw > atlasSize)
@@ -1691,4 +1702,32 @@ final class GpuRenderer : Renderer
             return null;
         }
     }
+}
+
+unittest
+{
+    import dgui.color : Color;
+    import dgui.geometry : Vec2;
+    import dgui.text : shapeText, TextStyle;
+
+    // Blank glyphs are cached like all others, and frames of changing size
+    // work during a live resize.
+    auto renderer = new GpuRenderer();
+    scope (exit)
+        renderer.close();
+    auto font = FontFace.load("tests/fonts/DejaVuSans.ttf");
+    DisplayList list;
+    list.drawText(shapeText(TextStyle.make(font, 14), "a b"), Vec2(2, 2),
+            Paint.solid(Color.black));
+    renderer.setLiveResize(true);
+    renderer.setLiveResize(true);
+    foreach (width; [80, 60, 100])
+    {
+        renderer.beginFrame(Size(width, 40), 1);
+        renderer.draw(list);
+        renderer.endFrame();
+        assert(renderer.framePixels.length == width * 40 * 4);
+        assert(renderer._glyphRegions.length == 3);
+    }
+    renderer.setLiveResize(false);
 }

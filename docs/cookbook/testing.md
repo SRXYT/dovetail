@@ -17,9 +17,9 @@ tracks those reads and rebuilds only the components that observed a change.
 import dgui;
 import std.conv : to;
 
-final class CounterApp : Component
+final class CounterState
 {
-    private Signal!int count;
+    Signal!int count;
 
     this()
     {
@@ -29,9 +29,14 @@ final class CounterApp : Component
         // .init template and would be shared by all instances.
         count = new Signal!int(0);
     }
+}
 
+final class CounterApp : Component
+{
     override Widget build(BuildContext context)
     {
+        // Created once, then kept across rebuilds.
+        auto count = context.state(() => new CounterState()).count;
         return new Align(new Container(
             new Column([
                 new Label("Count: " ~ count.value.to!string, TextRole.heading),
@@ -94,6 +99,10 @@ void testCounter()
 | `keyDown`, `keyUp`, `pressKey(Key, Modifiers)` | Keyboard events; Tab / Shift+Tab traverses focus |
 | `typeText(string)` | Committed UTF-8 text input to the focused widget |
 | `pump()`, `pumpWidget(Widget)`, `resize(Size)` | Flush rebuilds/layout/paint/render, remount root, change viewport |
+
+Tests run with reduced motion, so every transition is finished after one
+`pump()`. Set `tester.runtime.reducedMotion = false` and call `pump(seconds)` to
+test an animation.
 
 ### Queries
 

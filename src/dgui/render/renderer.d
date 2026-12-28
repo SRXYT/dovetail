@@ -66,6 +66,18 @@ interface Renderer
     void close();
 }
 
+/**
+ * Optional interface of renderers that present differently while the user
+ * resizes the window. Waiting for the display would hold up the drag, because
+ * the system moves the window edge only after the frame is done.
+ */
+interface LiveResizeRenderer
+{
+    /// Enters or leaves live resizing. While active, `endFrame` should present
+    /// without waiting for the display.
+    void setLiveResize(bool active);
+}
+
 unittest
 {
     import dgui.color : Color, Paint;

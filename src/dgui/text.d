@@ -18,7 +18,6 @@
  */
 module dgui.text;
 
-import dgui.geometry : Size;
 import dgui.internal.c.freetype;
 import dgui.internal.c.harfbuzz;
 import std.file : exists;
@@ -521,6 +520,9 @@ unittest
     return result;
 }
 
+/// Width of a tab character in spaces.
+private enum int tabWidth = 4;
+
 private struct LineShape
 {
     double width = 0;
@@ -553,7 +555,15 @@ private LineShape shapeLineGlyphs(FontFace font, double size, string text)
         glyph.glyphId = infos[i].codepoint;
         glyph.x = penX + cast(double) positions[i].x_offset * scale;
         glyph.y = -cast(double) positions[i].y_offset * scale;
-        penX += cast(double) positions[i].x_advance * scale;
+        double advance = cast(double) positions[i].x_advance * scale;
+        if (text[infos[i].cluster] == '\t')
+        {
+            // Fonts have no glyph for tabs.
+            const space = shapeLineGlyphs(font, size, " ");
+            glyph.glyphId = space.glyphs[0].glyphId;
+            advance = tabWidth * space.width;
+        }
+        penX += advance;
         result.glyphs ~= glyph;
     }
     result.width = penX;
@@ -709,6 +719,9 @@ unittest
     const empty = shapeText(style, "");
     assert(empty.empty);
     assert(empty.width == 0 && empty.height == 0 && empty.baseline == 0);
+
+    // A tab is as wide as four spaces.
+    assert(shapeText(style, "\t").width == 4 * shapeText(style, " ").width);
 
     // A single word shapes to one glyph per character and sits on the baseline.
     const hello = shapeText(style, "Hello");

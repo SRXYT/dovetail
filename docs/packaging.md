@@ -17,6 +17,8 @@ the dgui checkout (`scripts/check.sh` runs them).
 For the showcase demo, `scripts/package-showcase.sh [output.app]` builds a
 release binary and creates a signed (ad-hoc) `Showcase.app` at the repository
 root with `DejaVuSans.ttf` and `shapes.png` in `Contents/Resources`.
+`scripts/package-editor.sh` does the same for the text editor. Both call
+`scripts/package-example.sh`.
 
 
 ```
@@ -47,7 +49,8 @@ MyApp.app/
 ## Window, lifecycle, and files
 
 - `WindowSpec` supports `minWidth/minHeight/maxWidth/maxHeight` and
-  `fullscreen`.
+  `fullscreen`. Set the minimum to the smallest size at which your content
+  still fits; the default is 320 × 240.
 - From a component: `context.runtime.setWindowTitle`,
   `setWindowSize`, `setWindowMinimumSize`, `setWindowMaximumSize`,
   `setWindowFullscreen`.

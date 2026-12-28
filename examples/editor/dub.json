@@ -1,0 +1,12 @@
+{
+	"name": "editor",
+	"description": "Text editor example: tabs, files, find and replace, menus, themes.",
+	"authors": ["Liam Pegus"],
+	"license": "MIT",
+	"targetType": "executable",
+	"dependencies": {
+		"dgui": { "path": "../.." }
+	},
+	"sourcePaths": ["source"],
+	"importPaths": ["source"]
+}

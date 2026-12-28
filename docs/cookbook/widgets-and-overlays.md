@@ -15,13 +15,21 @@ and the rebuilt `examples/showcase`.
 - `Chip(label, selected, onTap, key)`, `Badge(label, bg, fg, key)`,
   `Avatar(initials, diameter, bg, fg, key)`, `Card(child, padding, radius, bg,
   border, key)`.
+- `Button`: styles `primary`, `secondary`, `ghost` and `danger`; set `size`
+  (`ButtonSize`), `icon` and `loading`. A loading button ignores clicks. An
+  icon without a label makes a square button.
+- `Checkbox.indeterminate` shows a dash for a partly selected group.
+  `Slider.formatValue` sets the text of the bubble shown while dragging.
 - `Checkbox` supports `helperText`, `errorText`, and `validator(bool)` in
   addition to `onChanged`. `TextField`/`TextArea` support `helperText`,
   `errorText`, `validator(string)` and `formatter(string)`.
 
 ```d
 auto field = new TextField(name.value, "Email", (string v) { name.value = v; }, "email");
-field.helperText = "Work email";
+field.label = "Work email";                        // above the field
+field.icon = IconName.mail;
+field.clearable = true;                            // x button
+field.helperText = "We never share it";
 field.validator = (string v) => validateEmail(v); // returns "" when valid
 field.formatter = (string v) => v.strip;          // transform proposed edits
 ```
@@ -44,7 +52,7 @@ structural wrapper.
 `TextField` supports click-to-position, drag selection, double-click word
 selection, triple-click select-all, Shift+arrows/Home/End, and
 Cmd/Ctrl+A/C/X/V clipboard shortcuts. `obscure = true` renders asterisks while
-editing the real text; `readOnly = true` allows selection/copy but blocks
+editing the real text (`revealable = true` adds a show button); `readOnly = true` allows selection/copy but blocks
 edits/paste; `onSubmitted` fires on Enter. `TextArea` adds multiline editing
 (Enter inserts `\n`), internal vertical scrolling that keeps the caret visible,
 line movement (`Up`/`Down`, line `Home`/`End`), and the same selection/
@@ -87,6 +95,15 @@ cellHeight, columnGap, rowGap, controller)` builds virtualized rows through
 headerHeight, cellGap, controller)` combines a fixed header with a virtualized
 body; give the table a bounded height.
 
+A table asks for a sort order; the application sorts its own rows:
+
+```d
+table.numericColumns = [false, false, true]; // aligned right
+table.sortColumn = sortColumn.value;
+table.sortAscending = ascending.value;
+table.onSort = (int column, bool up) { sortRows(column, up); };
+```
+
 `ScrollController` adds `jumpTo(target)`, `stopAnimation()`, and
 `animateTo(target, runtime, durationSeconds, easing)`; the latter registers an
 `AnimationController` so `App` and `WidgetTester.pump(elapsedSeconds)` drive
@@ -100,7 +117,8 @@ returns an `OverlayHandle` (`update`, `close`, `isOpen`, `bounds`).
 `OverlaySpec` fields: `modal`, `dismissOnBarrier`, `dismissOnEscape`,
 `dimBarrier`, `placement` (`center`, corners/edges, `leftFullHeight`,
 `rightFullHeight`, `atAnchor`, `belowAnchor`, `aboveAnchor`), `anchor`,
-`offsetX/offsetY`, `passthrough`, `focusFirst`, and `onDismiss`.
+`offsetX/offsetY`, `margin`, `motion`, `stacked`, `passthrough`, `focusFirst`,
+and `onDismiss`.
 
 Declarative wrappers (add them to the widget tree conditionally):
 
@@ -125,10 +143,30 @@ if (toastVisible)
 - `DropdownButton(options, value, onChanged, placeholder)` opens an anchored
   popup; `PopupMenu.show(runtime, position, items, onDismiss)` and
   `showAt(runtime, anchor, items, placement, onDismiss)` open menus
-  imperatively. `PopupMenuItem(label, onSelected, enabled)`.
+  imperatively. Menus take the arrow keys, Home, End, Enter and Escape:
+
+  ```d
+  [
+      PopupMenuItem("Copy", () { copy(); }, true, "Cmd+C", IconName.copy),
+      PopupMenuItem.separator(),
+      PopupMenuItem("Wrap lines", () { toggle(); }, true, "", IconName.none, wrap),
+  ]
+  ```
+
+  The shortcut is only shown; register it with a `Shortcut` widget.
+- `SearchBox(value, suggestions, onChanged, onSubmitted)` filters suggestions
+  while typing.
 - `ContextMenuRegion(child, items)` opens a popup on secondary click.
 - `Toast` with `durationSeconds > 0` auto-dismisses on the runtime animation
-  clock (`pump(elapsedSeconds)` in tests).
+  clock (`pump(elapsedSeconds)` in tests). Set `kind` for an icon,
+  `actionLabel`/`onAction` for a button and `bottomInset` to clear a footer;
+  several toasts stack.
+
+## Loading and empty states
+
+`Spinner(size)`, `ProgressBar` with `indeterminate = true` and
+`Skeleton(width, height)` stand in while content loads.
+`EmptyState(icon, title, message, action)` explains a list without items.
 
 ## Tabs, pages, split panes
 
@@ -138,6 +176,8 @@ new SizedBox(new PageView([
     new Label("Page 1"), new Label("Page 2"), new Label("Page 3"),
 ], page.value, Axis.horizontal, (int i) { page.value = tab.value = i; }), 0, 140);
 ```
+
+`TabStyle.segmented` draws the bar as a compact switch between views.
 
 `PageView` only hit-tests the current page and changes via drag threshold or
 arrow/PageUp/PageDown/Home/End when focused. It intentionally ignores wheel
@@ -182,3 +222,39 @@ math helpers `daysInMonth`, `weekdayOf`, and `addDays` are public.
 - **Overlay lifecycle**: declarative `Dialog`/`Drawer`/`Toast` widgets close
   when removed from the tree; use `onDismiss`/`onClose` callbacks to update
   state to remove them.
+
+## Custom title bars
+
+Choose who draws the title bar when opening the window, then put a `TitleBar`
+at the top-left of the tree:
+
+```d
+WindowSpec window;
+window.titleBar = TitleBarStyle.overlay;
+
+// In build():
+new Column([
+    new TitleBar(new Row([
+        new Expanded(new Label("My app")),
+        new Button("Share", () { share(); }),
+        new WindowControls(),
+    ])),
+    new Expanded(content),
+], 0, MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.max)
+```
+
+| Style     | Native buttons | Use it for                                   |
+| --------- | -------------- | -------------------------------------------- |
+| `system`  | yes            | a standard window (default)                  |
+| `overlay` | yes            | app content in the title bar, native buttons |
+| `none`    | no             | a borderless window that draws everything    |
+
+- Dragging the bar's background moves the window; double-clicking it maximizes
+  or restores a resizable window. Buttons and fields in the bar keep working.
+- `TitleBar` leaves room for the native buttons, except in fullscreen where
+  macOS hides them. `WindowControls` is empty unless the style is `none`, so
+  one tree works for every style.
+- Native buttons keep their position near the top-left corner; they are not
+  centered in a bar taller than the native height (`height: 0` matches it).
+- A custom element can act as a drag area by overriding
+  `Element.isWindowDragArea`.

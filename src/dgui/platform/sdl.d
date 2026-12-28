@@ -13,14 +13,22 @@
 module dgui.platform.sdl;
 
 import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers,
-    PointerButton, PointerEvent, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
+    PointerButton, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
 import dgui.geometry : Size, Vec2;
 import dgui.internal.c.sdl;
-import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind,
-    PlatformException, SystemTheme, WindowSpec;
+import dgui.platform : CursorShape, DragAreaTest, RedrawHandler, Platform, PlatformEvent,
+    PlatformEventKind, PlatformException, SystemTheme, TitleBarMetrics, TitleBarStyle, WindowSpec;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy;
+import std.exception : collectException;
 import std.string : fromStringz, toStringz;
+
+version (OSX) static import cocoa = dgui.internal.c.cocoa;
+
+version (OSX)
+    private enum bool supportsOverlayTitleBar = true;
+else
+    private enum bool supportsOverlayTitleBar = false;
 
 /**
  * SDL3-backed {@link Platform} for macOS arm64 (Tier 1).
@@ -39,6 +47,16 @@ final class SdlPlatform : Platform
     private double _dpr = 1.0;
     private SDL_Cursor*[CursorShape.max + 1] _cursors;
     private SdlDialogRequest[] _dialogRequests;
+    private TitleBarStyle _titleBarStyle = TitleBarStyle.system;
+    private DragAreaTest _dragAreaTest;
+    private bool _resizable;
+    // A zoom was requested and runs with the next poll.
+    private bool _maximizePending;
+    private RedrawHandler _redrawHandler;
+    // Whether SDL is processing native events, so no widget code is running.
+    private bool _pumping;
+    // Thrown by the redraw handler, waiting until SDL has returned.
+    private Throwable _redrawError;
 
     /// Creates a closed SDL platform. Call {@link open} to create the window.
     this()
@@ -82,6 +100,10 @@ final class SdlPlatform : Platform
         if (!SDL_Init(SDL_INIT_VIDEO))
             throw new PlatformException("SDL_Init failed: " ~ sdlError());
 
+        // SDL otherwise follows the close request of the last window with a
+        // quit event, which would run the close confirmation twice.
+        SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
+
         SDL_WindowFlags flags = 0;
         if (spec.resizable)
             flags |= dguiWindowResizable;
@@ -92,6 +114,11 @@ final class SdlPlatform : Platform
             if (spec.metal)
                 flags |= dguiWindowMetal;
         }
+        TitleBarStyle titleBar = spec.titleBar;
+        if (!supportsOverlayTitleBar && titleBar == TitleBarStyle.overlay)
+            titleBar = TitleBarStyle.none;
+        if (titleBar == TitleBarStyle.none)
+            flags |= dguiWindowBorderless;
 
         const int width = cast(int)(spec.width + 0.5);
         const int height = cast(int)(spec.height + 0.5);
@@ -103,11 +130,23 @@ final class SdlPlatform : Platform
             throw new PlatformException(message);
         }
 
+        version (OSX)
+        {
+            if (!spec.closeShortcut)
+                cocoa.removeCloseShortcut();
+        }
         _open = true;
+        _titleBarStyle = titleBar;
+        _resizable = spec.resizable;
+        applyTitleBarStyle(false);
+        if (titleBar != TitleBarStyle.system)
+            SDL_SetWindowHitTest(_window, &sdlHitTest, cast(void*) this);
         updateMetrics();
-        if (spec.minWidth > 0 || spec.minHeight > 0)
-            SDL_SetWindowMinimumSize(_window, cast(int)(spec.minWidth + 0.5),
-                    cast(int)(spec.minHeight + 0.5));
+        const minimum = spec.minimumSize;
+        if (minimum.width > 0 || minimum.height > 0)
+            SDL_SetWindowMinimumSize(_window, cast(int)(minimum.width + 0.5),
+                    cast(int)(minimum.height + 0.5));
+        SDL_AddEventWatch(&sdlEventWatch, cast(void*) this);
         if (spec.maxWidth > 0 || spec.maxHeight > 0)
             SDL_SetWindowMaximumSize(_window, cast(int)(spec.maxWidth + 0.5),
                     cast(int)(spec.maxHeight + 0.5));
@@ -124,6 +163,7 @@ final class SdlPlatform : Platform
     {
         if (!_open)
             return;
+        SDL_RemoveEventWatch(&sdlEventWatch, cast(void*) this);
         if (_window !is null)
         {
             SDL_StopTextInput(_window);
@@ -140,6 +180,10 @@ final class SdlPlatform : Platform
         }
         SDL_Quit();
         _open = false;
+        _titleBarStyle = TitleBarStyle.system;
+        _dragAreaTest = null;
+        _redrawHandler = null;
+        _maximizePending = false;
         _logical = Size.init;
         _pixel = Size.init;
         _dpr = 1.0;
@@ -153,7 +197,7 @@ final class SdlPlatform : Platform
             return false;
 
         SDL_Event raw;
-        while (SDL_PollEvent(&raw))
+        while (nextNativeEvent(raw))
         {
             switch (raw.type)
             {
@@ -182,6 +226,10 @@ final class SdlPlatform : Platform
                     }
                     break;
                 }
+
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                applyTitleBarStyle(true);
+                break;
 
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
             case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -248,9 +296,54 @@ final class SdlPlatform : Platform
     {
         if (!_open)
             return false;
-        if (timeoutMs < 0)
-            return SDL_WaitEvent(null);
-        return SDL_WaitEventTimeout(null, timeoutMs);
+        if (_maximizePending)
+            return true;
+        return pumpNative(() => timeoutMs < 0
+                ? SDL_WaitEvent(null) : SDL_WaitEventTimeout(null, timeoutMs));
+    }
+
+    /// Takes the next SDL event. A requested zoom runs first: macOS animates it
+    /// before returning, and the redraw handler may draw the steps from here.
+    private bool nextNativeEvent(ref SDL_Event raw)
+    {
+        if (_maximizePending)
+        {
+            _maximizePending = false;
+            pumpNative({
+                if (hasFlag(dguiWindowMaximized))
+                    SDL_RestoreWindow(_window);
+                else
+                    SDL_MaximizeWindow(_window);
+                return true;
+            });
+        }
+        return pumpNative(() => SDL_PollEvent(&raw));
+    }
+
+    /// Runs an SDL call that processes native events. Errors of the redraw
+    /// handler must not unwind through SDL, so they are thrown afterwards.
+    private bool pumpNative(scope bool delegate() call)
+    {
+        bool result;
+        {
+            _pumping = true;
+            scope (exit)
+                _pumping = false;
+            result = call();
+        }
+        if (_redrawError !is null)
+        {
+            scope (exit)
+                _redrawError = null;
+            throw _redrawError;
+        }
+        return result;
+    }
+
+    /// Installs the handler that draws while the window is being resized.
+    void setRedrawHandler(RedrawHandler handler)
+    {
+        _redrawHandler = handler;
     }
 
     /// Reads SDL's clipboard as UTF-8, or null when unavailable.
@@ -328,6 +421,65 @@ final class SdlPlatform : Platform
         if (!_open || _window is null)
             return;
         SDL_SetWindowMaximumSize(_window, cast(int)(size.width + 0.5), cast(int)(size.height + 0.5));
+    }
+
+    /// Effective title bar style of the open window.
+    TitleBarStyle titleBarStyle() const
+    {
+        return _titleBarStyle;
+    }
+
+    /// Space occupied by the native window buttons.
+    @trusted TitleBarMetrics titleBarMetrics()
+    {
+        TitleBarMetrics metrics;
+        if (!_open || _titleBarStyle != TitleBarStyle.overlay || hasFlag(dguiWindowFullscreen))
+            return metrics;
+        version (OSX)
+        {
+            const native = cocoa.titleBarMetrics(cocoaWindow());
+            metrics.height = native.height;
+            metrics.leadingInset = native.leadingInset;
+        }
+        return metrics;
+    }
+
+    /// Installs the test deciding where a press drags the window.
+    void setDragAreaTest(DragAreaTest test)
+    {
+        if (_open)
+            _dragAreaTest = test;
+    }
+
+    /// Minimizes the window while open.
+    @trusted void minimizeWindow()
+    {
+        if (_open && _window !is null)
+            SDL_MinimizeWindow(_window);
+    }
+
+    /// Maximizes or restores a resizable window while open.
+    @trusted void toggleMaximizeWindow()
+    {
+        // Callers may be inside an event handler, where drawing the animation
+        // is not safe. A second request before the next poll cancels the first.
+        if (_open && _resizable)
+            _maximizePending = !_maximizePending;
+    }
+
+    /// True while the window is maximized.
+    bool windowMaximized() const
+    {
+        return hasFlag(dguiWindowMaximized);
+    }
+
+    /// True when "Reduce motion" is on in the macOS accessibility settings.
+    @trusted bool reducedMotion() const
+    {
+        version (OSX)
+            return cocoa.reducesMotion();
+        else
+            return false;
     }
 
     /// Current macOS appearance mapped to {@link SystemTheme}.
@@ -440,6 +592,27 @@ final class SdlPlatform : Platform
         return _window;
     }
 
+    private @trusted bool hasFlag(SDL_WindowFlags flag) const
+    {
+        return _open && _window !is null
+            && (SDL_GetWindowFlags(cast(SDL_Window*) _window) & flag) != 0;
+    }
+
+    version (OSX) private void* cocoaWindow()
+    {
+        return SDL_GetPointerProperty(SDL_GetWindowProperties(_window),
+                "SDL.window.cocoa.window", null);
+    }
+
+    private void applyTitleBarStyle(bool keepFrame)
+    {
+        version (OSX)
+        {
+            if (_titleBarStyle == TitleBarStyle.overlay && !hasFlag(dguiWindowFullscreen))
+                cocoa.applyOverlayTitleBar(cocoaWindow(), keepFrame);
+        }
+    }
+
     private void updateMetrics()
     {
         int logicalW, logicalH, pixelW, pixelH;
@@ -449,6 +622,54 @@ final class SdlPlatform : Platform
         _pixel = Size(pixelW, pixelH);
         _dpr = logicalW > 0 ? cast(double) pixelW / logicalW : 1.0;
     }
+}
+
+/// Sees events as SDL creates them, also while the system resizes the window
+/// and `SDL_PollEvent` does not return.
+private extern (C) bool sdlEventWatch(void* data, SDL_Event* event)
+{
+    auto platform = cast(SdlPlatform) data;
+    if (!platform._pumping || platform._redrawHandler is null || platform._redrawError !is null)
+        return true;
+    if (event.type != SDL_EVENT_WINDOW_EXPOSED && event.type != SDL_EVENT_WINDOW_RESIZED
+            && event.type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+        return true;
+    // Drawing may create events itself.
+    platform._pumping = false;
+    scope (exit)
+        platform._pumping = true;
+    platform.updateMetrics();
+    platform._redrawError = collectException!Throwable(platform._redrawHandler());
+    return true;
+}
+
+private extern (C) SDL_HitTestResult sdlHitTest(SDL_Window* window,
+        const(SDL_Point)* area, void* data)
+{
+    cast(void) window;
+    auto platform = cast(SdlPlatform) data;
+    if (platform is null || platform._dragAreaTest is null || area is null)
+        return SDL_HITTEST_NORMAL;
+    const bool drags = platform._dragAreaTest(Vec2(area.x, area.y));
+    version (OSX)
+    {
+        // AppKit drags the window from anywhere in the native title bar, so
+        // controls placed there must switch that off. SDL also runs this test
+        // on pointer movement, which makes it effective before the press.
+        if (platform._titleBarStyle == TitleBarStyle.overlay)
+            cocoa.setMovable(platform.cocoaWindow(), drags
+                    || area.y >= platform.titleBarMetrics().height);
+    }
+    if (!drags)
+        return SDL_HITTEST_NORMAL;
+    // SDL reports these presses without a click count, and for the release
+    // too. The window must not change size inside this callback, so
+    // `pollEvent` finishes the job. Setting the flag again for the same press
+    // changes nothing.
+    version (OSX)
+        if (platform._resizable && cocoa.isDoublePress())
+            platform._maximizePending = true;
+    return SDL_HITTEST_DRAGGABLE;
 }
 
 private final class SdlDialogRequest
@@ -612,6 +833,13 @@ private Key keyFrom(SDL_Keycode code)
         const int offset = cast(int)(code - SDLK_F1);
         return cast(Key)(cast(int) Key.f1 + offset);
     }
+    if (code == SDLK_0 || code == SDLK_KP_0)
+        return Key.digit0;
+    if (code == SDLK_MINUS || code == SDLK_KP_MINUS)
+        return Key.minus;
+    // Keyboards with plus on a key of its own report that instead.
+    if (code == SDLK_EQUALS || code == SDLK_PLUS || code == SDLK_KP_PLUS || code == SDLK_KP_EQUALS)
+        return Key.equal;
     if (code >= SDLK_A && code <= SDLK_Z)
     {
         const int offset = cast(int)(code - SDLK_A);
@@ -746,6 +974,9 @@ unittest
     assert(platform.devicePixelRatio() == 1.0);
     platform.open(WindowSpec("ignored", 999, 999));
     assert(platform.logicalSize() == Size(320, 200), "re-opening is a no-op");
+
+    // Closing the window must not produce a second quit event.
+    assert(!SDL_GetHintBoolean("SDL_QUIT_ON_LAST_WINDOW_CLOSE", true));
 
     // Drain any window-lifecycle events generated by opening the dummy window.
     while (platform.pollEvent(event))
@@ -1033,4 +1264,106 @@ unittest
     string saved = "x";
     platform.saveFileDialog("Save", "", [], (string path) { saved = path; });
     assert(saved.length == 0);
+}
+
+unittest
+{
+    configureDummyVideoDriverForTests();
+
+    // Title bar styles map to SDL window flags and the drag hit test.
+    auto platform = new SdlPlatform();
+    assert(platform.titleBarMetrics() == TitleBarMetrics.init);
+    WindowSpec spec;
+    spec.titleBar = TitleBarStyle.none;
+    platform.open(spec);
+    assert(platform.titleBarStyle() == TitleBarStyle.none);
+    assert(platform.hasFlag(dguiWindowBorderless));
+    assert(platform.titleBarMetrics() == TitleBarMetrics.init);
+
+    SDL_Point point;
+    point.x = 10;
+    point.y = 5;
+    auto data = cast(void*) platform;
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_NORMAL);
+    platform.setDragAreaTest((Vec2 position) => position.y < 20);
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_DRAGGABLE);
+    point.y = 50;
+    assert(sdlHitTest(platform.sdlWindow(), &point, data) == SDL_HITTEST_NORMAL);
+
+    // A drag press is dropped; a pending double press maximizes exactly once.
+    PlatformEvent event;
+    while (platform.pollEvent(event))
+    {
+    }
+    SDL_Event raw;
+    raw.type = SDL_EVENT_WINDOW_HIT_TEST;
+    assert(SDL_PushEvent(&raw));
+    assert(!platform.pollEvent(event));
+
+    // Zooming waits until no application code runs, but not for an event.
+    platform.toggleMaximizeWindow();
+    assert(platform._maximizePending && platform.waitEvents(-1));
+    while (platform.pollEvent(event))
+    {
+    }
+    assert(!platform._maximizePending);
+    platform.toggleMaximizeWindow();
+    platform.toggleMaximizeWindow();
+    assert(!platform._maximizePending, "twice changes nothing");
+    platform.minimizeWindow();
+    platform.close();
+    assert(!platform.windowMaximized());
+
+    platform.open(WindowSpec("standard", 100, 100));
+    assert(!platform.hasFlag(dguiWindowBorderless));
+    assert(platform.titleBarStyle() == TitleBarStyle.system);
+    platform.close();
+}
+
+unittest
+{
+    configureDummyVideoDriverForTests();
+
+    // The redraw handler runs from inside event processing, at the new size.
+    auto platform = new SdlPlatform();
+    WindowSpec spec;
+    spec.width = 200;
+    spec.height = 150;
+    platform.open(spec);
+    scope (exit)
+        platform.close();
+    PlatformEvent event;
+    while (platform.pollEvent(event))
+    {
+    }
+    Size[] drawn;
+    platform.setRedrawHandler(() { drawn ~= platform.logicalSize; });
+
+    SDL_Event raw;
+    raw.type = SDL_EVENT_WINDOW_EXPOSED;
+    void* self = cast(void*) platform;
+    assert(sdlEventWatch(self, &raw));
+    assert(drawn.length == 0, "not while application code may be running");
+
+    SDL_SetWindowSize(platform.sdlWindow(), 400, 250);
+    platform.pumpNative(() => sdlEventWatch(self, &raw));
+    assert(drawn[$ - 1] == Size(400, 250));
+    const ulong count = drawn.length;
+    raw.type = SDL_EVENT_MOUSE_MOTION;
+    platform.pumpNative(() => sdlEventWatch(self, &raw));
+    assert(drawn.length == count);
+
+    // Errors surface after SDL returned.
+    raw.type = SDL_EVENT_WINDOW_RESIZED;
+    platform.setRedrawHandler(() { throw new Exception("draw failed"); });
+    bool returned;
+    try
+    {
+        platform.pumpNative({ returned = sdlEventWatch(self, &raw); return true; });
+        assert(false);
+    }
+    catch (Exception error)
+        assert(returned && error.msg == "draw failed");
+    platform.setRedrawHandler(null);
+    assert(platform.pumpNative(() => sdlEventWatch(self, &raw)));
 }

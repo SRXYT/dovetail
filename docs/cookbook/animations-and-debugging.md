@@ -60,6 +60,23 @@ final class AnimatedHost : Component
   are not zero-initialized. Initialize numeric fields explicitly (`= 0`) and
   create `Signal`/controllers in constructors.
 
+### Transitions in a custom element
+
+For a small state change, keep a `Transition` in the element and step it while
+painting. It asks for frames until it arrives, and jumps there when the user
+prefers reduced motion:
+
+```d
+private Transition _open;
+
+// In paint():
+const double amount = runtime.transition(_open, isOpen ? 1 : 0, runtime.theme.motion);
+```
+
+`runtime.reducedMotion` follows the macOS setting; set it to offer your own.
+It is on in tests, so they see the final state after one `pump()`. Turn it off to
+test an animation.
+
 ## 2. Debug overlay and tree inspection
 
 Enable the built-in overlay in an app with `--debug` (examples accept it) or:
@@ -107,7 +124,7 @@ renderer is closed. Decode failures throw `ImageException`.
 
 `examples/showcase` is a runnable tour of every built-in widget, a custom
 `PulseCanvas` widget, a looping animation in a child component, live
-dark/light theme switching through `UiRuntime.theme`, and the debug overlay:
+theme switching through `UiRuntime.theme`, and the debug overlay:
 
 ```sh
 cd examples/showcase && dub run --compiler=ldc2

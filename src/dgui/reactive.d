@@ -11,6 +11,9 @@
  */
 module dgui.reactive;
 
+import std.algorithm : canFind, filter;
+import std.array : array;
+
 /**
  * Handle to a signal listener registration.
  *
@@ -73,6 +76,30 @@ package(dgui) interface ReactiveSource
     void detachObserver(ReactiveObserver observer);
 }
 
+/// Observers of one source, each registered at most once.
+private struct ObserverList
+{
+    private ReactiveObserver[] _observers;
+
+    void add(ReactiveObserver observer)
+    {
+        if (observer !is null && !_observers.canFind!((a, b) => a is b)(observer))
+            _observers ~= observer;
+    }
+
+    void remove(ReactiveObserver observer)
+    {
+        _observers = _observers.filter!(existing => existing !is observer).array;
+    }
+
+    void notify()
+    {
+        // A copy, so that observers may come and go while being notified.
+        foreach (observer; _observers.dup)
+            observer.sourceChanged();
+    }
+}
+
 // Module-level reactive state. D module variables are thread-local, matching
 // the single-thread contract above.
 private ReactiveObserver _currentObserver;
@@ -100,7 +127,7 @@ final class Signal(T) : ReactiveSource
     private T _value;
     private T _notifiedValue;
     private uint _version;
-    private ReactiveObserver[] _observers;
+    private ObserverList _observers;
     private ListenerEntry[] _listeners;
     private ulong _nextListenerId = 1;
     private bool _pending;
@@ -187,27 +214,13 @@ final class Signal(T) : ReactiveSource
     /// ignored.
     void attachObserver(ReactiveObserver observer)
     {
-        if (observer is null)
-            return;
-        foreach (existing; _observers)
-        {
-            if (existing is observer)
-                return;
-        }
-        _observers ~= observer;
+        _observers.add(observer);
     }
 
     /// `ReactiveSource`: removes an observer. Unknown observers are ignored.
     void detachObserver(ReactiveObserver observer)
     {
-        foreach (i, existing; _observers)
-        {
-            if (existing is observer)
-            {
-                _observers = _observers[0 .. i] ~ _observers[i + 1 .. $];
-                return;
-            }
-        }
+        _observers.remove(observer);
     }
 
     private void removeListener(ulong id)
@@ -237,8 +250,7 @@ final class Signal(T) : ReactiveSource
 
         // Iterate over snapshots so observers/listeners may mutate
         // registrations while being notified.
-        foreach (observer; _observers.dup)
-            observer.sourceChanged();
+        _observers.notify();
         foreach (entry; _listeners.dup)
             entry.callback(_value);
     }
@@ -264,7 +276,7 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
     private bool _evaluating;
     private ReactiveSource[] _sources;
     private ReactiveSource[] _collected;
-    private ReactiveObserver[] _observers;
+    private ObserverList _observers;
 
     /// Creates a computed value from `evaluate`. Nothing is evaluated until
     /// `value` is first read.
@@ -294,8 +306,7 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
         if (!_dirty)
         {
             _dirty = true;
-            foreach (observer; _observers.dup)
-                observer.sourceChanged();
+            _observers.notify();
         }
     }
 
@@ -313,27 +324,13 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
     /// `ReactiveSource`: registers a dependent observer.
     void attachObserver(ReactiveObserver observer)
     {
-        if (observer is null)
-            return;
-        foreach (existing; _observers)
-        {
-            if (existing is observer)
-                return;
-        }
-        _observers ~= observer;
+        _observers.add(observer);
     }
 
     /// `ReactiveSource`: removes a dependent observer.
     void detachObserver(ReactiveObserver observer)
     {
-        foreach (i, existing; _observers)
-        {
-            if (existing is observer)
-            {
-                _observers = _observers[0 .. i] ~ _observers[i + 1 .. $];
-                return;
-            }
-        }
+        _observers.remove(observer);
     }
 
     private void recompute()
@@ -380,7 +377,8 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
  * Nested batches flush only when the outermost batch ends.
  *
  * If `fn` throws, the batch still flushes pending notifications and the
- * exception propagates.
+ * exception propagates. If a listener throws, the remaining signals are still
+ * delivered and the first exception propagates afterwards.
  */
 void batch(scope void delegate() fn)
 {
@@ -402,13 +400,26 @@ private void flushPending()
     scope (exit)
         _flushing = false;
 
+    // Every queued signal must be delivered even when a listener throws;
+    // a dropped entry would leave its signal marked pending forever.
+    Exception firstFailure;
     while (_pendingQueue.length > 0)
     {
         auto queued = _pendingQueue;
         _pendingQueue = null;
         foreach (pending; queued)
-            pending();
+        {
+            try
+                pending();
+            catch (Exception e)
+            {
+                if (firstFailure is null)
+                    firstFailure = e;
+            }
+        }
     }
+    if (firstFailure !is null)
+        throw firstFailure;
 }
 
 /**
@@ -710,4 +721,31 @@ unittest
     shouldThrow.value = false;
     assert(risky.value == 1);
     assert(attempts == 2);
+}
+
+unittest
+{
+    // A throwing listener must not stop other signals from being delivered,
+    // in this batch or in later ones.
+    auto first = new Signal!int(0);
+    auto second = new Signal!int(0);
+    int seen = -1;
+    bool shouldThrow = true;
+    first.listen((int v) {
+        if (shouldThrow)
+            throw new Exception("listener failed");
+    });
+    second.listen((int v) { seen = v; });
+
+    bool caught;
+    try
+        batch({ first.value = 1; second.value = 1; });
+    catch (Exception e)
+        caught = e.msg == "listener failed";
+    assert(caught, "the listener's exception still propagates");
+    assert(seen == 1);
+
+    shouldThrow = false;
+    batch({ second.value = 2; });
+    assert(seen == 2, "later batches still deliver");
 }

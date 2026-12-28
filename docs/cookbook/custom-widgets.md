@@ -74,7 +74,9 @@ Rules and limits:
 
 `fillRect`, `strokeRect`, `fillRoundedRect`, `strokeRoundedRect`,
 `pushClipRect`/`popClip`, `pushTransform(Mat2D)`/`popTransform`,
-`drawImage`, and `drawText(ShapedText, origin, paint)`. Paints can be solid
+`pushOpacity`/`popOpacity`, `drawShadow`, `strokePath`, `drawImage`, and
+`drawText(ShapedText, origin, paint)`. `drawIcon` from `dgui.icons` adds a
+vector icon, and `theme.shadow(Elevation.medium)` gives a matching shadow. Paints can be solid
 colors or linear gradients (`Paint.linearGradient`). Text is shaped through
 `dgui.text.shapeText(theme.textStyle(TextRole.body), "text", maxWidth)`.
 
@@ -83,17 +85,21 @@ colors or linear gradients (`Paint.linearGradient`). Text is shaped through
 Prefer composition for anything interactive or reusable:
 
 ```d
-final class Badge extends Component
+final class BadgeState
 {
-    private Signal!int clicks;
+    Signal!int clicks;
 
     this()
     {
         clicks = new Signal!int(0);
     }
+}
 
+final class Badge : Component
+{
     override Widget build(BuildContext context)
     {
+        auto clicks = context.state(() => new BadgeState()).clicks;
         const colors = context.theme.colors;
         return new Container(
             new Row([
@@ -110,11 +116,18 @@ Component rules:
 
 - Read reactive state (`Signal`, `Computed`) during `build`; reads are tracked
   and changing only that state rebuilds only the components that observed it.
-- Initialize reference fields (`Signal`, `ScrollController`, `Computed`) in
-  the constructor, **not** in class field initializers. D stores field
+- Initialize reference fields (`Signal`, `ScrollController`, `Computed`) of
+  state classes and components in the constructor, **not** in class field initializers. D stores field
   initializers in the class's shared `.init` template, so
   `private Signal!int count = new Signal!int(0);` would be shared between
   instances.
+- Keep state in `context.state(() => new MyState())`. It returns the same
+  object on every build, even when a parent rebuild replaces the component with
+  `new Child()`. State kept in component fields only survives while the parent
+  reuses the same instance, which is fine for the root component. State starts
+  fresh when the type or `key` changes or the component unmounts, including a
+  virtual-list row scrolled out of view (see
+  [ADR 0010](../decisions/0010-persistent-component-state.md)).
 - In lists, put stable `key`s on the top-level sibling widget so reconciliation
   matches elements by key instead of position, and **build each row in its own
   function call** so callbacks capture that call's parameters. D closures
@@ -187,3 +200,20 @@ Backend contract reminders (see ADR 0005 / `Renderer` docs):
 - `endFrame` presents the frame; `close` releases resources and must be
   idempotent.
 - `CairoRenderer` remains the reference implementation for golden tests.
+
+## Switching themes
+
+`themePresets()` lists the built-in color schemes: Dark, Light, Nord, Dracula,
+Solarized Dark, Solarized Light, Gruvbox, Forest, Rose and High Contrast. Start
+with one, or switch at runtime:
+
+```d
+auto theme = Theme.dark(book, "system").withColors(ColorScheme.nord());
+
+// Later, for example from a DropdownButton callback:
+runtime.theme = runtime.theme.withColors(ColorScheme.rose());
+```
+
+Assigning `runtime.theme` rebuilds every component. Use `withColors` rather than
+`Theme.dark(font)` to switch: it keeps the font book, sizes and spacing. For your
+own look, fill in a `ColorScheme` and pass it to `withColors`.

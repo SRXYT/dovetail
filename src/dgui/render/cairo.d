@@ -26,10 +26,12 @@ import dgui.internal.c.cairo;
 import dgui.internal.c.sdl;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.displaylist : Command, CommandKind, DisplayList;
-import dgui.render.renderer : Renderer, RenderException;
-import dgui.text : FontFace, GlyphBitmap, ShapedText;
+import dgui.render.renderer : LiveResizeRenderer, Renderer, RenderException;
+import dgui.text : FontFace, GlyphBitmap;
 import std.math : PI, round;
 import std.string : fromStringz, toStringz;
+
+version (OSX) static import cocoa = dgui.internal.c.cocoa;
 
 /**
  * Cairo-backed renderer for offscreen images and SDL3 windows.
@@ -37,7 +39,7 @@ import std.string : fromStringz, toStringz;
  * Call {@link close} when finished (before closing the platform in on-screen
  * mode). The renderer is single-threaded like the rest of dgui.
  */
-final class CairoRenderer : Renderer
+final class CairoRenderer : Renderer, LiveResizeRenderer
 {
     private bool _onScreen;
     private SdlPlatform _platform;
@@ -49,6 +51,10 @@ final class CairoRenderer : Renderer
     private cairo_surface_t* _surface;
     private cairo_t* _cr;
     private ubyte[] _pixels;
+    // Kept when the size changes; `_pixels` is its used part.
+    private ubyte[] _pixelStorage;
+    private bool _vsync;
+    private bool _liveResize;
     private int _pixelWidth;
     private int _pixelHeight;
     private double _dpr = 1.0;
@@ -104,7 +110,10 @@ final class CairoRenderer : Renderer
         _sdlRenderer = SDL_CreateRenderer(window, null);
         if (_sdlRenderer is null)
             throw new RenderException("SDL_CreateRenderer failed: " ~ cSdlError());
+        _vsync = vsync;
         SDL_SetRenderVSync(_sdlRenderer, vsync ? 1 : 0);
+        version (OSX)
+            cocoa.pinLayerContents(SDL_GetRenderMetalLayer(_sdlRenderer));
         _onScreen = true;
     }
 
@@ -112,6 +121,16 @@ final class CairoRenderer : Renderer
     @property bool onScreen() const
     {
         return _onScreen;
+    }
+
+    /// Presents without waiting for the display while `active`.
+    @trusted void setLiveResize(bool active)
+    {
+        if (_liveResize == active)
+            return;
+        _liveResize = active;
+        if (_sdlRenderer !is null)
+            SDL_SetRenderVSync(_sdlRenderer, _vsync && !active ? 1 : 0);
     }
 
     /// Releases Cairo and SDL resources. Idempotent; call before closing the
@@ -129,6 +148,7 @@ final class CairoRenderer : Renderer
             _surface = null;
         }
         _pixels = null;
+        _pixelStorage = null;
         _pixelWidth = 0;
         _pixelHeight = 0;
         foreach (ref entry; _glyphCache)
@@ -250,7 +270,10 @@ final class CairoRenderer : Renderer
                 cairo_surface_destroy(_surface);
                 _surface = null;
             }
-            _pixels = new ubyte[](cast(ulong) width * height * 4);
+            const ulong byteCount = cast(ulong) width * height * 4;
+            if (_pixelStorage.length < byteCount)
+                _pixelStorage = new ubyte[](byteCount);
+            _pixels = _pixelStorage[0 .. byteCount];
             _surface = cairo_image_surface_create_for_data(_pixels.ptr,
                     CAIRO_FORMAT_ARGB32, width, height, width * 4);
             if (_surface is null || cairo_surface_status(_surface) != CAIRO_STATUS_SUCCESS)
@@ -495,7 +518,7 @@ final class CairoRenderer : Renderer
             cairo_pattern_set_matrix(pattern, &matrix);
             cairo_set_source(cr, pattern);
             cairo_pattern_destroy(pattern);
-            cairo_paint(cr);
+            cairo_paint_with_alpha(cr, command.paint.color.a);
         }
         cairo_restore(cr);
     }
@@ -538,11 +561,15 @@ final class CairoRenderer : Renderer
         const int pixelHeight = physicalSizePx >= 1 ? cast(int)(physicalSizePx + 0.5) : 1;
         const GlyphKey key = GlyphKey(face.cacheId, pixelHeight, glyphId);
         if (auto existing = key in _glyphCache)
-            return existing;
+            return existing.surface !is null ? existing : null;
 
         const GlyphBitmap bitmap = face.rasterizeGlyph(glyphId, physicalSizePx);
         if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.coverage.length == 0)
+        {
+            // Remember blank glyphs such as spaces, too.
+            _glyphCache[key] = GlyphEntry.init;
             return null;
+        }
 
         const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_A8, bitmap.width);
         ubyte[] data = new ubyte[](cast(ulong) stride * bitmap.height);
@@ -764,4 +791,32 @@ unittest
         }
         assert(rejected);
     }
+}
+
+unittest
+{
+    import dgui.color : Color;
+    import dgui.geometry : Vec2;
+    import dgui.text : shapeText, TextStyle;
+
+    // Blank glyphs are cached like all others, and frames of changing size
+    // work during a live resize.
+    auto renderer = new CairoRenderer();
+    scope (exit)
+        renderer.close();
+    auto font = FontFace.load("tests/fonts/DejaVuSans.ttf");
+    DisplayList list;
+    list.drawText(shapeText(TextStyle.make(font, 14), "a b"), Vec2(2, 2),
+            Paint.solid(Color.black));
+    renderer.setLiveResize(true);
+    renderer.setLiveResize(true);
+    foreach (width; [80, 60, 100])
+    {
+        renderer.beginFrame(Size(width, 40), 1);
+        renderer.draw(list);
+        renderer.endFrame();
+        assert(renderer.framePixels.length == width * 40 * 4);
+        assert(renderer._glyphCache.length == 3);
+    }
+    renderer.setLiveResize(false);
 }

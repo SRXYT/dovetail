@@ -13,13 +13,13 @@
  */
 module dgui.app;
 
-import core.time : MonoTime;
+import core.time : Duration, MonoTime, msecs;
 import dgui.events : FocusPhase;
 import dgui.platform : CursorShape, Platform, PlatformEvent, PlatformEventKind, WindowSpec;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.cairo : CairoRenderer;
 import dgui.render.gpu : GpuRenderer;
-import dgui.render.renderer : Renderer;
+import dgui.render.renderer : LiveResizeRenderer, Renderer;
 import dgui.theme : Theme;
 import dgui.ui : UiRuntime, Widget;
 import std.algorithm : sort;
@@ -88,6 +88,14 @@ final class App
     private Platform _platform;
     private Renderer _renderer;
     private CursorShape _lastCursor = CursorShape.arrow;
+    // Shortest time between two frames of the same size during a resize.
+    package(dgui) Duration liveFrameInterval = 8.msecs;
+    // When animations last advanced, and when a frame was last presented.
+    private MonoTime _lastTick;
+    private MonoTime _lastFrame;
+    private int _frames;
+    // Whether the GPU could not present the last frame.
+    private bool _frameSkipped;
 
     /// Creates an app for an already-open `platform` and `renderer`.
     this(Widget root, Theme theme, Platform platform, Renderer renderer, bool debugOverlay = false)
@@ -97,14 +105,61 @@ final class App
         assert(renderer !is null, "dgui.app: App requires a renderer");
         _platform = platform;
         _renderer = renderer;
-        runtime = new UiRuntime(root, theme, platform.logicalSize());
+        runtime = new UiRuntime(root, theme, platform.logicalSize(), platform);
         runtime.renderer = renderer;
-        runtime._platform = platform;
         runtime.setClipboardBackend(() => _platform.clipboardText(), (string text) {
             _platform.setClipboardText(text);
         });
+        platform.setDragAreaTest(&runtime.isWindowDragArea);
+        platform.setRedrawHandler(&redraw);
+        _lastTick = MonoTime.currTime;
         if (debugOverlay)
             runtime.setDebugOverlay(true);
+    }
+
+    /// Draws at the current window size while the user is resizing it.
+    private void redraw()
+    {
+        // One size change arrives as several events. Only the first needs a
+        // frame; animations continue with the next one.
+        if (_platform.logicalSize == runtime.viewportSize
+                && MonoTime.currTime - _lastFrame < liveFrameInterval)
+            return;
+        runtime.setViewportSize(_platform.logicalSize);
+        drawFrame(true);
+    }
+
+    /// Advances animations and presents a frame when something changed. Returns
+    /// false when there was nothing to draw. `resizing` is true for frames drawn
+    /// from inside a live resize.
+    private bool drawFrame(bool resizing = false)
+    {
+        if (runtime.cursorShape != _lastCursor)
+        {
+            _lastCursor = runtime.cursorShape;
+            _platform.setCursor(_lastCursor);
+        }
+        const auto now = MonoTime.currTime;
+        const double dt = (now - _lastTick).total!"nsecs" / 1_000_000_000.0;
+        _lastTick = now;
+        if (runtime.animationsActive())
+            runtime.advanceAnimations(dt);
+        if (!runtime.needsPump)
+            return false;
+        runtime.pump();
+        if (auto live = cast(LiveResizeRenderer) _renderer)
+            live.setLiveResize(resizing);
+        _renderer.beginFrame(_platform.pixelSize, _platform.devicePixelRatio);
+        _renderer.draw(runtime.displayList);
+        _renderer.endFrame();
+        _frames++;
+        _lastFrame = MonoTime.currTime;
+        auto gpu = cast(GpuRenderer) _renderer;
+        _frameSkipped = gpu !is null && gpu.frameSkipped;
+        // Surface not yet drawable or occluded: retry shortly.
+        if (_frameSkipped)
+            runtime.markNeedsPump();
+        return true;
     }
 
     /**
@@ -114,9 +169,9 @@ final class App
      */
     int run()
     {
-        int frames;
+        _frames = 0;
         bool running = true;
-        MonoTime lastTick = MonoTime.currTime;
+        _lastTick = MonoTime.currTime;
         while (running)
         {
             PlatformEvent event;
@@ -148,8 +203,7 @@ final class App
                             event.textEditing.start, event.textEditing.length);
                     break;
                 case PlatformEventKind.focus:
-                    if (event.focus.phase == FocusPhase.lost)
-                        runtime.focus.clearFocus();
+                    runtime.dispatchWindowFocus(event.focus.phase == FocusPhase.gained);
                     break;
                 case PlatformEventKind.fileDrop:
                     runtime.dispatchFileDrop(event.drop.path);
@@ -165,40 +219,10 @@ final class App
             }
             if (!running || runtime.closeRequested)
                 break;
-            if (runtime.cursorShape != _lastCursor)
-            {
-                _lastCursor = runtime.cursorShape;
-                _platform.setCursor(_lastCursor);
-            }
-            if (runtime.animationsActive())
-            {
-                const auto now = MonoTime.currTime;
-                const double dt = (now - lastTick).total!"nsecs" / 1_000_000_000.0;
-                lastTick = now;
-                runtime.advanceAnimations(dt);
-            }
-            if (runtime.needsPump)
-            {
-                runtime.pump();
-                _renderer.beginFrame(_platform.pixelSize, _platform.devicePixelRatio);
-                _renderer.draw(runtime.displayList);
-                _renderer.endFrame();
-                frames++;
-                auto gpu = cast(GpuRenderer) _renderer;
-                if (gpu !is null && gpu.frameSkipped)
-                {
-                    // Surface not yet drawable/occluded: retry shortly.
-                    runtime.markNeedsPump();
-                    _platform.waitEvents(16);
-                }
-            }
-            else
-            {
+            if (!drawFrame() || _frameSkipped)
                 _platform.waitEvents(16);
-                lastTick = MonoTime.currTime;
-            }
         }
-        return frames;
+        return _frames;
     }
 }
 
@@ -221,5 +245,8 @@ int runApp(Widget root, Theme theme, WindowSpec window = WindowSpec.init,
     scope (exit)
         renderer.close();
     auto app = new App(root, theme, platform, renderer, debugOverlay);
+    // The renderer closes before the platform.
+    scope (exit)
+        platform.setRedrawHandler(null);
     return app.run();
 }
