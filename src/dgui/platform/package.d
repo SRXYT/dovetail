@@ -302,6 +302,9 @@ interface Platform
     /// Current operating-system appearance (best effort).
     SystemTheme systemTheme() const;
 
+    /// True when the user asked the system to minimize animations.
+    bool reducedMotion() const;
+
     /**
      * Opens a native file-open dialog. `extensions` are file extensions
      * without dots (for example `["png", "jpg"]`); empty allows all files.
@@ -641,6 +644,12 @@ final class HeadlessPlatform : Platform
     SystemTheme systemTheme() const
     {
         return _systemTheme;
+    }
+
+    /// Always true, so headless frames show the final state of transitions.
+    bool reducedMotion() const
+    {
+        return true;
     }
 
     /// Test support: sets the simulated system appearance.

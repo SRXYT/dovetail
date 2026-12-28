@@ -186,6 +186,12 @@ fully responsible for everything they submit.
   `Element.cursorAt(point)` on interactive elements; runtime maintains the
   hover chain and `UiRuntime.cursorShape`; `App` syncs it to the platform.
   `WidgetTester` tests assert `runtime.cursorShape` and `element.hovered`.
+- **Looks and motion** (ADR 0012): never write a color, radius, duration or
+  shadow into a widget; use the theme. Paint hover and focus with
+  `RenderElement.paintHover`/`paintFocusRing`, floating surfaces with `Surface`
+  or `Theme.shadow`, icons with `drawIcon`. Animate with a `Transition` stepped
+  by `runtime.transition` in `paint`; it handles reduced motion and frames.
+  Input and state must not wait for an animation.
 - **Text editing/clipboard**: keyboard shortcuts use `Key.a`/`c`/`v`/`x`
   with `modifiers.meta || modifiers.ctrl`; printable input still arrives via
   `onTextInput`. Clipboard access goes through `UiRuntime.clipboardText`/

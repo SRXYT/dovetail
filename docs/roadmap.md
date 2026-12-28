@@ -322,5 +322,12 @@ popup date/time pickers, drag-and-drop.
 - [x] Renderer.removeImage, ImageView cleanup, GPU glyph atlas reset/flip.
 - [x] Icon, ListTile, ExpansionTile, SpinBox.
 - Remaining follow-ups: native OS menu bar, accessibility semantics, full IME
-  composition, per-glyph font fallback/emoji, implicit/transition animations,
-  SVG icons, multi-window.
+  composition, per-glyph font fallback/emoji, SVG files, multi-window.
+
+## Widget polish — Complete
+
+- [x] Theme tokens for hover, focus, status colors, radii, shadows and motion.
+- [x] Transitions with reduced motion; fading overlays; keyboard focus rings.
+- [x] Vector icons, shared menus, and refreshed looks for every widget.
+- [x] Spinner, skeleton, empty state, search box; sortable tables.
+- [x] ADR 0012, cookbooks, showcase and tests.

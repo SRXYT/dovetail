@@ -320,9 +320,9 @@ unittest
     tester.pump();
     foreach (label; ["Copy", "Cut"])
     {
-        auto item = tester.requireElement((Widget w) => cast(Button) w !is null
-                && (cast(Button) w).label == label);
-        assert((cast(Button) item.widget).onClick is null);
+        auto item = tester.requireElement((Widget w) => cast(MenuRow) w !is null
+                && (cast(MenuRow) w).item.label == label);
+        assert(!(cast(MenuRow) item.widget).item.selectable);
     }
 }
 

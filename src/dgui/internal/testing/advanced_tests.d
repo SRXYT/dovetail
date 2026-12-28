@@ -14,7 +14,7 @@ version (unittest)
     import dgui.render.cairo : CairoRenderer;
     import dgui.internal.testing.scenes : testTheme;
     import dgui.testing : WidgetTester;
-    import std.algorithm : endsWith, startsWith;
+    import std.algorithm : any, endsWith, startsWith;
     import std.file : exists;
     import std.format : format;
     import std.string : toUpper;
@@ -691,15 +691,14 @@ version (unittest)
             auto host = new TableHost();
             tester.pumpWidget(host);
             assert(tester.boundsOf((Widget w) => w.key == "table").width == 360);
-            assert(tester.findElement((Widget w) => cast(Label) w !is null
-                    && (cast(Label) w).text == "Role") !is null);
+            assert(tester.findAll((Widget w) => true).any!(e => e.semanticLabel == "Role"));
             assert(tester.findElement((Widget w) => w.key == "cell-0-0") !is null);
             assert(tester.findElement((Widget w) => w.key == "cell-20-0") is null);
             assert(host.cells > 0 && host.cells < 40);
             tester.wheel(Vec2(180, 150), Vec2(0, 400));
             tester.pump();
             assert(host.controller.offset == 400);
-            assert(tester.findElement((Widget w) => w.key == "cell-10-0") !is null);
+            assert(tester.findElement((Widget w) => w.key == "cell-14-0") !is null);
             assert(tester.findElement((Widget w) => w.key == "cell-0-0") is null);
         }
 
@@ -1855,7 +1854,7 @@ version (unittest)
             tester.pump();
             assert(handle.isOpen && runtime.overlayCount == 1);
             assert(handle.bounds.x == 120 && handle.bounds.y == 80);
-            const auto menuButtons = tester.findAll((Widget w) => cast(Button) w !is null);
+            const auto menuButtons = tester.findAll((Widget w) => cast(MenuRow) w !is null);
             assert(menuButtons.length == 3);
             foreach (button; menuButtons)
             {
@@ -1863,12 +1862,12 @@ version (unittest)
                         "popup menu items share one width");
                 assert(button.bounds.x == menuButtons[0].bounds.x);
             }
-            tester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Disabled");
+            tester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Disabled");
             tester.pump();
             assert(chosen == "" && handle.isOpen, "disabled menu item ignores clicks");
-            tester.tapWidget((Widget w) => cast(Button) w !is null && (cast(Button) w).label
-                    == "Beta");
+            tester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Beta");
             tester.pump();
             assert(chosen == "B" && !handle.isOpen && runtime.overlayCount == 0);
             const auto anchored = PopupMenu.showAt(runtime, Rect(40, 40, 100,
@@ -1893,13 +1892,13 @@ version (unittest)
             assert(dropTester.runtime.overlayCount == 1);
             const auto menu = dropTester.runtime.topOverlay();
             assert(menu.bounds.y >= dropBounds.y + dropBounds.height);
-            const auto dropItems = dropTester.findAll((Widget w) => cast(Button) w !is null);
+            const auto dropItems = dropTester.findAll((Widget w) => cast(MenuRow) w !is null);
             assert(dropItems.length == 3);
             foreach (itemButton; dropItems)
                 assert(itemButton.bounds.width == dropItems[0].bounds.width,
                         "dropdown menu items share one width");
-            dropTester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Green");
+            dropTester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Green");
             dropTester.pump();
             assert(dropHost.color.value == "Green");
             assert(dropTester.runtime.overlayCount == 0);
@@ -1946,15 +1945,15 @@ version (unittest)
             ctxTester.pump();
             assert(buttonTaps == 0, "right click does not activate the button");
             assert(ctxTester.runtime.overlayCount == 1);
-            ctxTester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Copy");
+            ctxTester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Copy");
             ctxTester.pump();
             assert(copies == 1 && ctxTester.runtime.overlayCount == 0);
             ctxTester.pointerDown(center, PointerButton.right);
             ctxTester.pointerUp(center, PointerButton.right);
             ctxTester.pump();
-            ctxTester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Broken");
+            ctxTester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Broken");
             ctxTester.pump();
             assert(broken == 0 && ctxTester.runtime.overlayCount == 1);
             ctxTester.pressKey(Key.escape);
@@ -2583,10 +2582,10 @@ version (unittest)
             tester.pointerUp(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
             tester.pump();
             assert(tester.runtime.overlayCount == 1);
-            assert(tester.findElement((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Select all") !is null);
-            tester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Select all");
+            assert(tester.findElement((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Select all") !is null);
+            tester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Select all");
             tester.pump();
             assert(tester.runtime.overlayCount == 0);
             tester.typeText("Q");
@@ -2595,8 +2594,8 @@ version (unittest)
             tester.pointerDown(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
             tester.pointerUp(Vec2(fieldBounds.x + 40, fieldBounds.y + 20), PointerButton.right);
             tester.pump();
-            tester.tapWidget((Widget w) => cast(Button) w !is null && (cast(Button) w).label
-                    == "Undo");
+            tester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Undo");
             tester.pump();
             assert(host.value.value == "Z", "undo from context menu");
 
@@ -2621,8 +2620,8 @@ version (unittest)
             areaTester.pointerUp(Vec2(areaNode.x + 40, areaNode.y + 30), PointerButton.right);
             areaTester.pump();
             assert(areaTester.runtime.overlayCount == 1);
-            areaTester.tapWidget((Widget w) => cast(Button) w !is null
-                    && (cast(Button) w).label == "Undo");
+            areaTester.tapWidget((Widget w) => cast(MenuRow) w !is null
+                    && (cast(MenuRow) w).item.label == "Undo");
             areaTester.pump();
             assert(areaTester.runtime.overlayCount == 0);
             assert(areaHost.value.value == "aaaa bbbb cccc dddd eeee ffff gggg hhhh",

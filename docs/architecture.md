@@ -116,15 +116,19 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
 | `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
 | `dgui.app`                      | `App` event loop, `runApp`, `RendererRegistry` (`cairo`, `wgpu`), debug overlay flag | Done (M5/M6) |
-| `dgui.animation`                | `Easing`, `AnimationController`, `applyEasing`   | Done (M6) |
+| `dgui.animation`                | `Easing`, `AnimationController`, `Transition`, `applyEasing` | Done (M6) |
 | `dgui.image`                    | `Image`, `decodeImage`, `loadImage` (PNG/JPEG/BMP via stb_image shim) | Done (M6) |
 | `dgui.render.gpu`               | GPU renderer backend (wgpu-native, Metal first)  | Done (M6) |
 | `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Scrollbar`, `ListView`, `GridView`, `Table`, `SplitPane`, `TabBar`, `PageView`, `FormController`/`Form`, `TextArea` | Done (post-M6) |
-| `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `ContextMenuRegion` | Done (post-M6) |
+| `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `SearchBox`, `ContextMenuRegion` | Done (post-M6) |
+| `dgui.icons`                    | `IconName`, `drawIcon`, `drawSpinner`: stroked vector icons | Done |
+| `dgui.menus`                    | `Menu`, `MenuRow`, `PopupMenuItem`, `showMenu`: rows shared by every menu | Done |
+| `dgui.feedback`                 | `Spinner`, `Skeleton`, `EmptyState` | Done |
 | `dgui.pickers`                  | `CalendarDate`/`TimeValue`, date math, `DatePicker`, `TimePicker` | Done (post-M6) |
 | `dgui.resources`                | `resourcePath` search (env, exe dir, `../Resources`, cwd) | Done (post-M6) |
 | `dgui.internal.testing.scenes`  | Shared test scenes/gallery builders (unittest only) | Done (M6) |
 | `dgui.internal.testing.gpu_tests` | GPU golden parity + offscreen edge-case tests (unittest only) | Done (M6) |
+| `dgui.internal.testing.polish_tests` | Motion, focus, menu, input and feedback tests (unittest only) | Done |
 | `dgui.internal.testing.advanced_tests` | Post-M6 widget/overlay/picker/list/layout/editing tests (unittest only) | Done (post-M6) |
 
 ## Text

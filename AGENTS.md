@@ -72,8 +72,11 @@ third-party D packages.
   `resourcePath` for bundled assets; `Renderer.removeImage` and
   `GpuRenderer.resetGlyphAtlas` for long-running apps. Template:
   `templates/basic-app`, docs: `docs/packaging.md`. Native OS menus,
-  accessibility, full IME, per-glyph fallback and implicit animations are
-  still follow-ups.
+  accessibility, full IME and per-glyph fallback are still follow-ups.
+- Widget looks (ADR 0012): take colors, radii, durations and shadows from the
+  theme; use `paintHover`/`paintFocusRing` of `RenderElement` and
+  `runtime.transition`. Tests run with reduced motion; set
+  `tester.runtime.reducedMotion = false` to test an animation.
 - New widget surface (`dgui.controls`, `dgui.overlays`, `dgui.pickers`):
   controlled inputs report via callbacks; overlay widgets (`Dialog`,
   `AlertDialog`, `Drawer`, `Toast`) are declarative zero-layout elements that

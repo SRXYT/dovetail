@@ -10,20 +10,47 @@ module dgui.overlays;
 
 import dgui.animation : AnimationController, Easing;
 import dgui.color : Color, Paint;
-import dgui.events : Key, KeyAction, KeyEvent, PointerButton, PointerEvent, PointerPhase;
-import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
+import dgui.events : Key, KeyAction, KeyEvent, PointerButton, PointerEvent;
+import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
+import dgui.icons : drawIcon, IconName;
 import layout = dgui.layout;
-import dgui.layout : Alignment, Axis, CrossAxisAlignment, LayoutNode,
-    MainAxisAlignment, MainAxisSize;
-import dgui.platform : CursorShape;
+import dgui.layout : CrossAxisAlignment, LayoutNode, MainAxisAlignment, MainAxisSize;
+import dgui.menus : Menu, PopupMenuItem, showMenu;
+import dgui.platform : CursorShape, TitleBarStyle;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : ShapedText, shapeText;
-import dgui.theme : TextRole, Theme;
-import dgui.ui : BuildContext, Element, OverlayHandle, OverlayPlacement,
-    OverlaySpec, RenderElement, UiRuntime, Widget;
-import dgui.widgets : Button, ButtonStyle, Column, ConstrainedBox, Container,
-    Label, Row, SizedBox;
-import std.math : PI;
+import dgui.text : FontWeight, ShapedText, shapeText;
+import dgui.theme : Elevation, TextRole, Theme;
+import dgui.ui : CustomWidget, Element, OverlayHandle, OverlayMotion,
+    OverlayPlacement, OverlaySpec, RenderElement, UiRuntime, Widget;
+import dgui.widgets : Button, ButtonSize, ButtonStyle, Column, ConstrainedBox,
+    Label, Row, SizedBox, Surface, TextField;
+
+import std.string : CaseSensitive, indexOf;
+
+/// Small colored icon inside overlay content.
+private final class IconBox : CustomWidget
+{
+    private IconName _icon;
+    private Color _color;
+
+    this(IconName icon, Color color)
+    {
+        _icon = icon;
+        _color = color;
+    }
+
+    override Size measure(Constraints constraints, Theme theme)
+    {
+        cast(void) theme;
+        return constraints.constrain(Size(18, 18));
+    }
+
+    override void paint(ref DisplayList list, Rect bounds, Theme theme)
+    {
+        cast(void) theme;
+        drawIcon(list, _icon, bounds, _color);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Dialog & AlertDialog
@@ -133,31 +160,31 @@ private final class DialogElement : RenderElement
 
     private Widget buildContent(Theme theme)
     {
-        const colors = theme.colors;
         if (auto d = cast(Dialog) widget)
         {
-            auto surface = new Container(d.child, Insets.all(20),
-                    colors.surface, colors.outline.withAlpha(0.8f), 1, 14);
-            return new ConstrainedBox(surface, 0, d.maxWidth, 0, double.infinity);
+            return new ConstrainedBox(new Surface(d.child, Insets.all(24),
+                    theme.radiusLarge, Elevation.high), 0, d.maxWidth, 0, double.infinity);
         }
         auto a = cast(AlertDialog) widget;
         Widget[] items;
-        items ~= new Label(a.title, TextRole.heading);
+        auto title = new Label(a.title, TextRole.heading);
+        title.weight = FontWeight.bold;
+        items ~= title;
         if (a.message.length > 0)
         {
-            items ~= new SizedBox(0, 8);
-            items ~= new Label(a.message, TextRole.body);
+            items ~= new SizedBox(0, 10);
+            items ~= new Label(a.message, TextRole.body, theme.colors.onSurfaceVariant);
         }
         if (a.actions.length > 0)
         {
-            items ~= new SizedBox(0, 16);
+            items ~= new SizedBox(0, 24);
             items ~= new Row(a.actions, 10, MainAxisAlignment.end,
-                    CrossAxisAlignment.center, MainAxisSize.min);
+                    CrossAxisAlignment.center, MainAxisSize.max);
         }
-        auto card = new Container(new Column(items, 0, MainAxisAlignment.start,
-                CrossAxisAlignment.start, MainAxisSize.min), Insets.all(20),
-                colors.surface, colors.outline.withAlpha(0.8f), 1, 14);
-        return new ConstrainedBox(card, 240, 480, 0, double.infinity);
+        auto card = new Surface(new Column(items, 0, MainAxisAlignment.start,
+                CrossAxisAlignment.stretch, MainAxisSize.min), Insets.all(24),
+                theme.radiusLarge, Elevation.high);
+        return new ConstrainedBox(card, 280, 440, 0, double.infinity);
     }
 
     private OverlaySpec buildSpec()
@@ -168,6 +195,8 @@ private final class DialogElement : RenderElement
         spec.dismissOnBarrier = dismissOnBarrier();
         spec.dismissOnEscape = dismissOnEscape();
         spec.placement = OverlayPlacement.center;
+        spec.margin = 16;
+        spec.motion = OverlayMotion.rise;
         spec.focusFirst = true;
         spec.onDismiss = () {
             _dismissed = true;
@@ -271,10 +300,12 @@ private final class DrawerElement : RenderElement
     private Widget buildContent()
     {
         auto w = cast(Drawer) widget;
-        const colors = runtime.theme.colors;
-        auto surface = new Container(w.child, Insets.all(20), colors.surface,
-                colors.outline, 1, 0);
-        return new SizedBox(surface, w.width, 0);
+        // Native window buttons and the drag strip cover the top of the content
+        // when the application draws its own title bar.
+        const double top = runtime.titleBarStyle == TitleBarStyle.overlay
+            ? runtime.titleBarMetrics.height : 0;
+        return new SizedBox(new Surface(w.child, Insets(20, 20 + top, 20, 20), 0,
+                Elevation.high), w.width, 0);
     }
 
     private void open()
@@ -288,6 +319,7 @@ private final class DrawerElement : RenderElement
         spec.dismissOnBarrier = true;
         spec.dismissOnEscape = true;
         spec.placement = OverlayPlacement.leftFullHeight;
+        spec.motion = OverlayMotion.slide;
         spec.focusFirst = true;
         spec.onDismiss = () {
             if (w.onClose !is null)
@@ -394,9 +426,10 @@ private final class TooltipElement : RenderElement
     private Widget tipContent()
     {
         auto w = cast(Tooltip) widget;
-        return new Container(new Label(w.message, TextRole.caption, Color(1, 1,
-                1, 0.96f)), Insets(8, 4, 8, 4), Color(0.08f, 0.09f, 0.12f,
-                0.96f), Color(1, 1, 1, 0.18f), 1, 6);
+        const colors = runtime.theme.colors;
+        return new Surface(new Label(w.message, TextRole.caption,
+                colors.onSurface), Insets(9, 5, 9, 5),
+                runtime.theme.radiusSmall, Elevation.medium);
     }
 
     override void mount(UiRuntime runtime, Element parent)
@@ -478,21 +511,47 @@ private final class TooltipElement : RenderElement
 // Toast
 // ---------------------------------------------------------------------------
 
-/// Non-modal toast message anchored near the bottom of the viewport. When
-/// `durationSeconds` is positive the runtime's animation clock auto-dismisses
-/// it after that delay and calls `onDismiss`.
+/// Meaning of a toast; selects its icon and accent color.
+enum ToastKind
+{
+    /// Plain message without an icon.
+    neutral,
+    /// Something worth knowing.
+    info,
+    /// Something worked.
+    success,
+    /// Something needs attention.
+    warning,
+    /// Something failed.
+    error,
+}
+
+/**
+ * Non-modal message near the bottom of the viewport; several toasts pile up.
+ * When `durationSeconds` is positive the runtime's animation clock
+ * auto-dismisses it after that delay and calls `onDismiss`.
+ */
 final class Toast : Widget
 {
     /// Message text.
     string message;
     /// Auto-dismiss delay in seconds; non-positive disables auto-dismiss.
     double durationSeconds;
-    /// Called when the toast auto-dismisses.
+    /// Called when the toast is dismissed by its timer or its action.
     void delegate() onDismiss;
+    /// Meaning of the message.
+    ToastKind kind;
+    /// Label of the optional action button, such as "Undo".
+    string actionLabel;
+    /// Called when the action button is pressed; the toast then closes.
+    void delegate() onAction;
+    /// Distance from the bottom edge of the window in logical pixels.
+    double bottomInset = 16;
 
     /// Creates a toast.
     this(string message, double durationSeconds = 0, void delegate() onDismiss = null,
-            string key = "")
+            string key = "", ToastKind kind = ToastKind.neutral,
+            string actionLabel = "", void delegate() onAction = null)
     {
         assert(message.length > 0, "dgui.overlays: Toast message must not be empty");
         assert(durationSeconds >= 0, "dgui.overlays: Toast.durationSeconds must be non-negative");
@@ -500,6 +559,9 @@ final class Toast : Widget
         this.message = message;
         this.durationSeconds = durationSeconds;
         this.onDismiss = onDismiss;
+        this.kind = kind;
+        this.actionLabel = actionLabel;
+        this.onAction = onAction;
     }
 
     /// Creates the toast element.
@@ -523,9 +585,40 @@ private final class ToastElement : RenderElement
     private Widget buildContent()
     {
         auto w = cast(Toast) widget;
-        return new Container(new Label(w.message, TextRole.body, Color(1, 1, 1,
-                0.96f)), Insets(16, 10, 16, 10), Color(0.10f, 0.11f, 0.15f,
-                0.96f), Color(1, 1, 1, 0.2f), 1, 10);
+        const colors = runtime.theme.colors;
+        Widget[] parts;
+        final switch (w.kind)
+        {
+        case ToastKind.neutral:
+            break;
+        case ToastKind.info:
+            parts ~= new IconBox(IconName.info, colors.primary);
+            break;
+        case ToastKind.success:
+            parts ~= new IconBox(IconName.success, colors.success);
+            break;
+        case ToastKind.warning:
+            parts ~= new IconBox(IconName.warning, colors.warning);
+            break;
+        case ToastKind.error:
+            parts ~= new IconBox(IconName.error, colors.error);
+            break;
+        }
+        parts ~= new Label(w.message, TextRole.body, colors.onSurface);
+        const bool hasAction = w.actionLabel.length > 0 && w.onAction !is null;
+        if (hasAction)
+        {
+            auto action = new Button(w.actionLabel, () {
+                auto current = cast(Toast) widget;
+                dismiss();
+                current.onAction();
+            }, ButtonStyle.ghost, "toast-action");
+            action.size = ButtonSize.small;
+            parts ~= action;
+        }
+        return new Surface(new Row(parts, 10, MainAxisAlignment.start,
+                CrossAxisAlignment.center, MainAxisSize.min), hasAction ? Insets(16, 6,
+                8, 6) : Insets(16, 11, 16, 11), runtime.theme.radius, Elevation.medium);
     }
 
     private void dismiss()
@@ -553,7 +646,10 @@ private final class ToastElement : RenderElement
         spec.dismissOnEscape = false;
         spec.focusFirst = false;
         spec.placement = OverlayPlacement.bottomCenter;
-        spec.offsetY = 8;
+        // The runtime already leaves 8 pixels at the edge.
+        spec.offsetY = (cast(Toast) widget).bottomInset - 8;
+        spec.stacked = true;
+        spec.motion = OverlayMotion.rise;
         _handle = runtime.showOverlay(buildContent(), spec);
         auto w = cast(Toast) widget;
         if (w.durationSeconds > 0)
@@ -603,83 +699,10 @@ private final class ToastElement : RenderElement
 // PopupMenu, DropdownButton, ContextMenuRegion
 // ---------------------------------------------------------------------------
 
-/// One item in a popup or context menu.
-struct PopupMenuItem
-{
-    /// Display label.
-    string label;
-    /// Callback invoked when the item is chosen.
-    void delegate() onSelected;
-    /// Disabled items are painted dimmed and ignore clicks.
-    bool enabled = true;
-
-    /// Creates an enabled menu item.
-    this(string label, void delegate() onSelected, bool enabled = true)
-    {
-        this.label = label;
-        this.onSelected = onSelected;
-        this.enabled = enabled;
-    }
-}
-
-private final class MenuHolder
-{
-    OverlayHandle handle;
-}
-
-/// Constructors for popup menus shown through the runtime overlay layer.
+/// Popup menus shown through the runtime overlay layer.
 final class PopupMenu
 {
     @disable this();
-
-    private static Widget buildContent(UiRuntime runtime, PopupMenuItem[] items, MenuHolder holder)
-    {
-        const colors = runtime.theme.colors;
-        auto style = runtime.theme.textStyle(TextRole.label);
-        double itemWidth = 72;
-        foreach (item; items)
-        {
-            const shaped = shapeText(style, item.label, double.infinity);
-            const double width = shaped.width + 32;
-            if (width > itemWidth)
-                itemWidth = width;
-        }
-        Widget[] buttons;
-        foreach (item; items)
-            buttons ~= new SizedBox(buildItem(item, holder), itemWidth, 0);
-        return new Container(new Column(buttons, 4, MainAxisAlignment.start,
-                CrossAxisAlignment.start, MainAxisSize.min), Insets.all(6),
-                colors.surface, colors.outline.withAlpha(0.8f), 1, 10);
-    }
-
-    private static Widget buildItem(PopupMenuItem item, MenuHolder holder)
-    {
-        void delegate() callback = null;
-        if (item.enabled && item.onSelected !is null)
-        {
-            callback = () {
-                if (holder.handle !is null && holder.handle.isOpen)
-                    holder.handle.close();
-                item.onSelected();
-            };
-        }
-        return new Button(item.label, callback, ButtonStyle.secondary);
-    }
-
-    private static OverlaySpec buildSpec(OverlayPlacement placement, Rect anchor,
-            void delegate() onDismiss)
-    {
-        OverlaySpec spec;
-        spec.modal = true;
-        spec.dimBarrier = false;
-        spec.dismissOnBarrier = true;
-        spec.dismissOnEscape = true;
-        spec.placement = placement;
-        spec.anchor = anchor;
-        spec.focusFirst = true;
-        spec.onDismiss = onDismiss;
-        return spec;
-    }
 
     /**
      * Shows a popup menu with its top-left near `position` and returns the
@@ -689,13 +712,8 @@ final class PopupMenu
     static OverlayHandle show(UiRuntime runtime, Vec2 position,
             PopupMenuItem[] items, void delegate() onDismiss = null)
     {
-        assert(runtime !is null, "dgui.overlays: PopupMenu.show requires a runtime");
-        auto holder = new MenuHolder();
-        auto content = buildContent(runtime, items, holder);
-        auto handle = runtime.showOverlay(content, buildSpec(OverlayPlacement.atAnchor,
-                Rect(position.x, position.y, 0, 0), onDismiss));
-        holder.handle = handle;
-        return handle;
+        return showMenu(runtime, items, Rect(position.x, position.y, 0, 0),
+                OverlayPlacement.atAnchor, 0, 0, onDismiss);
     }
 
     /**
@@ -705,12 +723,7 @@ final class PopupMenu
     static OverlayHandle showAt(UiRuntime runtime, Rect anchor, PopupMenuItem[] items,
             OverlayPlacement placement, void delegate() onDismiss = null)
     {
-        assert(runtime !is null, "dgui.overlays: PopupMenu.showAt requires a runtime");
-        auto holder = new MenuHolder();
-        auto content = buildContent(runtime, items, holder);
-        auto handle = runtime.showOverlay(content, buildSpec(placement, anchor, onDismiss));
-        holder.handle = handle;
-        return handle;
+        return showMenu(runtime, items, anchor, placement, 0, 0, onDismiss);
     }
 }
 
@@ -785,7 +798,6 @@ private final class DropdownButtonNode : LayoutNode
 
 private final class DropdownButtonElement : RenderElement
 {
-    private bool _focused;
     private OverlayHandle _handle;
 
     this(DropdownButton widget)
@@ -810,7 +822,7 @@ private final class DropdownButtonElement : RenderElement
             auto w = cast(DropdownButton) widget;
             if (w.onChanged !is null)
                 w.onChanged(option);
-        }, true);
+        }, true, "", IconName.none, option == (cast(DropdownButton) widget).value);
     }
 
     private void openMenu()
@@ -818,22 +830,10 @@ private final class DropdownButtonElement : RenderElement
         auto w = cast(DropdownButton) widget;
         if (w.onChanged is null || (_handle !is null && _handle.isOpen))
             return;
-        auto holder = new MenuHolder();
         PopupMenuItem[] items;
         foreach (option; w.options)
             items ~= makeOption(option);
-        auto content = PopupMenu.buildContent(runtime, items, holder);
-        OverlaySpec spec;
-        spec.modal = true;
-        spec.dimBarrier = false;
-        spec.dismissOnBarrier = true;
-        spec.dismissOnEscape = true;
-        spec.placement = OverlayPlacement.belowAnchor;
-        spec.anchor = bounds;
-        spec.offsetY = 2;
-        spec.focusFirst = true;
-        _handle = runtime.showOverlay(content, spec);
-        holder.handle = _handle;
+        _handle = showMenu(runtime, items, bounds, OverlayPlacement.belowAnchor, 4, bounds.width);
     }
 
     override void update(Widget newWidget)
@@ -854,18 +854,6 @@ private final class DropdownButtonElement : RenderElement
             _handle = null;
         }
         super.unmount();
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -916,30 +904,246 @@ private final class DropdownButtonElement : RenderElement
         const w = cast(DropdownButton) widget;
         const colors = theme.colors;
         const bool enabled = w.onChanged !is null;
+        const bool open = _handle !is null && _handle.isOpen;
         const Rect rect = bounds;
-        const double radius = theme.radius;
-        list.fillRoundedRect(rect, radius, Paint.solid(enabled
+        list.fillRoundedRect(rect, theme.radius, Paint.solid(enabled
                 ? colors.surfaceVariant : colors.surfaceVariant.withAlpha(0.5f)));
-        const Color border = _focused ? colors.primary : (hovered && enabled
-                ? colors.primary.withAlpha(0.7f) : colors.outline);
-        list.strokeRoundedRect(rect, radius, Paint.solid(border), _focused ? 2 : 1);
+        const double hover = enabled ? hoverAmount : 0;
+        if (hover > 0)
+            list.fillRoundedRect(rect, theme.radius,
+                    Paint.solid(colors.hoverTint.withAlpha(colors.hoverTint.a * hover)));
+        list.strokeRoundedRect(rect, theme.radius, Paint.solid(open
+                ? colors.primary : colors.outline), 1);
+        paintFocusRing(list, theme, rect, theme.radius);
+        const Color quiet = enabled ? colors.onSurfaceVariant : colors.disabled;
         if (!node.shaped.empty)
+            list.drawText(node.shaped, Vec2(rect.x + 12,
+                    rect.y + (rect.height - node.shaped.height) / 2),
+                    Paint.solid(enabled && w.value.length > 0 ? colors.onSurface : quiet));
+        drawIcon(list, IconName.chevronDown, Rect(rect.x + rect.width - 28,
+                rect.y + (rect.height - 16) / 2, 16, 16), quiet);
+    }
+}
+
+/**
+ * Search field that lists matching suggestions below while typing. Arrow keys
+ * pick one, Enter or a click accepts it, Escape hides the list.
+ *
+ * Controlled like `TextField`: store the text from `onChanged` and pass it
+ * back as `value`.
+ */
+final class SearchBox : Widget
+{
+    /// Current text.
+    string value;
+    /// Every possible suggestion; those containing `value` are listed.
+    string[] suggestions;
+    /// Called with the new text when the user edits it or accepts a suggestion.
+    void delegate(string) onChanged;
+    /// Called when a suggestion is accepted or Enter is pressed.
+    void delegate(string) onSubmitted;
+    /// Placeholder shown while `value` is empty.
+    string placeholder = "Search";
+    /// Most suggestions listed at once.
+    int maxSuggestions = 8;
+
+    /// Creates a search box.
+    this(string value, string[] suggestions, void delegate(string) onChanged,
+            void delegate(string) onSubmitted = null, string key = "")
+    {
+        assert(onChanged !is null, "dgui.overlays: SearchBox requires onChanged");
+        super(key);
+        this.value = value;
+        this.suggestions = suggestions;
+        this.onChanged = onChanged;
+        this.onSubmitted = onSubmitted;
+    }
+
+    /// Creates the search box element.
+    override Element createElement()
+    {
+        return new SearchBoxElement(this);
+    }
+}
+
+private final class SearchBoxElement : RenderElement
+{
+    private Element _field;
+    private OverlayHandle _handle;
+    // Suggestions listed now, and the highlighted one or -1.
+    private string[] _matches;
+    private int _active = -1;
+    // Text for which the user closed the list; it opens again after an edit.
+    private string _hiddenFor;
+
+    this(SearchBox widget)
+    {
+        super(widget);
+    }
+
+    private Widget fieldWidget()
+    {
+        auto w = cast(SearchBox) widget;
+        auto field = new TextField(w.value, w.placeholder, (string text) {
+            _hiddenFor = null;
+            _active = -1;
+            (cast(SearchBox) widget).onChanged(text);
+        }, "search-field");
+        field.icon = IconName.search;
+        field.clearable = true;
+        field.keyFilter = &filterKey;
+        field.onFocus = (bool focused) {
+            // A press on a suggestion takes the focus before it is accepted.
+            if (focused || _handle is null || !_handle.isOpen || !_handle.contentElement.hovered)
+                syncMenu(focused);
+        };
+        field.onSubmitted = (string text) { submit(text); };
+        return field;
+    }
+
+    /// Handles list navigation before the text field sees the key.
+    private bool filterKey(KeyEvent ev)
+    {
+        if (_handle is null || !_handle.isOpen || _matches.length == 0)
+            return false;
+        const int count = cast(int) _matches.length;
+        switch (ev.key)
         {
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
-            const bool isValue = w.value.length > 0;
-            list.drawText(node.shaped, Vec2(rect.x + 12, textY),
-                    Paint.solid(!enabled ? colors.onSurfaceVariant.withAlpha(0.5f) : (isValue
-                        ? colors.onSurface : colors.onSurfaceVariant)));
+        case Key.down:
+            _active = (_active + 1) % count;
+            break;
+        case Key.up:
+            _active = _active <= 0 ? count - 1 : _active - 1;
+            break;
+        case Key.enter:
+            if (_active < 0)
+                return false;
+            accept(_matches[_active]);
+            return true;
+        default:
+            return false;
         }
-        // Small downward chevron drawn from two rotated bars.
-        const double cx = rect.x + rect.width - 16;
-        const double cy = rect.y + rect.height / 2;
-        list.pushTransform(Mat2D.translation(cx - 3, cy) * Mat2D.rotation(-PI / 4));
-        list.fillRoundedRect(Rect(-1.2, -4, 2.4, 8), 1.2, Paint.solid(colors.onSurfaceVariant));
-        list.popTransform();
-        list.pushTransform(Mat2D.translation(cx + 3, cy) * Mat2D.rotation(PI / 4));
-        list.fillRoundedRect(Rect(-1.2, -4, 2.4, 8), 1.2, Paint.solid(colors.onSurfaceVariant));
-        list.popTransform();
+        _handle.update(menu());
+        return true;
+    }
+
+    /// Reports `text` as final and closes the list.
+    private void submit(string text)
+    {
+        hide(text);
+        auto w = cast(SearchBox) widget;
+        if (w.onSubmitted !is null)
+            w.onSubmitted(text);
+    }
+
+    /// Takes over a suggestion and returns the focus to the field.
+    private void accept(string text)
+    {
+        hide(text);
+        (cast(SearchBox) widget).onChanged(text);
+        runtime.focus.requestFocus(_field);
+        submit(text);
+    }
+
+    /// Closes the list until the text differs from `text`.
+    private void hide(string text)
+    {
+        _hiddenFor = text;
+        _active = -1;
+        if (_handle !is null)
+            _handle.close();
+        _handle = null;
+    }
+
+    /// A function of its own so that each item captures its own `text`.
+    private PopupMenuItem option(string text)
+    {
+        return PopupMenuItem(text, () { accept(text); });
+    }
+
+    private Widget menu()
+    {
+        PopupMenuItem[] items;
+        foreach (match; _matches)
+            items ~= option(match);
+        auto result = new Menu(items, bounds.width);
+        result.activeIndex = _active;
+        return result;
+    }
+
+    /// Opens, updates or closes the list to match the current text.
+    private void syncMenu(bool focused)
+    {
+        auto w = cast(SearchBox) widget;
+        _matches = null;
+        if (focused && w.value.length > 0 && w.value != _hiddenFor)
+            foreach (suggestion; w.suggestions)
+                if (_matches.length < w.maxSuggestions
+                        && suggestion.indexOf(w.value, CaseSensitive.no) >= 0)
+                    _matches ~= suggestion;
+        if (_matches.length == 0)
+        {
+            if (_handle !is null)
+                _handle.close();
+            _handle = null;
+            return;
+        }
+        if (_active >= cast(int) _matches.length)
+            _active = -1;
+        if (_handle !is null && _handle.isOpen)
+        {
+            _handle.update(menu());
+            return;
+        }
+        OverlaySpec spec;
+        spec.modal = false;
+        spec.focusFirst = false;
+        spec.placement = OverlayPlacement.belowAnchor;
+        spec.motion = OverlayMotion.rise;
+        spec.anchor = bounds;
+        spec.offsetY = 4;
+        spec.onDismiss = () { hide((cast(SearchBox) widget).value); };
+        _handle = runtime.showOverlay(menu(), spec);
+    }
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        _field = runtime.mountChild(fieldWidget(), this);
+    }
+
+    override void update(Widget newWidget)
+    {
+        super.update(newWidget);
+        _field = runtime.reconcileChild(_field, fieldWidget(), this);
+        syncMenu(runtime.focus.focused is _field);
+    }
+
+    override void unmount()
+    {
+        if (_handle !is null)
+            _handle.close();
+        _handle = null;
+        if (_field !is null)
+            _field.unmount();
+        _field = null;
+        super.unmount();
+    }
+
+    override Element[] directChildren()
+    {
+        return _field !is null ? [_field] : null;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = _field.buildLayout();
+        return _layoutNode;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        _field.paint(list, theme);
     }
 }
 

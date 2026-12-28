@@ -10,6 +10,27 @@ and this project adheres to
 
 ### Added
 
+- **Widget polish and motion:** ADR 0012.
+  - `ColorScheme.success`/`warning`/`hover`/`pressed`/`focus` and the derived
+    `hoverTint`, `pressedTint`, `focusRing`, `raised`, `thumb`, `disabled`;
+    `Theme.radiusSmall`/`radiusLarge`, `motionFast`/`motion`,
+    `Theme.shadow(Elevation)`; `Color.mix`/`luminance`.
+  - `DisplayList.drawShadow`, `strokePath`, `pushOpacity`/`popOpacity`; images
+    honor the paint's alpha in both backends.
+  - `Transition`, `UiRuntime.transition`, `requestFrameAt`, `reducedMotion`
+    and `focusVisible`; `Platform.reducedMotion` (macOS setting).
+  - `dgui.icons`: 32 vector icons, `drawIcon` and `drawSpinner`.
+  - `dgui.menus`: `Menu`/`MenuRow` with icons, checkmarks, shortcuts,
+    separators, arrow keys and scrolling; used by every menu and dropdown.
+  - `dgui.feedback`: `Spinner`, `Skeleton` and `EmptyState`; `SearchBox` in
+    `dgui.overlays`; `Surface` in `dgui.widgets`.
+  - `Button` size, icon, loading, `ghost` and `danger`; indeterminate
+    `Checkbox` and `ProgressBar`; `TextField` label, icon, clear and reveal
+    buttons and a blinking caret; `TextArea.label`; `Slider.formatValue` and
+    value bubble; `TabStyle.segmented`; `ListTile` icons; `Table` sorting and
+    right-aligned numbers; `ToastKind`, toast action and stacking;
+    `DatePicker.today`; `OverlaySpec.motion`, `margin` and `stacked`.
+
 - **Themes:** eight new `ColorScheme`s (`nord`, `dracula`, `solarizedDark`,
   `solarizedLight`, `gruvbox`, `forest`, `rose`, `highContrast`),
   `themePresets()` for pickers and `Theme.withColors`. The showcase has a theme
@@ -124,6 +145,23 @@ and this project adheres to
   `PaletteSwatches` CustomWidgets, live dark/light theme switching via
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
+
+### Changed (widget polish)
+
+- All built-in widgets share hover, pressed and focus painting. Focus rings
+  show only after keyboard input; text fields always show their focus.
+- Menus contain `MenuRow` widgets instead of `Button`. Dialog actions are
+  aligned right, scrollbars are thin and fade when idle, table rows have
+  dividers and no gap.
+- `Platform` implementations must add `reducedMotion`.
+
+### Fixed (widget polish)
+
+- Drawers leave room for the native window buttons in an `overlay` title bar.
+- Hover and pressed tints were invisible or wrong in some themes.
+- Dropdowns open on the current value; menus support the arrow keys.
+- A text field keeps the caret at the end when its text is replaced.
+- The showcase animation resumes in the direction it was going.
 
 ### Fixed (themes)
 

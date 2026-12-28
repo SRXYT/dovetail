@@ -76,7 +76,7 @@ Esc) to exit.
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
 | `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, pickers, resources, testing, app, animation, image |
+| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, menus, icons, feedback, pickers, resources, testing, app, animation, image |
 | `src/dgui/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
 | `third_party/wgpu-native/` | Vendored wgpu-native headers/licenses (dylib fetched by script) |
 | `scripts/fetch-wgpu.sh`, `scripts/build-stb.sh` | Pinned GPU library fetch + stb_image shim build |

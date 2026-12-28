@@ -495,7 +495,7 @@ final class CairoRenderer : Renderer
             cairo_pattern_set_matrix(pattern, &matrix);
             cairo_set_source(cr, pattern);
             cairo_pattern_destroy(pattern);
-            cairo_paint(cr);
+            cairo_paint_with_alpha(cr, command.paint.color.a);
         }
         cairo_restore(cr);
     }

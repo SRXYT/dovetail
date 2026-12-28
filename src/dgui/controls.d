@@ -8,7 +8,7 @@
  */
 module dgui.controls;
 
-import dgui.animation : AnimationController, Easing;
+import dgui.animation : AnimationController, Easing, lerp, Transition;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerButton,
     PointerEvent, PointerPhase, WheelEvent;
@@ -16,15 +16,17 @@ import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
 import dgui.image : Image;
 import layout = dgui.layout;
 import dgui.layout : Axis, CrossAxisAlignment, LayoutNode, MainAxisAlignment, MainAxisSize;
+import dgui.icons : drawIcon, IconName;
+import dgui.menus : paintFloating;
 import dgui.platform : CursorShape;
 import dgui.reactive : Signal;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : ShapedText, shapeText;
-import dgui.theme : TextRole, Theme;
+import dgui.text : FontWeight, ShapedText, shapeText;
+import dgui.theme : Elevation, TextRole, Theme;
 import dgui.ui : BuildContext, Component, Element, OverlayHandle, RenderElement,
     SemanticRole, UiRuntime, Widget;
-import dgui.widgets : Column, Container, EditSnapshot, Expanded, Label, Padding,
-    Row, ScrollController, showEditContextMenu, SizedBox;
+import dgui.widgets : Align, Alignment, CaretBlink, Column, Container, EditSnapshot, Expanded, Label, Padding,
+    paintInputBox, Row, ScrollController, showEditContextMenu, SingleChildElement, SizedBox;
 import std.format : format;
 import std.math : PI, sin;
 import std.string : indexOf;
@@ -46,6 +48,9 @@ final class Slider : Widget
     double step;
     /// Called with the proposed new value when the user drags or presses keys.
     void delegate(double) onChanged;
+
+    /// Text of the bubble shown while dragging; null uses the plain number.
+    string delegate(double) formatValue;
 
     /// Creates a slider with value bounds and an optional snap step.
     this(double value = 0, double minValue = 0, double maxValue = 1, double step = 0,
@@ -121,8 +126,8 @@ private final class SliderNode : LayoutNode
 
 private final class SliderElement : RenderElement
 {
-    private bool _focused;
     private bool _dragging;
+    private Transition _bubble;
 
     this(Slider widget)
     {
@@ -188,18 +193,6 @@ private final class SliderElement : RenderElement
         emit(w.minValue + fraction * (w.maxValue - w.minValue));
     }
 
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
-    }
-
     override CursorShape cursorAt(Vec2 point) const
     {
         const w = cast(Slider) widget;
@@ -240,6 +233,7 @@ private final class SliderElement : RenderElement
     {
         cast(void) ev;
         _dragging = false;
+        requestPump();
         return true;
     }
 
@@ -298,15 +292,48 @@ private final class SliderElement : RenderElement
             list.fillRoundedRect(Rect(x, y - 2, width * fraction, 4), 2,
                     Paint.solid(enabled ? colors.primary : colors.onSurfaceVariant.withAlpha(0.4f)));
         const double thumbX = x + width * fraction;
-        if (hovered && enabled)
-            list.fillRoundedRect(Rect(thumbX - 12, y - 12, 24, 24), 12,
-                    Paint.solid(colors.primary.withAlpha(0.2f)));
-        list.fillRoundedRect(Rect(thumbX - 8, y - 8, 16, 16), 8,
-                Paint.solid(enabled ? colors.primary : colors.onSurfaceVariant));
-        if (_focused && enabled)
-            list.strokeRoundedRect(Rect(thumbX - 11, y - 11, 22, 22), 11,
-                    Paint.solid(colors.primary), 2);
+        const thumb = Rect(thumbX - 9, y - 9, 18, 18);
+        const double halo = enabled ? (_dragging ? 1 : hoverAmount) : 0;
+        if (halo > 0)
+            list.fillRoundedRect(Rect(thumbX - 14, y - 14, 28, 28), 14,
+                    Paint.solid(colors.primary.withAlpha(0.18f * halo)));
+        paintThumb(list, theme, thumb, enabled);
+        paintFocusRing(list, theme, thumb, 9);
+        const double shown = runtime.transition(_bubble, _dragging ? 1 : 0, theme.motionFast);
+        if (shown > 0)
+        {
+            list.pushOpacity(shown);
+            paintBubble(list, theme, thumbX, thumb.y - 8);
+            list.popOpacity();
+        }
     }
+
+    /// Paints the current value above the thumb, centered on `centerX`.
+    private void paintBubble(ref DisplayList list, Theme theme, double centerX, double bottom)
+    {
+        auto w = cast(Slider) widget;
+        const string text = w.formatValue !is null
+            ? w.formatValue(w.value) : format(w.step >= 1 ? "%.0f" : "%.2f", w.value);
+        const shaped = shapeText(theme.textStyle(TextRole.caption), text, double.infinity);
+        const double width = shaped.width + 16;
+        const double height = shaped.height + 8;
+        const box = Rect(centerX - width / 2, bottom - height, width, height);
+        paintFloating(list, theme, box, theme.radiusSmall);
+        list.drawText(shaped, Vec2(box.x + 8, box.y + 4), Paint.solid(theme.colors.onSurface));
+    }
+}
+
+/// Paints the round thumb shared by sliders and switches.
+private void paintThumb(ref DisplayList list, Theme theme, Rect rect, bool enabled)
+{
+    const colors = theme.colors;
+    const double radius = rect.height / 2;
+    if (enabled)
+    {
+        const shadow = theme.shadow(Elevation.low);
+        list.drawShadow(rect, radius, shadow.blur, shadow.offsetY, shadow.color);
+    }
+    list.fillRoundedRect(rect, radius, Paint.solid(enabled ? colors.thumb : colors.disabled));
 }
 
 // ---------------------------------------------------------------------------
@@ -374,7 +401,7 @@ private final class SwitchNode : LayoutNode
 
 private final class SwitchElement : RenderElement
 {
-    private bool _focused;
+    private Transition _on;
 
     this(Switch widget)
     {
@@ -397,18 +424,6 @@ private final class SwitchElement : RenderElement
         auto w = cast(Switch) widget;
         if (w.onChanged !is null)
             w.onChanged(!w.value);
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -462,28 +477,21 @@ private final class SwitchElement : RenderElement
         const colors = theme.colors;
         const bool enabled = w.onChanged !is null;
         const Rect rect = bounds;
-        const double trackY = rect.y + (rect.height - 24) / 2;
-        const Rect track = Rect(rect.x, trackY, 44, 24);
-        const Color trackColor = w.value ? (enabled ? colors.primary
-                : colors.primary.withAlpha(0.45f)) : colors.surfaceVariant;
-        list.fillRoundedRect(track, 12, Paint.solid(trackColor));
-        if (!w.value)
-            list.strokeRoundedRect(track, 12, Paint.solid(hovered || _focused
-                    ? colors.primary : colors.outline), 1.4);
-        if (_focused)
-            list.strokeRoundedRect(Rect(track.x - 2, track.y - 2, 48, 28), 14,
-                    Paint.solid(colors.primary), 2);
-        const double thumbX = track.x + (w.value ? 23 : 3);
-        const Color thumbColor = w.value ? colors.onPrimary : (enabled
-                ? colors.onSurfaceVariant : colors.onSurfaceVariant.withAlpha(0.5f));
-        list.fillRoundedRect(Rect(thumbX, track.y + 3, 18, 18), 9, Paint.solid(thumbColor));
+        const Rect track = Rect(rect.x, rect.y + (rect.height - 24) / 2, 44, 24);
+        const double on = runtime.transition(_on, w.value ? 1 : 0, theme.motion);
+        // The "off" track needs to stand out behind a near-white thumb.
+        const Color off = colors.surfaceVariant.mix(colors.onSurfaceVariant, 0.35);
+        const Color fill = off.mix(colors.primary, on);
+        list.fillRoundedRect(track, 12, Paint.solid(enabled ? fill
+                : colors.surface.mix(fill, 0.45)));
+        if (enabled)
+            paintHover(list, theme, track, 12);
+        paintThumb(list, theme, Rect(track.x + 3 + 20 * on, track.y + 3, 18, 18), enabled);
+        paintFocusRing(list, theme, track, 12);
         if (!node.shaped.empty)
-        {
-            const double textX = rect.x + 54;
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
-            list.drawText(node.shaped, Vec2(textX, textY), Paint.solid(enabled
-                    ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f)));
-        }
+            list.drawText(node.shaped, Vec2(rect.x + 54,
+                    rect.y + (rect.height - node.shaped.height) / 2),
+                    Paint.solid(enabled ? colors.onSurface : colors.disabled));
     }
 }
 
@@ -555,7 +563,7 @@ private final class RadioNode(T) : LayoutNode
 
 private final class RadioElement(T) : RenderElement
 {
-    private bool _focused;
+    private Transition _dot;
 
     this(Radio!T widget)
     {
@@ -578,18 +586,6 @@ private final class RadioElement(T) : RenderElement
         auto w = cast(Radio!T) widget;
         if (w.onChanged !is null && w.value != w.groupValue)
             w.onChanged(w.value);
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -642,27 +638,25 @@ private final class RadioElement(T) : RenderElement
         const w = cast(Radio!T) widget;
         const colors = theme.colors;
         const bool enabled = w.onChanged !is null;
-        const bool selected = w.value == w.groupValue;
         const Rect rect = bounds;
-        const double cy = rect.y + rect.height / 2;
-        const Rect circle = Rect(rect.x, cy - 10, 20, 20);
-        const Color ringColor = selected ? colors.primary : (hovered || _focused
-                ? colors.primary : colors.outline);
-        list.fillRoundedRect(circle, 10, Paint.solid(colors.surface));
-        list.strokeRoundedRect(circle, 10, Paint.solid(ringColor), selected ? 2 : 1.5);
-        if (selected)
-            list.fillRoundedRect(Rect(circle.x + 5, circle.y + 5, 10, 10), 5,
-                    Paint.solid(enabled ? colors.primary : colors.onSurfaceVariant.withAlpha(0.5f)));
-        if (_focused && enabled)
-            list.strokeRoundedRect(Rect(circle.x - 3, circle.y - 3, 26, 26), 13,
-                    Paint.solid(colors.primary.withAlpha(0.55f)), 2);
+        const Rect circle = Rect(rect.x, rect.y + rect.height / 2 - 10, 20, 20);
+        const double dot = runtime.transition(_dot, w.value == w.groupValue
+                ? 1 : 0, theme.motionFast);
+        const Color accent = enabled ? colors.primary : colors.disabled;
+        const double hover = enabled ? hoverAmount : 0;
+        const Color ring = enabled ? colors.outline.mix(colors.primary,
+                hover) : colors.outline.withAlpha(0.6f);
+        list.fillRoundedRect(circle, 10, Paint.solid(enabled ? colors.surface
+                : colors.surfaceVariant));
+        list.strokeRoundedRect(circle, 10, Paint.solid(ring.mix(accent, dot)), 1.5 + 0.5 * dot);
+        if (dot > 0)
+            list.fillRoundedRect(Rect(circle.x + 10 - 5 * dot,
+                    circle.y + 10 - 5 * dot, 10 * dot, 10 * dot), 5 * dot, Paint.solid(accent));
+        paintFocusRing(list, theme, circle, 10);
         if (!node.shaped.empty)
-        {
-            const double textX = rect.x + 30;
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
-            list.drawText(node.shaped, Vec2(textX, textY), Paint.solid(enabled
-                    ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f)));
-        }
+            list.drawText(node.shaped, Vec2(rect.x + 30,
+                    rect.y + (rect.height - node.shaped.height) / 2),
+                    Paint.solid(enabled ? colors.onSurface : colors.disabled));
     }
 }
 
@@ -821,7 +815,6 @@ private final class ChipNode : LayoutNode
 
 private final class ChipElement : RenderElement
 {
-    private bool _focused;
 
     this(Chip widget)
     {
@@ -837,18 +830,6 @@ private final class ChipElement : RenderElement
     {
         _layoutNode = new ChipNode(this, runtime.theme);
         return _layoutNode;
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -902,12 +883,10 @@ private final class ChipElement : RenderElement
         const Color fill = w.selected ? colors.primary.withAlpha(0.24f) : colors.surfaceVariant;
         const Color border = w.selected ? colors.primary : colors.outline.withAlpha(0.7f);
         list.fillRoundedRect(rect, radius, Paint.solid(fill));
-        if (w.onTap !is null && hovered)
-            list.fillRoundedRect(rect, radius, Paint.solid(Color(1, 1, 1, 0.08f)));
+        if (w.onTap !is null)
+            paintHover(list, theme, rect, radius);
         list.strokeRoundedRect(rect, radius, Paint.solid(border), 1);
-        if (_focused && w.onTap !is null)
-            list.strokeRoundedRect(Rect(rect.x - 2, rect.y - 2, rect.width + 4,
-                    rect.height + 4), radius + 2, Paint.solid(colors.primary), 2);
+        paintFocusRing(list, theme, rect, radius);
         if (!node.shaped.empty)
         {
             const Vec2 origin = Vec2(rect.x + (rect.width - node.shaped.width) / 2,
@@ -1284,7 +1263,7 @@ private final class ImageViewElement : RenderElement
 // ---------------------------------------------------------------------------
 
 /**
- * Draggable scrollbar bound to a {@link ScrollController}. Place it beside a
+ * Thin draggable scrollbar that fades out when idle, bound to a {@link ScrollController}. Place it beside a
  * `ScrollView` or `ListView` that uses the same controller; the scrollable
  * reports its metrics during layout/paint.
  */
@@ -1360,6 +1339,10 @@ private final class ScrollbarElement : RenderElement
 {
     private bool _dragging;
     private double _grabOffset = 0;
+    private double _lastOffset = 0;
+    // Animation time at which the bar starts to fade; shown at first.
+    private double _activeUntil = 1;
+    private Transition _visible;
 
     this(Scrollbar widget)
     {
@@ -1481,6 +1464,7 @@ private final class ScrollbarElement : RenderElement
     {
         cast(void) ev;
         _dragging = false;
+        requestPump();
         return true;
     }
 
@@ -1492,16 +1476,31 @@ private final class ScrollbarElement : RenderElement
         if (rect.width <= 0 || rect.height <= 0)
             return;
         const bool vertical = w.axis == Axis.vertical;
-        const double radius = w.thickness / 2;
-        list.fillRoundedRect(rect, radius, Paint.solid(colors.outline.withAlpha(0.18f)));
         const auto m = geometry();
         if (m.thumbExtent <= 0 || w.controller.maxOffset <= 0)
             return;
-        const Rect thumb = vertical ? Rect(rect.x, m.thumbStart, rect.width, m.thumbExtent) : Rect(m.thumbStart,
-                rect.y, m.thumbExtent, rect.height);
-        const Color color = _dragging ? colors.primary : (hovered
-                ? colors.onSurfaceVariant : colors.outline);
-        list.fillRoundedRect(thumb, radius, Paint.solid(color));
+        const bool active = _dragging || hovered;
+        if (active || w.controller.offset != _lastOffset)
+            _activeUntil = runtime.clock + 1;
+        _lastOffset = w.controller.offset;
+        // With reduced motion there is no fading, so it stays visible.
+        const bool show = runtime.reducedMotion || runtime.clock < _activeUntil;
+        const double visible = runtime.transition(_visible, show ? 1 : 0, theme.motion);
+        if (show && !runtime.reducedMotion)
+            runtime.requestFrameAt(_activeUntil);
+        if (!(visible > 0))
+            return;
+        // Widens from a thin line when the pointer is near.
+        const double full = w.thickness - 2;
+        const double thin = full * (0.6 + 0.4 * (_dragging ? 1 : hoverAmount));
+        const Rect thumb = vertical ? Rect(rect.x + rect.width - thin - 1,
+                m.thumbStart, thin, m.thumbExtent) : Rect(m.thumbStart,
+                rect.y + rect.height - thin - 1, m.thumbExtent, thin);
+        const Color color = colors.onSurfaceVariant.withAlpha(_dragging
+                ? 0.9f : (hovered ? 0.75f : 0.5f));
+        list.pushOpacity(visible);
+        list.fillRoundedRect(thumb, thin / 2, Paint.solid(color));
+        list.popOpacity();
     }
 }
 
@@ -1994,6 +1993,184 @@ final class GridView : Component
 // Table (header + virtualized body)
 // ---------------------------------------------------------------------------
 
+/// One table row: hover tint and a dividing line below its cells.
+private final class TableRow : Widget
+{
+    Widget child;
+
+    this(Widget child)
+    {
+        super("");
+        this.child = child;
+    }
+
+    override Element createElement()
+    {
+        return new TableRowElement(this);
+    }
+}
+
+private final class TableRowElement : SingleChildElement
+{
+    this(TableRow widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget childWidget()
+    {
+        return (cast(TableRow) widget).child;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new layout.Padding(childLayout(), Insets(12, 0, 12, 0));
+        return _layoutNode;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        const rect = bounds;
+        paintHover(list, theme, rect, theme.radiusSmall);
+        super.paint(list, theme);
+        list.fillRect(Rect(rect.x, rect.y + rect.height - 1, rect.width, 1),
+                Paint.solid(theme.colors.outline.withAlpha(0.5f)));
+    }
+}
+
+/// Column title; sortable ones are clickable and show the direction.
+private final class TableHeaderCell : Widget
+{
+    string title;
+    bool numeric;
+    bool sorted;
+    bool ascending;
+    void delegate() onTap;
+
+    this(string title, bool numeric, bool sorted, bool ascending, void delegate() onTap)
+    {
+        super("");
+        this.title = title;
+        this.numeric = numeric;
+        this.sorted = sorted;
+        this.ascending = ascending;
+        this.onTap = onTap;
+    }
+
+    override Element createElement()
+    {
+        return new TableHeaderElement(this);
+    }
+}
+
+private final class TableHeaderNode : LayoutNode
+{
+    private TableHeaderElement _owner;
+    private Theme _theme;
+    ShapedText shaped;
+
+    this(TableHeaderElement owner, Theme theme)
+    {
+        _owner = owner;
+        _theme = theme;
+    }
+
+    @trusted override Size measure(Constraints constraints)
+    {
+        shaped = shapeText(_theme.textStyle(TextRole.caption, FontWeight.semibold),
+                (cast(TableHeaderCell) _owner.widget).title, double.infinity);
+        const double width = constraints.maxWidth != double.infinity
+            ? constraints.maxWidth : shaped.width + 20;
+        const double height = constraints.maxHeight != double.infinity
+            ? constraints.maxHeight : shaped.height + 8;
+        return constraints.constrain(Size(width, height));
+    }
+
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+    }
+}
+
+private final class TableHeaderElement : RenderElement
+{
+    this(TableHeaderCell widget)
+    {
+        super(widget);
+    }
+
+    private TableHeaderCell cell() const
+    {
+        return cast(TableHeaderCell) widget;
+    }
+
+    @property override bool canFocus() const
+    {
+        return cell.onTap !is null;
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return cell.onTap !is null ? SemanticRole.button : SemanticRole.heading;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return cell.title;
+    }
+
+    @property override string semanticValue() const
+    {
+        return cell.sorted ? (cell.ascending ? "ascending" : "descending") : "";
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new TableHeaderNode(this, runtime.theme);
+        return _layoutNode;
+    }
+
+    override CursorShape cursorAt(Vec2 point) const
+    {
+        return canFocus && bounds.contains(point) ? CursorShape.hand : CursorShape.arrow;
+    }
+
+    override bool onPointerDown(PointerEvent ev)
+    {
+        if (!canFocus || ev.button != PointerButton.left)
+            return false;
+        cell.onTap();
+        return true;
+    }
+
+    override bool onKeyDown(KeyEvent ev)
+    {
+        if (!canFocus || ev.action != KeyAction.press || (ev.key != Key.enter && ev.key != Key
+                .space))
+            return false;
+        cell.onTap();
+        return true;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        auto node = cast(TableHeaderNode) _layoutNode;
+        const colors = theme.colors;
+        const rect = bounds;
+        const Color color = cell.sorted || (hovered && canFocus)
+            ? colors.onSurface : colors.onSurfaceVariant;
+        const double textX = cell.numeric ? rect.x + rect.width - node.shaped.width : rect.x;
+        list.drawText(node.shaped, Vec2(textX,
+                rect.y + (rect.height - node.shaped.height) / 2), Paint.solid(color));
+        if (cell.sorted)
+            drawIcon(list, cell.ascending ? IconName.chevronUp : IconName.chevronDown,
+                    Rect(cell.numeric ? textX - 18 : textX + node.shaped.width + 4,
+                        rect.y + (rect.height - 14) / 2, 14, 14), color);
+        paintFocusRing(list, theme, Rect(rect.x, rect.y + 4, rect.width,
+                rect.height - 8), theme.radiusSmall);
+    }
+}
+
 /**
  * Data table with a fixed header row and a virtualized body of cells. Place
  * the table inside a bounded-height parent (for example `Expanded` or a
@@ -2017,6 +2194,14 @@ final class Table : Component
     double cellGap;
     /// Optional external scroll controller for the body.
     ScrollController controller;
+    /// Columns whose title and cells are aligned to the right, for numbers.
+    bool[] numericColumns;
+    /// Column the rows are sorted by, or -1. The caller sorts the data.
+    int sortColumn = -1;
+    /// Whether `sortColumn` runs from small to large.
+    bool sortAscending = true;
+    /// Makes the titles clickable; called with the requested order.
+    void delegate(int column, bool ascending) onSort;
 
     /// Creates a table.
     this(string[] headers, int rowCount, Widget delegate(int row,
@@ -2045,35 +2230,43 @@ final class Table : Component
         return col < columnFlex.length && columnFlex[col] > 0 ? columnFlex[col] : 1;
     }
 
+    private bool isNumeric(int col) const
+    {
+        return col < numericColumns.length && numericColumns[col];
+    }
+
     private Widget cellWidget(int row, int col)
     {
-        if (cellBuilder is null)
-            return new Label("", TextRole.caption);
-        return cellBuilder(row, col);
+        auto cell = cellBuilder(row, col);
+        return isNumeric(col) ? new Align(cell, Alignment.centerRight) : cell;
+    }
+
+    private Widget headerCell(int col)
+    {
+        const bool sorted = col == sortColumn;
+        const bool next = !sorted || !sortAscending;
+        void delegate() tap;
+        if (onSort !is null)
+            tap = () { onSort(col, next); };
+        return new TableHeaderCell(headers[col], isNumeric(col), sorted, sortAscending, tap);
+    }
+
+    private Widget rowOf(Widget delegate(int col) cell)
+    {
+        Widget[] cells;
+        foreach (c; 0 .. cast(int) headers.length)
+            cells ~= new Expanded(cell(c), flexFor(c));
+        return new TableRow(new Row(cells, cellGap, MainAxisAlignment.start,
+                CrossAxisAlignment.center, MainAxisSize.max));
     }
 
     override Widget build(BuildContext context)
     {
-        const theme = context.theme;
-        const colors = theme.colors;
-        Widget[] headerCells;
-        foreach (c, title; headers)
-            headerCells ~= new Expanded(new Label(title, TextRole.label), flexFor(cast(int) c));
-        Widget header = new Container(new Row(headerCells, cellGap, layout.MainAxisAlignment.start,
-                layout.CrossAxisAlignment.center, layout.MainAxisSize.max), Insets(12, 8, 12,
-                8), colors.surfaceVariant, colors.outline.withAlpha(0.7f), 1, 8);
-        Widget body = new ListView(rowCount, (int row) {
-            Widget[] cells;
-            for (int c = 0; c < headers.length; c++)
-                cells ~= new Expanded(cellWidget(row, c), flexFor(c));
-            const Color rowColor = row % 2 == 0 ? colors.surface
-                : colors.surfaceVariant.withAlpha(0.45f);
-            return new Container(new Row(cells, cellGap, layout.MainAxisAlignment.start,
-                layout.CrossAxisAlignment.center, layout.MainAxisSize.max),
-                Insets(12, 6, 12, 6), rowColor, Color(0, 0, 0, 0), 0, 6);
-        }, rowHeight, Axis.vertical, controller, 4);
-        return new Column([header, new SizedBox(0, 6), new Expanded(body)], 0,
-                layout.MainAxisAlignment.start,
+        cast(void) context;
+        Widget header = new SizedBox(rowOf((int col) => headerCell(col)), 0, headerHeight);
+        Widget body = new ListView(rowCount, (int row) => rowOf((int col) => cellWidget(row,
+                col)), rowHeight, Axis.vertical, controller);
+        return new Column([header, new Expanded(body)], 0, layout.MainAxisAlignment.start,
                 layout.CrossAxisAlignment.stretch, layout.MainAxisSize.max);
     }
 }
@@ -2235,6 +2428,8 @@ private final class SplitPaneElement : RenderElement
     private Element _second;
     private double _ratio = 0.5;
     private bool _dragging;
+    private bool _overHandle;
+    private Transition _grip;
     private SplitPaneNode _splitNode;
     package(dgui) Rect _handleRect = Rect(0, 0, 0, 0);
     package(dgui) double _usableMain = 0;
@@ -2351,7 +2546,15 @@ private final class SplitPaneElement : RenderElement
     override void onHoverChanged(bool hovered)
     {
         cast(void) hovered;
-        requestPump();
+        _overHandle = false;
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        const bool over = _handleRect.contains(point);
+        const bool changed = over != _overHandle;
+        _overHandle = over;
+        return changed;
     }
 
     private void updateFromPointer(Vec2 position)
@@ -2404,6 +2607,7 @@ private final class SplitPaneElement : RenderElement
     {
         cast(void) ev;
         _dragging = false;
+        requestPump();
         return true;
     }
 
@@ -2453,23 +2657,21 @@ private final class SplitPaneElement : RenderElement
         if (_handleRect.width <= 0 || _handleRect.height <= 0)
             return;
         const colors = theme.colors;
-        const bool active = _dragging || hovered;
-        const Color color = _dragging ? colors.primary : (active
-                ? colors.outline : colors.outline.withAlpha(0.55f));
+        const double active = _dragging ? 1 : runtime.transition(_grip,
+                _overHandle ? 1 : 0, theme.motionFast);
+        const Color color = colors.outline.mix(colors.primary, active);
         const Rect rect = _handleRect;
         const bool horizontal = rect.width <= rect.height;
-        if (horizontal)
-        {
-            const double cx = rect.x + rect.width / 2;
-            list.fillRoundedRect(Rect(cx - 1.5, rect.y + rect.height / 2 - 16, 3,
-                    32), 1.5, Paint.solid(color));
-        }
-        else
-        {
-            const double cy = rect.y + rect.height / 2;
-            list.fillRoundedRect(Rect(rect.x + rect.width / 2 - 16, cy - 1.5, 32,
-                    3), 1.5, Paint.solid(color));
-        }
+        const double cx = rect.x + rect.width / 2;
+        const double cy = rect.y + rect.height / 2;
+        // A line along the whole edge with a grip in the middle.
+        const line = horizontal ? Rect(cx - 0.5, rect.y, 1, rect.height) : Rect(rect.x,
+                cy - 0.5, rect.width, 1);
+        const grip = horizontal ? Rect(cx - 2.5, cy - 18, 5, 36) : Rect(cx - 18, cy - 2.5, 36, 5);
+        list.fillRect(line, Paint.solid(color));
+        list.fillRoundedRect(grip, 2.5,
+                Paint.solid(colors.onSurfaceVariant.mix(colors.primary, active)));
+        paintFocusRing(list, theme, grip, 2.5);
     }
 }
 
@@ -2477,7 +2679,16 @@ private final class SplitPaneElement : RenderElement
 // TabBar & PageView
 // ---------------------------------------------------------------------------
 
-/// Horizontal tab strip with selection underline and keyboard navigation.
+/// Visual variants for {@link TabBar}.
+enum TabStyle
+{
+    /// Text tabs with a sliding line below the selected one.
+    underline,
+    /// Tabs share a rounded track; the selected one is raised.
+    segmented,
+}
+
+/// Horizontal tab strip with a sliding selection and keyboard navigation.
 final class TabBar : Widget
 {
     /// Tab labels.
@@ -2486,14 +2697,18 @@ final class TabBar : Widget
     int selectedIndex;
     /// Called with the proposed new index when the user selects a tab.
     void delegate(int) onSelected;
+    /// Visual style variant.
+    TabStyle style;
 
     /// Creates a tab bar.
-    this(string[] tabs, int selectedIndex = 0, void delegate(int) onSelected = null, string key = "")
+    this(string[] tabs, int selectedIndex = 0, void delegate(int) onSelected = null,
+            string key = "", TabStyle style = TabStyle.underline)
     {
         super(key);
         this.tabs = tabs.dup;
         this.selectedIndex = selectedIndex;
         this.onSelected = onSelected;
+        this.style = style;
     }
 
     /// Creates the tab bar element.
@@ -2526,7 +2741,8 @@ private final class TabBarNode : LayoutNode
         double labelHeight = 0;
         foreach (i, title; w.tabs)
         {
-            shaped[i] = shapeText(_theme.textStyle(TextRole.label), title, double.infinity);
+            shaped[i] = shapeText(_theme.textStyle(TextRole.label,
+                    FontWeight.medium), title, double.infinity);
             naturalWidths[i] = shaped[i].width + 32;
             total += naturalWidths[i];
             if (shaped[i].height > labelHeight)
@@ -2534,8 +2750,8 @@ private final class TabBarNode : LayoutNode
         }
         const double height = labelHeight + 20 > _theme.controlHeight
             ? labelHeight + 20 : _theme.controlHeight;
-        const double width = constraints.maxWidth != double.infinity ? constraints.maxWidth : total;
-        return constraints.constrain(Size(width, height));
+        const bool fill = w.style == TabStyle.underline && constraints.maxWidth != double.infinity;
+        return constraints.constrain(Size(fill ? constraints.maxWidth : total, height));
     }
 
     override void arrange(Rect rect)
@@ -2568,8 +2784,8 @@ private final class TabBarNode : LayoutNode
 
 private final class TabBarElement : RenderElement
 {
-    private bool _focused;
     private int _hoverIndex = -1;
+    private Transition _position;
 
     this(TabBar widget)
     {
@@ -2598,17 +2814,32 @@ private final class TabBarElement : RenderElement
         return -1;
     }
 
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
     override void onHoverChanged(bool hovered)
     {
         if (!hovered)
             _hoverIndex = -1;
-        requestPump();
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        const int index = indexAt(point);
+        const bool changed = index != _hoverIndex;
+        _hoverIndex = index;
+        return changed;
+    }
+
+    /// Rectangle of the selection, between two tabs while it slides.
+    private Rect selectionRect(Rect[] tabs, int selected)
+    {
+        const double position = runtime.transition(_position, selected, runtime.theme.motion);
+        size_t from = cast(size_t) position;
+        if (from + 1 > tabs.length)
+            from = selected;
+        const size_t to = from + 1 < tabs.length ? from + 1 : from;
+        const double t = position - from;
+        const a = tabs[from];
+        const b = tabs[to];
+        return Rect(lerp(a.x, b.x, t), a.y, lerp(a.width, b.width, t), a.height);
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -2697,35 +2928,48 @@ private final class TabBarElement : RenderElement
     override void paint(ref DisplayList list, Theme theme)
     {
         auto node = cast(TabBarNode) _layoutNode;
-        if (node is null)
+        if (node is null || node.tabRects.length == 0)
             return;
         auto w = cast(TabBar) widget;
         const colors = theme.colors;
         const Rect rect = bounds;
-        list.fillRect(Rect(rect.x, rect.y + rect.height - 1, rect.width, 1),
-                Paint.solid(colors.outline.withAlpha(0.6f)));
+        const bool segmented = w.style == TabStyle.segmented;
+        const bool valid = w.selectedIndex >= 0 && w.selectedIndex < cast(int) w.tabs.length;
+        const selection = valid ? selectionRect(node.tabRects, w.selectedIndex) : Rect.init;
+        if (segmented)
+        {
+            list.fillRoundedRect(rect, theme.radius, Paint.solid(colors.surfaceVariant));
+            if (valid)
+            {
+                const raised = Rect(selection.x + 3, selection.y + 3,
+                        selection.width - 6, selection.height - 6);
+                const shadow = theme.shadow(Elevation.low);
+                const double radius = theme.radius > 3 ? theme.radius - 3 : theme.radius;
+                list.drawShadow(raised, radius, shadow.blur, shadow.offsetY, shadow.color);
+                list.fillRoundedRect(raised, radius,
+                        Paint.solid(colors.surface.mix(colors.onSurface, colors.isDark ? 0.16 : 0)));
+            }
+        }
+        else
+            list.fillRect(Rect(rect.x, rect.y + rect.height - 1, rect.width, 1),
+                    Paint.solid(colors.outline.withAlpha(0.6f)));
         foreach (i, tabRect; node.tabRects)
         {
             const bool selected = cast(int) i == w.selectedIndex;
-            if (selected)
-                list.fillRoundedRect(Rect(tabRect.x, tabRect.y, tabRect.width,
-                        tabRect.height), 8, Paint.solid(colors.primary.withAlpha(0.12f)));
+            const bool lit = selected || (cast(int) i == _hoverIndex && w.onSelected !is null);
             if (!node.shaped[i].empty)
-            {
-                const Vec2 origin = Vec2(tabRect.x + (tabRect.width - node.shaped[i].width) / 2,
-                        tabRect.y + (tabRect.height - node.shaped[i].height) / 2);
-                list.drawText(node.shaped[i], origin, Paint.solid(selected
-                        ? colors.primary : colors.onSurfaceVariant));
-            }
+                list.drawText(node.shaped[i],
+                        Vec2(tabRect.x + (tabRect.width - node.shaped[i].width) / 2,
+                            tabRect.y + (tabRect.height - node.shaped[i].height) / 2),
+                        Paint.solid(lit ? colors.onSurface : colors.onSurfaceVariant));
             if (selected)
-                list.fillRoundedRect(Rect(tabRect.x + 10,
-                        tabRect.y + tabRect.height - 3, tabRect.width - 20, 3),
-                        1.5, Paint.solid(colors.primary));
-            if (_focused && selected && w.onSelected !is null)
-                list.strokeRoundedRect(Rect(tabRect.x + 2, tabRect.y + 2,
-                        tabRect.width - 4, tabRect.height - 4), 8,
-                        Paint.solid(colors.primary.withAlpha(0.55f)), 1.5);
+                paintFocusRing(list, theme, Rect(tabRect.x + 4, tabRect.y + 6,
+                        tabRect.width - 8, tabRect.height - 12), theme.radiusSmall);
         }
+        if (!segmented && valid)
+            list.fillRoundedRect(Rect(selection.x + 12,
+                    selection.y + selection.height - 3, selection.width - 24, 3),
+                    1.5, Paint.solid(colors.primary));
     }
 }
 
@@ -2980,6 +3224,7 @@ private final class PageViewElement : RenderElement
     {
         cast(void) ev;
         _dragging = false;
+        requestPump();
         return true;
     }
 
@@ -3374,6 +3619,8 @@ final class TextArea : Widget
     string delegate(string) validator;
     /// Optional transform applied to proposed text before `onChanged`.
     string delegate(string) formatter;
+    /// Optional caption above the box.
+    string label;
 
     /// Creates a text area.
     this(string value = "", string placeholder = "", void delegate(string) onChanged = null,
@@ -3645,9 +3892,11 @@ private final class TextAreaNode : LayoutNode
     TextVisualLine[] visualLines;
     string error = "";
     ShapedText helperShaped;
-    double lineHeight;
-    double boxHeight;
-    double captionHeight;
+    ShapedText label;
+    double lineHeight = 0;
+    double boxHeight = 0;
+    double boxTop = 0;
+    double captionHeight = 0;
 
     this(TextAreaElement owner, Theme theme)
     {
@@ -3679,7 +3928,14 @@ private final class TextAreaNode : LayoutNode
         const double content = cast(double) visualLines.length * lineHeight + 24;
         boxHeight = content < w.minHeight ? w.minHeight : (content > w.maxHeight
                 ? w.maxHeight : content);
-        return constraints.constrain(Size(width, boxHeight + captionHeight));
+        boxTop = 0;
+        label = ShapedText.init;
+        if (w.label.length > 0)
+        {
+            label = shapeText(_theme.textStyle(TextRole.label, FontWeight.medium), w.label, width);
+            boxTop = label.height + 6;
+        }
+        return constraints.constrain(Size(width, boxTop + boxHeight + captionHeight));
     }
 
     override void arrange(Rect rect)
@@ -3694,6 +3950,7 @@ private final class TextAreaElement : RenderElement
     private size_t _anchor;
     private bool _focused;
     private bool _dragging;
+    private CaretBlink _blink;
     private double _scroll = 0;
     private string _text = "";
     private EditSnapshot[] _undo;
@@ -3714,6 +3971,11 @@ private final class TextAreaElement : RenderElement
     @property override SemanticRole semanticRole() const
     {
         return SemanticRole.textArea;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return (cast(TextArea) widget).label;
     }
 
     @property override string semanticValue() const
@@ -3946,12 +4208,6 @@ private final class TextAreaElement : RenderElement
         requestPump();
     }
 
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
-    }
-
     override CursorShape cursorAt(Vec2 point) const
     {
         return bounds.contains(point) ? CursorShape.text : CursorShape.arrow;
@@ -3963,7 +4219,7 @@ private final class TextAreaElement : RenderElement
         if (node is null)
             return;
         const double padY = 10;
-        const double localY = position.y - (bounds.y + padY) + _scroll;
+        const double localY = position.y - (bounds.y + node.boxTop + padY) + _scroll;
         const double viewWidth = bounds.width - 24 > 1 ? bounds.width - 24 : 1;
         const auto lines = taVisualLines(_text, runtime.theme, viewWidth);
         ptrdiff_t lineIndex = node.lineHeight > 0 ? cast(ptrdiff_t)(localY / node.lineHeight) : 0;
@@ -4041,6 +4297,7 @@ private final class TextAreaElement : RenderElement
     {
         cast(void) ev;
         _dragging = false;
+        requestPump();
         return true;
     }
 
@@ -4235,14 +4492,11 @@ private final class TextAreaElement : RenderElement
         auto w = cast(TextArea) widget;
         const colors = theme.colors;
         const Rect rect = bounds;
-        const Rect boxRect = Rect(rect.x, rect.y, rect.width, node.boxHeight);
-        const double radius = theme.radius;
+        const Rect boxRect = Rect(rect.x, rect.y + node.boxTop, rect.width, node.boxHeight);
         const bool hasError = node.error.length > 0;
-        const Color borderColor = hasError ? colors.error : (_focused
-                ? colors.primary : colors.outline);
-        list.fillRoundedRect(boxRect, radius, Paint.solid(w.readOnly
-                ? colors.surfaceVariant : colors.surface));
-        list.strokeRoundedRect(boxRect, radius, Paint.solid(borderColor), _focused ? 2.0 : 1.0);
+        if (!node.label.empty)
+            list.drawText(node.label, Vec2(rect.x, rect.y), Paint.solid(colors.onSurface));
+        paintInputBox(list, theme, boxRect, w.readOnly, hasError, _focused, hoverAmount);
         const double padX = 12;
         const double padY = 10;
         const Rect inner = Rect(boxRect.x + padX, boxRect.y + padY,
@@ -4262,7 +4516,7 @@ private final class TextAreaElement : RenderElement
         }
         else
         {
-            if (hasSelection())
+            if (_focused && hasSelection())
             {
                 size_t selStart, selEnd;
                 selectionRange(selStart, selEnd);
@@ -4290,7 +4544,7 @@ private final class TextAreaElement : RenderElement
                             Paint.solid(colors.onSurface));
             }
         }
-        if (_focused)
+        if (_focused && _blink.visible(runtime, _cursor, _text.length))
         {
             const size_t lineIndex = taVisualLineIndex(lines, _cursor);
             const auto line = lines[lineIndex];
@@ -4452,35 +4706,6 @@ private final class SemanticsElement : RenderElement
 // Icon, ListTile, ExpansionTile, SpinBox
 // ---------------------------------------------------------------------------
 
-/// Built-in vector icons drawn with display-list primitives.
-enum IconName
-{
-    /// Close / dismiss cross.
-    close,
-    /// Check mark.
-    check,
-    /// Plus sign.
-    add,
-    /// Minus sign.
-    remove,
-    /// Three-line menu.
-    menu,
-    /// Magnifier.
-    search,
-    /// Downward chevron.
-    chevronDown,
-    /// Rightward chevron.
-    chevronRight,
-    /// Information circle.
-    info,
-    /// Warning circle.
-    warning,
-    /// Folder.
-    folder,
-    /// Document.
-    file,
-}
-
 /// Theme-colored vector icon.
 final class Icon : Widget
 {
@@ -4508,6 +4733,26 @@ final class Icon : Widget
     }
 }
 
+private final class IconLayoutNode : LayoutNode
+{
+    private double _size;
+
+    this(double size)
+    {
+        _size = size;
+    }
+
+    override Size measure(Constraints constraints)
+    {
+        return constraints.constrain(Size(_size, _size));
+    }
+
+    override void arrange(Rect rect)
+    {
+        setBounds(rect);
+    }
+}
+
 private final class IconElement : RenderElement
 {
     this(Icon widget)
@@ -4517,117 +4762,31 @@ private final class IconElement : RenderElement
 
     override LayoutNode buildLayout()
     {
-        _layoutNode = new IconLayoutNode(cast(Icon) widget);
+        _layoutNode = new IconLayoutNode((cast(Icon) widget).size);
         return _layoutNode;
-    }
-
-    private void bar(ref DisplayList list, double cx, double cy, double angle,
-            double length, double thickness, Color color)
-    {
-        list.pushTransform(Mat2D.translation(cx, cy) * Mat2D.rotation(angle));
-        list.fillRoundedRect(Rect(-thickness / 2, -length / 2, thickness,
-                length), thickness / 2, Paint.solid(color));
-        list.popTransform();
     }
 
     override void paint(ref DisplayList list, Theme theme)
     {
         const w = cast(Icon) widget;
-        const Color color = w.color.a > 0 ? w.color : theme.colors.onSurface;
-        const Rect rect = bounds;
-        const double cx = rect.x + rect.width / 2;
-        const double cy = rect.y + rect.height / 2;
-        const double s = rect.width < rect.height ? rect.width : rect.height;
-        const double unit = s / 20.0;
-        final switch (w.icon)
-        {
-        case IconName.close:
-            bar(list, cx, cy, PI / 4, 14 * unit, 2.2 * unit, color);
-            bar(list, cx, cy, -PI / 4, 14 * unit, 2.2 * unit, color);
-            break;
-        case IconName.check:
-            bar(list, cx - 2.5 * unit, cy + 3.5 * unit, -PI / 4, 7 * unit, 2.2 * unit, color);
-            bar(list, cx + 3 * unit, cy, PI / 4, 12 * unit, 2.2 * unit, color);
-            break;
-        case IconName.add:
-            bar(list, cx, cy, 0, 13 * unit, 2.2 * unit, color);
-            bar(list, cx, cy, PI / 2, 13 * unit, 2.2 * unit, color);
-            break;
-        case IconName.remove:
-            bar(list, cx, cy, 0, 13 * unit, 2.2 * unit, color);
-            break;
-        case IconName.menu:
-            bar(list, cx, cy - 5 * unit, PI / 2, 12 * unit, 2 * unit, color);
-            bar(list, cx, cy, PI / 2, 12 * unit, 2 * unit, color);
-            bar(list, cx, cy + 5 * unit, PI / 2, 12 * unit, 2 * unit, color);
-            break;
-        case IconName.search:
-            list.strokeRoundedRect(Rect(cx - 8 * unit,
-                    cy - 8 * unit, 12 * unit, 12 * unit), 6 * unit, Paint.solid(color), 2 * unit);
-            bar(list, cx + 4 * unit, cy + 4 * unit, -PI / 4, 6 * unit, 2.2 * unit, color);
-            break;
-        case IconName.chevronDown:
-            bar(list, cx - 3 * unit, cy - 1 * unit, -PI / 4, 7 * unit, 2 * unit, color);
-            bar(list, cx + 3 * unit, cy - 1 * unit, PI / 4, 7 * unit, 2 * unit, color);
-            break;
-        case IconName.chevronRight:
-            bar(list, cx - 1 * unit, cy - 3 * unit, PI / 4,
-                    7 * unit, 2 * unit, color);
-            bar(list, cx - 1 * unit, cy + 3 * unit, -PI / 4, 7 * unit, 2 * unit, color);
-            break;
-        case IconName.info:
-        case IconName.warning:
-            list.strokeRoundedRect(Rect(cx - 8 * unit, cy - 8 * unit, 16 * unit,
-                    16 * unit), 8 * unit, Paint.solid(color), 1.8 * unit);
-            list.fillRoundedRect(Rect(cx - 1 * unit, cy - 4 * unit, 2 * unit,
-                    6 * unit), 1 * unit, Paint.solid(color));
-            list.fillRoundedRect(Rect(cx - 1.2 * unit, cy + 3.5 * unit, 2.4 * unit,
-                    2.4 * unit), 1.2 * unit, Paint.solid(color));
-            break;
-        case IconName.folder:
-            list.fillRoundedRect(Rect(cx - 8 * unit,
-                    cy - 6 * unit, 16 * unit, 12 * unit), 2.5 * unit, Paint.solid(color));
-            list.fillRoundedRect(Rect(cx - 8 * unit, cy - 8 * unit, 7 * unit,
-                    4 * unit), 1.5 * unit, Paint.solid(color));
-            break;
-        case IconName.file:
-            list.strokeRoundedRect(Rect(cx - 6 * unit,
-                    cy - 8 * unit, 12 * unit, 16 * unit), 2 * unit, Paint.solid(color), 1.8 * unit);
-            bar(list, cx, cy - 2 * unit, PI / 2, 7 * unit, 1.5 * unit, color);
-            bar(list, cx, cy + 2 * unit, PI / 2, 7 * unit, 1.5 * unit, color);
-            break;
-        }
+        drawIcon(list, w.icon, bounds, w.color.a > 0 ? w.color : theme.colors.onSurface);
     }
 }
 
-private final class IconLayoutNode : LayoutNode
-{
-    private Icon _widget;
-
-    this(Icon widget)
-    {
-        _widget = widget;
-    }
-
-    override Size measure(Constraints constraints)
-    {
-        return constraints.constrain(Size(_widget.size, _widget.size));
-    }
-
-    override void arrange(Rect rect)
-    {
-        setBounds(rect);
-    }
-}
-
-/// Selectable single-line/two-line list row with optional leading/trailing text.
+/// Selectable one or two line list row with optional icons and texts at its ends.
 final class ListTile : Widget
 {
     /// Primary text.
     string title;
     /// Optional secondary caption.
     string subtitle;
-    /// Optional leading glyph text (for example an icon character).
+    /// Optional icon at the start.
+    IconName icon;
+    /// Optional icon at the end.
+    IconName trailingIcon;
+    /// Quarter turns of `trailingIcon`; changes are animated.
+    double trailingTurns = 0;
+    /// Optional short leading text.
     string leading;
     /// Optional trailing text.
     string trailing;
@@ -4683,14 +4842,16 @@ private final class ListTileNode : LayoutNode
                 w.leading, double.infinity) : ShapedText.init;
         trailingShaped = w.trailing.length > 0 ? shapeText(_theme.textStyle(TextRole.caption),
                 w.trailing, double.infinity) : ShapedText.init;
+        const double iconSpace = (w.icon != IconName.none ? 32 : 0) + (
+                w.trailingIcon != IconName.none ? 28 : 0);
         contentHeight = titleShaped.height + (subtitleShaped.empty ? 0 : subtitleShaped.height + 2);
-        double width = 24;
+        double width = 24 + iconSpace;
         if (!leadingShaped.empty)
             width += leadingShaped.width + 12;
         width += titleShaped.width;
         if (subtitleShaped.width > titleShaped.width)
-            width = 24 + (leadingShaped.empty ? 0 : leadingShaped.width + 12) + subtitleShaped
-                .width;
+            width = 24 + iconSpace + (leadingShaped.empty
+                    ? 0 : leadingShaped.width + 12) + subtitleShaped.width;
         if (!trailingShaped.empty)
             width += trailingShaped.width + 12;
         double height = contentHeight + 20;
@@ -4707,7 +4868,7 @@ private final class ListTileNode : LayoutNode
 
 private final class ListTileElement : RenderElement
 {
-    private bool _focused;
+    private Transition _turns;
 
     this(ListTile widget)
     {
@@ -4723,18 +4884,6 @@ private final class ListTileElement : RenderElement
     {
         _layoutNode = new ListTileNode(this, runtime.theme);
         return _layoutNode;
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -4779,16 +4928,20 @@ private final class ListTileElement : RenderElement
         const w = cast(ListTile) widget;
         const colors = theme.colors;
         const Rect rect = bounds;
-        Color background = Color(0, 0, 0, 0);
         if (w.selected)
-            background = colors.primary.withAlpha(0.16f);
-        else if (w.onTap !is null && hovered)
-            background = colors.surfaceVariant.withAlpha(0.6f);
-        if (background.a > 0)
-            list.fillRoundedRect(rect, theme.radius, Paint.solid(background));
-        if (_focused && w.onTap !is null)
-            list.strokeRoundedRect(rect, theme.radius, Paint.solid(colors.primary), 2);
+            list.fillRoundedRect(rect, theme.radius, Paint.solid(colors.primary.withAlpha(0.16f)));
+        else if (w.onTap !is null)
+            paintHover(list, theme, rect, theme.radius);
+        paintFocusRing(list, theme, Rect(rect.x + 3, rect.y + 3, rect.width - 6,
+                rect.height - 6), theme.radius > 3 ? theme.radius - 3 : 0);
         double x = rect.x + 12;
+        double right = rect.x + rect.width - 12;
+        if (w.icon != IconName.none)
+        {
+            drawIcon(list, w.icon, Rect(x, rect.y + (rect.height - 20) / 2, 20,
+                    20), w.selected ? colors.primary : colors.onSurfaceVariant);
+            x += 32;
+        }
         if (!node.leadingShaped.empty)
         {
             list.drawText(node.leadingShaped, Vec2(x,
@@ -4801,10 +4954,18 @@ private final class ListTileElement : RenderElement
         if (!node.subtitleShaped.empty)
             list.drawText(node.subtitleShaped, Vec2(x,
                     contentTop + node.titleShaped.height + 2), Paint.solid(colors.onSurfaceVariant));
+        if (w.trailingIcon != IconName.none)
+        {
+            const double turns = runtime.transition(_turns, w.trailingTurns, theme.motion);
+            list.pushTransform(Mat2D.translation(right - 9,
+                    rect.y + rect.height / 2) * Mat2D.rotation(turns * PI / 2));
+            drawIcon(list, w.trailingIcon, Rect(-9, -9, 18, 18), colors.onSurfaceVariant);
+            list.popTransform();
+            right -= 28;
+        }
         if (!node.trailingShaped.empty)
-            list.drawText(node.trailingShaped,
-                    Vec2(rect.x + rect.width - 12 - node.trailingShaped.width,
-                        rect.y + (rect.height - node.trailingShaped.height) / 2),
+            list.drawText(node.trailingShaped, Vec2(right - node.trailingShaped.width,
+                    rect.y + (rect.height - node.trailingShaped.height) / 2),
                     Paint.solid(colors.onSurfaceVariant));
     }
 }
@@ -4844,10 +5005,10 @@ final class ExpansionTile : Component
             const bool next = !expanded;
             toggle = () { onChanged(next); };
         }
-        Widget[] items = [
-            new ListTile(title, subtitle, "", expanded ? "-" : "+", false,
-                    toggle, "expansion-header")
-        ];
+        auto header = new ListTile(title, subtitle, "", "", false, toggle, "expansion-header");
+        header.trailingIcon = IconName.chevronRight;
+        header.trailingTurns = expanded ? 1 : 0;
+        Widget[] items = [header];
         if (expanded)
             items ~= new Padding(child, Insets(12, 4, 12, 10));
         return new Column(items, 0, MainAxisAlignment.start,
@@ -4917,8 +5078,9 @@ private final class SpinBoxNode : LayoutNode
 
 private final class SpinBoxElement : RenderElement
 {
-    private bool _focused;
     private double _value = 0;
+    // Button under the pointer: -1 for minus, 1 for plus, 0 for neither.
+    private int _hoverSide;
 
     this(SpinBox widget)
     {
@@ -4970,18 +5132,6 @@ private final class SpinBoxElement : RenderElement
         _value = next;
         if (w.onChanged !is null)
             w.onChanged(next);
-        requestPump();
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
         requestPump();
     }
 
@@ -5047,27 +5197,42 @@ private final class SpinBoxElement : RenderElement
         const colors = theme.colors;
         const Rect rect = bounds;
         const bool enabled = w.onChanged !is null;
-        const double radius = theme.radius;
-        list.fillRoundedRect(rect, radius, Paint.solid(enabled
+        list.fillRoundedRect(rect, theme.radius, Paint.solid(enabled
                 ? colors.surfaceVariant : colors.surfaceVariant.withAlpha(0.5f)));
-        list.strokeRoundedRect(rect, radius, Paint.solid(_focused ? colors.primary
-                : (hovered && enabled ? colors.primary.withAlpha(0.7f) : colors.outline)),
-                _focused ? 2 : 1);
-        const double box = w.decimals > 0 ? 58 : 44;
-        void centered(string text, Rect r, Color color)
-        {
-            auto style = theme.textStyle(TextRole.label);
-            const shaped = shapeText(style, text, double.infinity);
-            list.drawText(shaped, Vec2(r.x + (r.width - shaped.width) / 2,
-                    r.y + (r.height - shaped.height) / 2), Paint.solid(color));
-        }
+        list.strokeRoundedRect(rect, theme.radius, Paint.solid(colors.outline), 1);
+        paintFocusRing(list, theme, rect, theme.radius);
+        paintStep(list, theme, -1, enabled && _value > w.minValue);
+        paintStep(list, theme, 1, enabled && _value < w.maxValue);
+        const shaped = shapeText(theme.textStyle(TextRole.label),
+                format("%.*f", w.decimals, _value), double.infinity);
+        list.drawText(shaped, Vec2(rect.x + (rect.width - shaped.width) / 2,
+                rect.y + (rect.height - shaped.height) / 2),
+                Paint.solid(enabled ? colors.onSurface : colors.disabled));
+    }
 
-        centered("-", Rect(rect.x, rect.y, 34, rect.height), enabled
-                ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f));
-        centered("+", Rect(rect.x + rect.width - 34, rect.y, 34, rect.height),
-                enabled ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f));
-        centered(format("%.*f", w.decimals, _value), Rect(rect.x + 34, rect.y,
-                rect.width - 68, rect.height), colors.onSurface);
-        cast(void) box;
+    /// Paints the minus (`side` -1) or plus (`side` 1) button.
+    private void paintStep(ref DisplayList list, Theme theme, int side, bool enabled)
+    {
+        const zone = Rect(side < 0 ? bounds.x + 3 : bounds.x + bounds.width - 33,
+                bounds.y + 3, 30, bounds.height - 6);
+        if (enabled && _hoverSide == side)
+            list.fillRoundedRect(zone, theme.radiusSmall, Paint.solid(theme.colors.hoverTint));
+        drawIcon(list, side < 0 ? IconName.remove : IconName.add, Rect(zone.x + 7,
+                zone.y + (zone.height - 16) / 2, 16, 16), enabled
+                ? theme.colors.onSurface : theme.colors.disabled);
+    }
+
+    override void onHoverChanged(bool hovered)
+    {
+        cast(void) hovered;
+        _hoverSide = 0;
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        const int side = onDecrement(point) ? -1 : (onIncrement(point) ? 1 : 0);
+        const bool changed = side != _hoverSide;
+        _hoverSide = side;
+        return changed;
     }
 }

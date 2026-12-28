@@ -11,20 +11,23 @@
  */
 module dgui.widgets;
 
-import dgui.animation : AnimationController, Easing;
+import dgui.animation : AnimationController, Easing, Transition;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
     PointerButton, PointerPhase, WheelEvent;
-import dgui.geometry : Constraints, Insets, Mat2D, Rect, Size, Vec2;
+import dgui.geometry : Constraints, Insets, Rect, Size, Vec2;
+import dgui.icons : drawIcon, drawSpinner, IconName;
+import dgui.menus : paintFloating, PopupMenuItem, showMenu;
 import dgui.platform : CursorShape;
 import dgui.reactive : Subscription;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : FontStyle, FontWeight, ShapedText, shapeText;
-import dgui.theme : TextRole, Theme;
+import dgui.theme : Elevation, TextRole, Theme;
 import dgui.ui : Element, OverlayHandle, OverlayPlacement, OverlaySpec,
     RenderElement, SemanticRole, UiRuntime, Widget;
 import std.array : replace;
-import std.math : PI;
+import std.conv : to;
+import std.format : format;
 
 import layout = dgui.layout;
 import dgui.layout : LayoutNode;
@@ -38,6 +41,21 @@ enum ButtonStyle
     primary,
     /// Secondary/tonal button outlined against the surface.
     secondary,
+    /// Text without a background until hovered.
+    ghost,
+    /// Filled button for destructive actions.
+    danger,
+}
+
+/// Size variants for {@link Button}.
+enum ButtonSize
+{
+    /// Compact, for toolbars and toasts.
+    small,
+    /// Default height, `Theme.controlHeight`.
+    medium,
+    /// Prominent, for a page's main action.
+    large,
 }
 
 /**
@@ -553,6 +571,40 @@ final class Container : Widget
 }
 
 /**
+ * Raised panel around a child: theme background, hairline border and the
+ * shadow of its elevation. Dialogs, drawers and toasts are built on it.
+ */
+final class Surface : Widget
+{
+    /// The wrapped child.
+    Widget child;
+    /// Space between the edge and the child.
+    Insets padding;
+    /// Corner radius; a negative value uses `Theme.radius`.
+    double radius;
+    /// Selects the shadow.
+    Elevation elevation;
+
+    /// Wraps `child` in a raised panel.
+    this(Widget child, Insets padding = Insets.all(16), double radius = -1,
+            Elevation elevation = Elevation.low, string key = "")
+    {
+        assert(child !is null, "dgui.widgets: Surface requires a child");
+        super(key);
+        this.child = child;
+        this.padding = padding;
+        this.radius = radius;
+        this.elevation = elevation;
+    }
+
+    /// Creates the surface element.
+    override Element createElement()
+    {
+        return new SurfaceElement(this);
+    }
+}
+
+/**
  * Text label resolved from the active theme.
  */
 final class Label : Widget
@@ -599,6 +651,12 @@ final class Button : Widget
     void delegate() onClick;
     /// Visual style variant.
     ButtonStyle style;
+    /// Height and padding variant.
+    ButtonSize size = ButtonSize.medium;
+    /// Optional icon before the label; alone when the label is empty.
+    IconName icon;
+    /// Shows a spinner instead of the icon and ignores clicks.
+    bool loading;
     /// Requested label weight resolved through the theme's font book.
     FontWeight weight;
     /// Requested label slant resolved through the theme's font book.
@@ -612,7 +670,7 @@ final class Button : Widget
         this.label = label;
         this.onClick = onClick;
         this.style = style;
-        weight = FontWeight.regular;
+        weight = FontWeight.medium;
         fontStyle = FontStyle.normal;
     }
 
@@ -641,6 +699,8 @@ final class Checkbox : Widget
     string errorText;
     /// Optional validator returning an error message or an empty string.
     string delegate(bool) validator;
+    /// Shows a dash for "partly selected"; the next toggle checks the box.
+    bool indeterminate;
 
     /// Creates a checkbox in state `value` with optional `label`.
     this(string label, bool value, void delegate(bool) onChanged = null, string key = "")
@@ -692,6 +752,8 @@ final class ProgressBar : Widget
     double value;
     /// Bar height in logical pixels.
     double height;
+    /// Shows ongoing work of unknown length instead of `value`.
+    bool indeterminate;
 
     /// Creates a progress bar with `value`.
     this(double value = 0, double height = 8, string key = "")
@@ -741,6 +803,18 @@ final class TextField : Widget
     string delegate(string) formatter;
     /// Called when Enter is pressed with the current text.
     void delegate(string) onSubmitted;
+    /// Optional caption above the field.
+    string label;
+    /// Optional icon at the start of the field.
+    IconName icon;
+    /// Shows a button that clears the text while there is any.
+    bool clearable;
+    /// Shows a button that reveals the text of an `obscure` field.
+    bool revealable;
+    /// Sees key presses before the field does; true consumes them.
+    package(dgui) bool delegate(KeyEvent) keyFilter;
+    /// Called when the field gains or loses the focus.
+    package(dgui) void delegate(bool) onFocus;
 
     /// Creates a text field showing `value`.
     this(string value = "", string placeholder = "",
@@ -836,7 +910,7 @@ private abstract class MultiChildElement : RenderElement
     }
 }
 
-private abstract class SingleChildElement : RenderElement
+package(dgui) abstract class SingleChildElement : RenderElement
 {
     protected Element _child;
 
@@ -1214,6 +1288,32 @@ private final class ContainerElement : SingleChildElement
     }
 }
 
+private final class SurfaceElement : SingleChildElement
+{
+    this(Surface widget)
+    {
+        super(widget);
+    }
+
+    override protected Widget childWidget()
+    {
+        return (cast(Surface) widget).child;
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = new layout.Padding(childLayout(), (cast(Surface) widget).padding);
+        return _layoutNode;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        const w = cast(Surface) widget;
+        paintFloating(list, theme, bounds, w.radius >= 0 ? w.radius : theme.radius, w.elevation);
+        super.paint(list, theme);
+    }
+}
+
 private final class ScrollViewElement : SingleChildElement
 {
     private layout.Scroll _scrollNode;
@@ -1422,6 +1522,8 @@ private final class ButtonNode : layout.LayoutNode
     private ButtonElement _owner;
     private Theme _theme;
     ShapedText shaped;
+    double iconSize = 0;
+    double gap = 0;
 
     this(ButtonElement owner, Theme theme)
     {
@@ -1429,17 +1531,38 @@ private final class ButtonNode : layout.LayoutNode
         _theme = theme;
     }
 
-    override Size measure(Constraints constraints)
+    @trusted override Size measure(Constraints constraints)
     {
         const w = cast(Button) _owner.widget;
         shaped = shapeText(_theme.textStyle(TextRole.label, w.weight,
                 w.fontStyle), w.label, double.infinity);
-        double width = shaped.width + 32;
-        double height = shaped.height + 20;
-        if (height < _theme.controlHeight)
-            height = _theme.controlHeight;
-        if (width < 72)
-            width = 72;
+        double height = _theme.controlHeight;
+        double padding = 16;
+        double minWidth = 72;
+        iconSize = 18;
+        if (w.size == ButtonSize.small)
+        {
+            height -= 10;
+            padding = 10;
+            minWidth = 0;
+            iconSize = 16;
+        }
+        else if (w.size == ButtonSize.large)
+        {
+            height += 8;
+            padding = 22;
+            iconSize = 20;
+        }
+        if (height < shaped.height + 8)
+            height = shaped.height + 8;
+        if (w.icon == IconName.none && !w.loading)
+            iconSize = 0;
+        gap = iconSize > 0 && !shaped.empty ? 8 : 0;
+        double width = shaped.width + iconSize + gap + 2 * padding;
+        if (shaped.empty)
+            width = height;
+        else if (width < minWidth)
+            width = minWidth;
         return constraints.constrain(Size(width, height));
     }
 
@@ -1452,7 +1575,6 @@ private final class ButtonNode : layout.LayoutNode
 private final class ButtonElement : RenderElement
 {
     private bool _pressed;
-    private bool _focused;
 
     this(Button widget)
     {
@@ -1471,12 +1593,20 @@ private final class ButtonElement : RenderElement
 
     @property override string semanticLabel() const
     {
-        return (cast(Button) widget).label;
+        const w = cast(Button) widget;
+        return w.label.length > 0 || w.icon == IconName.none ? w.label : w.icon.to!string;
     }
 
     @property override bool semanticEnabled() const
     {
-        return (cast(Button) widget).onClick !is null;
+        return active;
+    }
+
+    /// False while disabled or loading.
+    private @property bool active() const
+    {
+        const w = cast(Button) widget;
+        return w.onClick !is null && !w.loading;
     }
 
     override LayoutNode buildLayout()
@@ -1493,64 +1623,62 @@ private final class ButtonElement : RenderElement
         const w = cast(Button) widget;
         const colors = theme.colors;
         const bool enabled = w.onClick !is null;
-        Color fillColor;
-        Color textColor;
-        if (w.style == ButtonStyle.primary)
+        const rect = bounds;
+        const double radius = theme.radius;
+        const bool filled = w.style == ButtonStyle.primary || w.style == ButtonStyle.danger;
+        Color textColor = enabled ? colors.onSurface : colors.disabled;
+        const double hover = active ? hoverAmount : 0;
+        if (filled)
         {
-            fillColor = enabled ? colors.primary : colors.surfaceVariant;
-            textColor = enabled ? colors.onPrimary : colors.onSurfaceVariant.withAlpha(0.5f);
+            Color fill = colors.surfaceVariant;
+            if (enabled)
+            {
+                fill = w.style == ButtonStyle.danger ? colors.error : colors.primary;
+                textColor = w.style == ButtonStyle.danger ? colors.onError : colors.onPrimary;
+                fill = fill.mix(textColor, _pressed ? 0.2 : 0.1 * hover);
+            }
+            list.fillRoundedRect(rect, radius, Paint.solid(fill));
         }
         else
         {
-            fillColor = colors.surfaceVariant;
-            textColor = enabled ? colors.onSurface : colors.onSurfaceVariant.withAlpha(0.5f);
+            if (w.style == ButtonStyle.secondary)
+            {
+                list.fillRoundedRect(rect, radius, Paint.solid(colors.surfaceVariant));
+                list.strokeRoundedRect(rect, radius,
+                        Paint.solid(colors.outline.withAlpha(0.7f)), 1);
+            }
+            else if (enabled)
+                textColor = colors.primary;
+            if (active)
+                paintHover(list, theme, rect, radius);
+            if (_pressed)
+                list.fillRoundedRect(rect, radius, Paint.solid(colors.pressedTint));
         }
-        const rect = bounds;
-        const double radius = theme.radius;
-        list.fillRoundedRect(rect, radius, Paint.solid(fillColor));
-        if (w.style == ButtonStyle.secondary)
-            list.strokeRoundedRect(rect, radius, Paint.solid(colors.outline.withAlpha(0.7f)), 1);
-        if (enabled && hovered)
-            list.fillRoundedRect(rect, radius, Paint.solid(Color(1, 1, 1, 0.07f)));
-        if (_pressed && enabled)
-            list.fillRoundedRect(rect, radius, Paint.solid(Color(0, 0, 0, 0.12f)));
-        if (_focused && enabled)
+        paintFocusRing(list, theme, rect, radius);
+        double x = rect.x + (rect.width - node.iconSize - node.gap - node.shaped.width) / 2;
+        const icon = Rect(x, rect.y + (rect.height - node.iconSize) / 2,
+                node.iconSize, node.iconSize);
+        if (w.loading)
         {
-            const Color ring = w.style == ButtonStyle.primary
-                ? colors.onPrimary.withAlpha(0.85f) : colors.primary;
-            list.strokeRoundedRect(Rect(rect.x + 2, rect.y + 2, rect.width - 4,
-                    rect.height - 4), radius > 2 ? radius - 1 : radius, Paint.solid(ring), 2);
+            drawSpinner(list, icon, textColor, runtime.clock);
+            runtime.requestFrameAt(runtime.clock);
         }
+        else
+            drawIcon(list, w.icon, icon, textColor);
+        x += node.iconSize + node.gap;
         if (!node.shaped.empty)
-        {
-            const double textX = rect.x + (rect.width - node.shaped.width) / 2;
-            const double textY = rect.y + (rect.height - node.shaped.height) / 2;
-            list.drawText(node.shaped, Vec2(textX, textY), Paint.solid(textColor));
-        }
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
+            list.drawText(node.shaped, Vec2(x,
+                    rect.y + (rect.height - node.shaped.height) / 2), Paint.solid(textColor));
     }
 
     override CursorShape cursorAt(Vec2 point) const
     {
-        const w = cast(Button) widget;
-        return w.onClick !is null && bounds.contains(point) ? CursorShape.hand : CursorShape.arrow;
+        return active && bounds.contains(point) ? CursorShape.hand : CursorShape.arrow;
     }
 
     override bool onPointerDown(PointerEvent ev)
     {
-        if ((cast(Button) widget).onClick is null
-                || !bounds.contains(ev.position) || ev.button != PointerButton.left)
+        if (!active || !bounds.contains(ev.position) || ev.button != PointerButton.left)
             return false;
         _pressed = true;
         requestPump();
@@ -1564,7 +1692,7 @@ private final class ButtonElement : RenderElement
         _pressed = false;
         requestPump();
         const w = cast(Button) widget;
-        if (bounds.contains(ev.position) && w.onClick !is null)
+        if (bounds.contains(ev.position) && active)
             w.onClick();
         return true;
     }
@@ -1581,8 +1709,7 @@ private final class ButtonElement : RenderElement
     override bool onKeyDown(KeyEvent ev)
     {
         const w = cast(Button) widget;
-        if (ev.action == KeyAction.press && (ev.key == Key.enter
-                || ev.key == Key.space) && w.onClick !is null)
+        if (ev.action == KeyAction.press && (ev.key == Key.enter || ev.key == Key.space) && active)
         {
             w.onClick();
             return true;
@@ -1656,7 +1783,7 @@ private final class CheckboxNode : layout.LayoutNode
 private final class CheckboxElement : RenderElement
 {
     private bool _pressed;
-    private bool _focused;
+    private Transition _mark;
 
     this(Checkbox widget)
     {
@@ -1698,7 +1825,7 @@ private final class CheckboxElement : RenderElement
     {
         const w = cast(Checkbox) widget;
         if (w.onChanged !is null)
-            w.onChanged(!w.value);
+            w.onChanged(w.indeterminate || !w.value);
     }
 
     override void paint(ref DisplayList list, Theme theme)
@@ -1709,38 +1836,36 @@ private final class CheckboxElement : RenderElement
         const w = cast(Checkbox) widget;
         const colors = theme.colors;
         const rect = bounds;
-        const double boxX = rect.x;
-        const double boxY = rect.y + (node.rowHeight - 20) / 2;
-        const double cx = boxX + 10;
-        const double cy = boxY + 10;
-        if (w.value)
+        const bool enabled = w.onChanged !is null;
+        const box = Rect(rect.x, rect.y + (node.rowHeight - 20) / 2, 20, 20);
+        const double radius = theme.radiusSmall;
+        const double mark = runtime.transition(_mark, w.value
+                || w.indeterminate ? 1 : 0, theme.motionFast);
+        const Color accent = enabled ? colors.primary : colors.disabled;
+        if (mark < 1)
         {
-            list.fillRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(colors.primary));
-            // Check mark: short "\" stroke on the left and a longer "/" stroke
-            // on the right meeting at the bottom vertex.
-            list.pushTransform(Mat2D.translation(cx - 3.0, cy + 1.4) * Mat2D.rotation(-PI / 4));
-            list.fillRoundedRect(Rect(-1.5, -4, 3, 8), 1.5, Paint.solid(colors.onPrimary));
-            list.popTransform();
-            list.pushTransform(Mat2D.translation(cx + 3.7, cy + 0.3) * Mat2D.rotation(PI / 4));
-            list.fillRoundedRect(Rect(-1.5, -5.5, 3, 11), 1.5, Paint.solid(colors.onPrimary));
-            list.popTransform();
+            const double hover = enabled ? hoverAmount : 0;
+            list.fillRoundedRect(box, radius, Paint.solid(enabled
+                    ? colors.surface : colors.surfaceVariant));
+            list.strokeRoundedRect(box, radius, Paint.solid(enabled
+                    ? colors.outline.mix(colors.primary, hover) : colors.outline.withAlpha(0.6f)),
+                    1.5);
         }
-        else
+        if (mark > 0)
         {
-            const Color fill = hovered ? colors.surfaceVariant : colors.surface;
-            const Color border = _focused || hovered ? colors.primary : colors.outline;
-            list.fillRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(fill));
-            list.strokeRoundedRect(Rect(boxX, boxY, 20, 20), 4, Paint.solid(border), 1.5);
+            list.pushOpacity(mark);
+            list.fillRoundedRect(box, radius, Paint.solid(accent));
+            const double size = 16 * (0.6 + 0.4 * mark);
+            drawIcon(list, w.indeterminate ? IconName.remove : IconName.check,
+                    Rect(box.x + 10 - size / 2, box.y + 10 - size / 2, size, size),
+                    enabled ? colors.onPrimary : colors.surface);
+            list.popOpacity();
         }
-        if (_focused)
-            list.strokeRoundedRect(Rect(boxX - 2, boxY - 2, 24, 24), 6,
-                    Paint.solid(colors.primary), 2);
+        paintFocusRing(list, theme, box, radius);
         if (!node.shaped.empty)
-        {
-            const double textX = boxX + 30;
-            const double textY = rect.y + (node.rowHeight - node.shaped.height) / 2;
-            list.drawText(node.shaped, Vec2(textX, textY), Paint.solid(colors.onSurface));
-        }
+            list.drawText(node.shaped, Vec2(box.x + 30,
+                    rect.y + (node.rowHeight - node.shaped.height) / 2),
+                    Paint.solid(enabled ? colors.onSurface : colors.disabled));
         if (!node.helperShaped.empty)
         {
             const Color captionColor = node.error.length > 0 ? colors.error
@@ -1748,18 +1873,6 @@ private final class CheckboxElement : RenderElement
             list.drawText(node.helperShaped, Vec2(rect.x + 4,
                     rect.y + node.rowHeight + 4), Paint.solid(captionColor));
         }
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override CursorShape cursorAt(Vec2 point) const
@@ -1881,9 +1994,22 @@ private final class ProgressBarNode : layout.LayoutNode
 
 private final class ProgressBarElement : RenderElement
 {
+    private Transition _value;
+
     this(ProgressBar widget)
     {
         super(widget);
+    }
+
+    @property override SemanticRole semanticRole() const
+    {
+        return SemanticRole.progress;
+    }
+
+    @property override string semanticValue() const
+    {
+        const w = cast(ProgressBar) widget;
+        return w.indeterminate ? "" : format("%.0f%%", 100 * w.value);
     }
 
     override LayoutNode buildLayout()
@@ -1901,11 +2027,27 @@ private final class ProgressBarElement : RenderElement
             return;
         const double radius = rect.height / 2;
         list.fillRoundedRect(rect, radius, Paint.solid(colors.outline.withAlpha(0.45f)));
+        if (w.indeterminate)
+        {
+            // A segment travels across, entering and leaving at the ends.
+            const double phase = runtime.clock / 1.4 % 1;
+            const double from = rect.width * (1.4 * phase - 0.4);
+            const double left = from < 0 ? 0 : from;
+            const double right = from + 0.4 * rect.width > rect.width ? rect.width
+                : from + 0.4 * rect.width;
+            if (right > left)
+                list.fillRoundedRect(Rect(rect.x + left, rect.y, right - left,
+                        rect.height), right - left < rect.height
+                        ? (right - left) / 2 : radius, Paint.solid(colors.primary));
+            runtime.requestFrameAt(runtime.clock);
+            return;
+        }
         double value = w.value;
         if (value < 0)
             value = 0;
         if (value > 1)
             value = 1;
+        value = runtime.transition(_value, value, theme.motion);
         if (value > 0)
         {
             const double fillWidth = rect.width * value;
@@ -1924,58 +2066,86 @@ package(dgui) struct EditSnapshot
     size_t anchor;
 }
 
-private final class EditMenuHolder
+/// Blinking of a text caret; stays on while typing or moving.
+package(dgui) struct CaretBlink
 {
-    OverlayHandle handle;
+    private enum double period = 0.53;
+    // Start of the current blink cycle, and the text state it belongs to.
+    private double _since = 0;
+    private size_t _cursor;
+    private size_t _length;
+
+    /// Whether to paint the caret in this frame. Call only while focused.
+    bool visible(UiRuntime runtime, size_t cursor, size_t length)
+    {
+        if (runtime.reducedMotion)
+            return true;
+        if (cursor != _cursor || length != _length)
+        {
+            _cursor = cursor;
+            _length = length;
+            _since = runtime.clock;
+        }
+        const long phase = cast(long)((runtime.clock - _since) / period);
+        runtime.requestFrameAt(_since + (phase + 1) * period);
+        return phase % 2 == 0;
+    }
 }
 
-private Widget editMenuItem(int index, string label, bool enabled,
-        void delegate()[] actions, EditMenuHolder holder, double width)
+/// Paints the box shared by text fields and text areas.
+package(dgui) void paintInputBox(ref DisplayList list, Theme theme, Rect rect,
+        bool readOnly, bool hasError, bool focused, double hover)
 {
-    void delegate() callback = null;
-    if (enabled && actions[index]!is null)
-    {
-        callback = () {
-            if (holder.handle !is null && holder.handle.isOpen)
-                holder.handle.close();
-            actions[index]();
-        };
-    }
-    return new SizedBox(new Button(label, callback, ButtonStyle.secondary), width, 0);
+    const colors = theme.colors;
+    const Color border = hasError ? colors.error : (focused ? colors.primary
+            : colors.outline.mix(colors.onSurfaceVariant, 0.6 * hover));
+    list.fillRoundedRect(rect, theme.radius, Paint.solid(readOnly
+            ? colors.surfaceVariant : colors.surface));
+    list.strokeRoundedRect(rect, theme.radius, Paint.solid(border), focused ? 2 : 1);
 }
 
 // Internal shared edit context menu builder.
 package(dgui) OverlayHandle showEditContextMenu(UiRuntime runtime, Vec2 position,
         string[] labels, bool[] enabled, void delegate()[] actions)
 {
-    const colors = runtime.theme.colors;
-    auto style = runtime.theme.textStyle(TextRole.label);
-    double itemWidth = 72;
-    foreach (label; labels)
-    {
-        const shaped = shapeText(style, label, double.infinity);
-        const double width = shaped.width + 32;
-        if (width > itemWidth)
-            itemWidth = width;
-    }
-    auto holder = new EditMenuHolder();
-    Widget[] items;
+    PopupMenuItem[] items;
     foreach (i, label; labels)
-        items ~= editMenuItem(cast(int) i, label, enabled[i], actions, holder, itemWidth);
-    auto content = new Container(new Column(items, 2, MainAxisAlignment.start,
-            CrossAxisAlignment.start, MainAxisSize.min), Insets.all(6),
-            colors.surface, colors.outline.withAlpha(0.8f), 1, 10);
-    OverlaySpec spec;
-    spec.modal = true;
-    spec.dimBarrier = false;
-    spec.dismissOnBarrier = true;
-    spec.dismissOnEscape = true;
-    spec.placement = OverlayPlacement.atAnchor;
-    spec.anchor = Rect(position.x, position.y, 0, 0);
-    spec.focusFirst = false;
-    auto handle = runtime.showOverlay(content, spec);
-    holder.handle = handle;
-    return handle;
+    {
+        // Undo and redo, clipboard, selection.
+        if (i == 2 || i == 5)
+            items ~= PopupMenuItem.separator();
+        items ~= PopupMenuItem(label, actions[i], enabled[i], editShortcut(label));
+    }
+    return showMenu(runtime, items, Rect(position.x, position.y, 0, 0), OverlayPlacement.atAnchor);
+}
+
+/// Platform shortcut shown beside an entry of the edit menu.
+private string editShortcut(string label)
+{
+    version (OSX)
+        enum string prefix = "Cmd+";
+    else
+        enum string prefix = "Ctrl+";
+    switch (label)
+    {
+    case "Undo":
+        return prefix ~ "Z";
+    case "Redo":
+        version (OSX)
+            return "Shift+" ~ prefix ~ "Z";
+        else
+            return prefix ~ "Y";
+    case "Cut":
+        return prefix ~ "X";
+    case "Copy":
+        return prefix ~ "C";
+    case "Paste":
+        return prefix ~ "V";
+    case "Select all":
+        return prefix ~ "A";
+    default:
+        return "";
+    }
 }
 
 private final class TextFieldNode : layout.LayoutNode
@@ -1985,10 +2155,12 @@ private final class TextFieldNode : layout.LayoutNode
     ShapedText shaped;
     ShapedText placeholder;
     ShapedText helperShaped;
+    ShapedText label;
     string error = "";
-    double boxHeight;
-    double lineHeight;
-    double captionHeight;
+    double boxHeight = 0;
+    double boxTop = 0;
+    double lineHeight = 0;
+    double captionHeight = 0;
 
     this(TextFieldElement owner, Theme theme)
     {
@@ -2001,7 +2173,7 @@ private final class TextFieldNode : layout.LayoutNode
         auto w = cast(TextField) _owner.widget;
         auto style = _theme.textStyle(TextRole.body);
         lineHeight = style.font.lineHeight(style.size);
-        const string display = w.obscure ? obscureText(w.value) : w.value;
+        const string display = _owner.obscured ? obscureText(w.value) : w.value;
         shaped = shapeText(style, display, double.infinity);
         placeholder = shapeText(style, w.placeholder, double.infinity);
         error = textFieldError(w);
@@ -2018,7 +2190,14 @@ private final class TextFieldNode : layout.LayoutNode
         boxHeight = _theme.controlHeight;
         if (boxHeight < lineHeight + 16)
             boxHeight = lineHeight + 16;
-        return constraints.constrain(Size(width, boxHeight + captionHeight));
+        boxTop = 0;
+        label = ShapedText.init;
+        if (w.label.length > 0)
+        {
+            label = shapeText(_theme.textStyle(TextRole.label, FontWeight.medium), w.label, width);
+            boxTop = label.height + 6;
+        }
+        return constraints.constrain(Size(width, boxTop + boxHeight + captionHeight));
     }
 
     override void arrange(Rect rect)
@@ -2175,6 +2354,11 @@ private final class TextFieldElement : RenderElement
     private size_t _anchor;
     private bool _focused;
     private bool _dragging;
+    // Whether the user chose to see the text of an `obscure` field.
+    private bool _revealed;
+    // Whether the pointer is over the button at the end of the field.
+    private bool _overButton;
+    private CaretBlink _blink;
     private double _scroll = 0;
     private string _text = "";
     private EditSnapshot[] _undo;
@@ -2195,6 +2379,47 @@ private final class TextFieldElement : RenderElement
     @property override SemanticRole semanticRole() const
     {
         return SemanticRole.textField;
+    }
+
+    @property override string semanticLabel() const
+    {
+        return (cast(TextField) widget).label;
+    }
+
+    /// True while the text is shown as asterisks.
+    private @property bool obscured() const @trusted
+    {
+        return (cast(TextField) widget).obscure && !_revealed;
+    }
+
+    private Rect boxRect()
+    {
+        auto node = cast(TextFieldNode) _layoutNode;
+        return Rect(bounds.x, bounds.y + node.boxTop, bounds.width, node.boxHeight);
+    }
+
+    /// Icon of the button at the end of the field.
+    private IconName buttonIcon()
+    {
+        const w = cast(TextField) widget;
+        if (w.obscure && w.revealable)
+            return _revealed ? IconName.eyeOff : IconName.eye;
+        return w.clearable && _text.length > 0 && editingAllowed() ? IconName.close : IconName.none;
+    }
+
+    private Rect buttonRect()
+    {
+        const box = boxRect();
+        return Rect(box.x + box.width - 34, box.y + (box.height - 28) / 2, 28, 28);
+    }
+
+    /// Area of the text itself.
+    private Rect textRect()
+    {
+        const box = boxRect();
+        const double left = (cast(TextField) widget).icon == IconName.none ? 12 : 38;
+        const double right = buttonIcon() == IconName.none ? 12 : 38;
+        return Rect(box.x + left, box.y, box.width - left - right, box.height);
     }
 
     @property override string semanticValue() const
@@ -2226,6 +2451,9 @@ private final class TextFieldElement : RenderElement
         {
             _undo = null;
             _redo = null;
+            // A caret at the end stays there when the text is replaced.
+            if (_cursor == _text.length && _anchor == _cursor)
+                _cursor = _anchor = nextText.length;
         }
         _composing = "";
         _text = nextText;
@@ -2349,8 +2577,7 @@ private final class TextFieldElement : RenderElement
 
     private size_t actualIndexFromDisplay(size_t displayIndex, string display) const
     {
-        const w = cast(TextField) widget;
-        if (!w.obscure)
+        if (!obscured)
             return clampCodepoint(_text, displayIndex);
         const size_t codepoints = countCodepoints(display[0 .. displayIndex]);
         return byteOffsetAtCodepoint(_text, codepoints);
@@ -2358,9 +2585,8 @@ private final class TextFieldElement : RenderElement
 
     private size_t displayIndexFromActual(size_t actual, string display) const
     {
-        const w = cast(TextField) widget;
         const size_t clamped = clampCodepoint(_text, actual);
-        if (!w.obscure)
+        if (!obscured)
             return clamped;
         const size_t count = countCodepoints(_text[0 .. clamped]);
         return count < display.length ? count : display.length;
@@ -2460,18 +2686,32 @@ private final class TextFieldElement : RenderElement
             _dragging = false;
             _composing = "";
         }
+        auto w = cast(TextField) widget;
+        if (w.onFocus !is null)
+            w.onFocus(focused);
         requestPump();
     }
 
     override void onHoverChanged(bool hovered)
     {
         cast(void) hovered;
-        requestPump();
+        _overButton = false;
+    }
+
+    override bool onHoverMoved(Vec2 point)
+    {
+        const bool over = _layoutNode !is null && buttonIcon() != IconName.none
+            && buttonRect().contains(point);
+        const bool changed = over != _overButton;
+        _overButton = over;
+        return changed;
     }
 
     override CursorShape cursorAt(Vec2 point) const
     {
-        return bounds.contains(point) ? CursorShape.text : CursorShape.arrow;
+        if (!bounds.contains(point))
+            return CursorShape.arrow;
+        return _overButton ? CursorShape.hand : CursorShape.text;
     }
 
     private void updateCursorFromPointer(Vec2 position, bool extendSelection)
@@ -2479,9 +2719,8 @@ private final class TextFieldElement : RenderElement
         auto node = cast(TextFieldNode) _layoutNode;
         if (node is null)
             return;
-        const w = cast(TextField) widget;
-        const string display = w.obscure ? obscureText(_text) : _text;
-        const double localX = position.x - (bounds.x + 12) + _scroll;
+        const string display = obscured ? obscureText(_text) : _text;
+        const double localX = position.x - textRect().x + _scroll;
         const size_t displayIndex = displayIndexForX(runtime.theme, display, localX);
         const size_t index = actualIndexFromDisplay(displayIndex, display);
         _cursor = clampCodepoint(_text, index);
@@ -2503,9 +2742,17 @@ private final class TextFieldElement : RenderElement
         if (ev.button != PointerButton.left)
             return false;
         runtime.focus.requestFocus(this);
-        auto node = cast(TextFieldNode) _layoutNode;
-        if (node !is null && ev.position.y > bounds.y + node.boxHeight)
+        if (!boxRect().contains(ev.position))
             return true;
+        if (buttonIcon() != IconName.none && buttonRect().contains(ev.position))
+        {
+            if (buttonIcon() == IconName.close)
+                emitChanged("", 0, 0);
+            else
+                _revealed = !_revealed;
+            requestPump();
+            return true;
+        }
         updateCursorFromPointer(ev.position, ev.modifiers.shift);
         if (ev.clickCount >= 3)
         {
@@ -2555,6 +2802,8 @@ private final class TextFieldElement : RenderElement
         if (ev.action == KeyAction.release)
             return false;
         auto w = cast(TextField) widget;
+        if (w.keyFilter !is null && w.keyFilter(ev))
+            return true;
         const bool shortcut = ev.modifiers.meta || ev.modifiers.ctrl;
         if (shortcut)
         {
@@ -2692,21 +2941,28 @@ private final class TextFieldElement : RenderElement
         auto w = cast(TextField) widget;
         const colors = theme.colors;
         const rect = bounds;
-        const Rect boxRect = Rect(rect.x, rect.y, rect.width, node.boxHeight);
-        const double radius = theme.radius;
+        const Rect boxRect = this.boxRect();
         const bool hasError = node.error.length > 0;
-        const Color borderColor = hasError ? colors.error : (_focused
-                ? colors.primary : (hovered ? colors.outline : colors.outline));
-        list.fillRoundedRect(boxRect, radius, Paint.solid(w.readOnly
-                ? colors.surfaceVariant : colors.surface));
-        list.strokeRoundedRect(boxRect, radius, Paint.solid(borderColor), _focused ? 2.0 : 1.0);
+        if (!node.label.empty)
+            list.drawText(node.label, Vec2(rect.x, rect.y), Paint.solid(colors.onSurface));
+        paintInputBox(list, theme, boxRect, w.readOnly, hasError, _focused, hoverAmount);
+        drawIcon(list, w.icon, Rect(boxRect.x + 12,
+                boxRect.y + (boxRect.height - 18) / 2, 18, 18), _focused
+                ? colors.primary : colors.onSurfaceVariant);
+        if (buttonIcon() != IconName.none)
+        {
+            const button = buttonRect();
+            if (_overButton)
+                list.fillRoundedRect(button, theme.radiusSmall, Paint.solid(colors.hoverTint));
+            drawIcon(list, buttonIcon(), Rect(button.x + 6, button.y + 6, 16,
+                    16), colors.onSurfaceVariant);
+        }
 
-        const double padX = 12;
-        const double innerX = boxRect.x + padX;
-        const double innerWidth = boxRect.width - 2 * padX;
+        const double innerX = textRect().x;
+        const double innerWidth = textRect().width;
         if (innerWidth <= 0)
             return;
-        const string display = w.obscure ? obscureText(w.value) : w.value;
+        const string display = obscured ? obscureText(w.value) : w.value;
         ensureCaretVisible(display, innerWidth);
         list.pushClipRect(Rect(innerX, boxRect.y + 2, innerWidth, boxRect.height - 4));
         if (display.length == 0)
@@ -2720,7 +2976,7 @@ private final class TextFieldElement : RenderElement
         }
         else if (!node.shaped.empty)
         {
-            if (hasSelection())
+            if (_focused && hasSelection())
             {
                 size_t selStart, selEnd;
                 selectionRange(selStart, selEnd);
@@ -2735,7 +2991,7 @@ private final class TextFieldElement : RenderElement
             list.drawText(node.shaped, Vec2(innerX - _scroll, textY),
                     Paint.solid(colors.onSurface));
         }
-        if (_focused)
+        if (_focused && _blink.visible(runtime, _cursor, _text.length))
         {
             const size_t cursorDisplay = displayIndexFromActual(_cursor, display);
             const double caretX = innerX + prefixWidth(theme, display, cursorDisplay) - _scroll;

@@ -422,6 +422,15 @@ final class SdlPlatform : Platform
         return hasFlag(dguiWindowMaximized);
     }
 
+    /// True when "Reduce motion" is on in the macOS accessibility settings.
+    @trusted bool reducedMotion() const
+    {
+        version (OSX)
+            return cocoa.reducesMotion();
+        else
+            return false;
+    }
+
     /// Current macOS appearance mapped to {@link SystemTheme}.
     @trusted SystemTheme systemTheme() const
     {

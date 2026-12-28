@@ -204,7 +204,6 @@ private final class WindowButton : Widget
 private final class WindowButtonElement : RenderElement
 {
     private bool _pressed;
-    private bool _focused;
 
     this(WindowButton widget)
     {
@@ -252,11 +251,11 @@ private final class WindowButtonElement : RenderElement
         const rect = bounds;
         const bool danger = action == WindowAction.close && (hovered || _pressed);
         if (danger)
-            list.fillRoundedRect(rect, 6, Paint.solid(colors.error));
-        else if (hovered || _pressed)
-            list.fillRoundedRect(rect, 6, Paint.solid(colors.surfaceVariant));
-        if (_focused)
-            list.strokeRoundedRect(rect, 6, Paint.solid(colors.primary), 2);
+            list.fillRoundedRect(rect, theme.radiusSmall, Paint.solid(colors.error));
+        else
+            paintHover(list, theme, rect, theme.radiusSmall);
+        paintFocusRing(list, theme, Rect(rect.x + 3, rect.y + 3, rect.width - 6,
+                rect.height - 6), theme.radiusSmall - 3 > 0 ? theme.radiusSmall - 3 : 0);
 
         auto glyph = Paint.solid(danger ? colors.onError : colors.onSurface);
         const double cx = rect.x + rect.width / 2;
@@ -302,18 +301,6 @@ private final class WindowButtonElement : RenderElement
             runtime.requestClose();
             break;
         }
-    }
-
-    override void onFocusChanged(bool focused)
-    {
-        _focused = focused;
-        requestPump();
-    }
-
-    override void onHoverChanged(bool hovered)
-    {
-        cast(void) hovered;
-        requestPump();
     }
 
     override bool onPointerDown(PointerEvent ev)

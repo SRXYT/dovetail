@@ -100,6 +100,10 @@ void testCounter()
 | `typeText(string)` | Committed UTF-8 text input to the focused widget |
 | `pump()`, `pumpWidget(Widget)`, `resize(Size)` | Flush rebuilds/layout/paint/render, remount root, change viewport |
 
+Tests run with reduced motion, so every transition is finished after one
+`pump()`. Set `tester.runtime.reducedMotion = false` and call `pump(seconds)` to
+test an animation.
+
 ### Queries
 
 - `findElement(predicate)` — first element (pre-order) whose `widget` matches.

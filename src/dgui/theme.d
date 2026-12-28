@@ -56,6 +56,59 @@ struct ColorScheme
     Color error;
     /// Text/icon color drawn on `error`.
     Color onError;
+    /// Positive status accent.
+    Color success = Color(0.18f, 0.70f, 0.42f);
+    /// Cautionary status accent.
+    Color warning = Color(0.92f, 0.62f, 0.13f);
+    /// Tint over hovered controls; transparent derives it from `onSurface`.
+    Color hover = Color.transparent;
+    /// Tint over pressed controls; transparent derives it from `onSurface`.
+    Color pressed = Color.transparent;
+    /// Keyboard focus ring; transparent uses `primary`.
+    Color focus = Color.transparent;
+
+    /// True when the background is dark.
+    @property bool isDark() const
+    {
+        return background.luminance < 0.18;
+    }
+
+    /// Hover tint to paint over a control drawn on a surface color.
+    @property Color hoverTint() const
+    {
+        return hover.a > 0 ? hover : onSurface.withAlpha(0.07f);
+    }
+
+    /// Pressed tint to paint over a control drawn on a surface color.
+    @property Color pressedTint() const
+    {
+        return pressed.a > 0 ? pressed : onSurface.withAlpha(0.13f);
+    }
+
+    /// Color of the keyboard focus ring.
+    @property Color focusRing() const
+    {
+        return focus.a > 0 ? focus : primary;
+    }
+
+    /// Background for menus, dialogs and other floating surfaces: slightly
+    /// lighter than `surface` in dark schemes, where shadows are hard to see.
+    @property Color raised() const
+    {
+        return isDark ? surface.mix(onSurface, 0.04) : surface;
+    }
+
+    /// Color of switch and slider thumbs: near white in every scheme.
+    @property Color thumb() const
+    {
+        return isDark ? onSurface : surface;
+    }
+
+    /// Text and icon color for disabled controls.
+    @property Color disabled() const
+    {
+        return surface.mix(onSurfaceVariant, 0.5);
+    }
 
     /// Dark color scheme (default for dgui).
     static ColorScheme dark()
@@ -88,6 +141,8 @@ struct ColorScheme
         scheme.outline = Color(0.765f, 0.788f, 0.839f);
         scheme.error = Color(0.776f, 0.157f, 0.157f);
         scheme.onError = Color(1, 1, 1);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
         return scheme;
     }
 
@@ -156,6 +211,8 @@ struct ColorScheme
         scheme.outline = rgb(0xCFC7AE);
         scheme.error = rgb(0xC4261D);
         scheme.onError = rgb(0xFFFFFF);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
         return scheme;
     }
 
@@ -207,6 +264,8 @@ struct ColorScheme
         scheme.outline = rgb(0xE8C3CE);
         scheme.error = rgb(0xB91C1C);
         scheme.onError = rgb(0xFFFFFF);
+        scheme.success = rgb(0x15803D);
+        scheme.warning = rgb(0xA15C07);
         return scheme;
     }
 
@@ -261,6 +320,30 @@ ThemePreset[] themePresets()
     ];
 }
 
+/// How far a surface floats above the page; sets the size of its shadow.
+enum Elevation
+{
+    /// Flat on the page, without a shadow.
+    none,
+    /// Slightly raised, such as a switch thumb.
+    low,
+    /// Floating next to the page, such as a menu or tooltip.
+    medium,
+    /// In front of everything, such as a dialog.
+    high,
+}
+
+/// Shadow parameters for `DisplayList.drawShadow`.
+struct Shadow
+{
+    /// Reach beyond the surface in logical pixels.
+    double blur = 0;
+    /// Downward offset in logical pixels.
+    double offsetY = 0;
+    /// Shadow color including its strength.
+    Color color = Color.transparent;
+}
+
 /**
  * Active theme: colors, font, typography sizes, and spacing/radius tokens.
  *
@@ -293,6 +376,14 @@ struct Theme
     double spacing = 8;
     /// Default corner radius in logical pixels.
     double radius = 10;
+    /// Corner radius of small parts such as checkboxes and menu rows.
+    double radiusSmall = 6;
+    /// Corner radius of large surfaces such as dialogs.
+    double radiusLarge = 14;
+    /// Duration of small state changes such as hover, in seconds.
+    double motionFast = 0.12;
+    /// Duration of larger changes such as an opening menu, in seconds.
+    double motion = 0.18;
     /// Default interactive control height in logical pixels.
     double controlHeight = 40;
 
@@ -350,6 +441,23 @@ struct Theme
         return result;
     }
 
+    /// Shadow of a surface at `elevation`, stronger in dark schemes.
+    Shadow shadow(Elevation elevation) const
+    {
+        const float strength = colors.isDark ? 1.0f : 0.5f;
+        final switch (elevation)
+        {
+        case Elevation.none:
+            return Shadow.init;
+        case Elevation.low:
+            return Shadow(5, 1, Color(0, 0, 0, 0.45f * strength));
+        case Elevation.medium:
+            return Shadow(16, 6, Color(0, 0, 0, 0.55f * strength));
+        case Elevation.high:
+            return Shadow(32, 12, Color(0, 0, 0, 0.65f * strength));
+        }
+    }
+
     /// Font size in logical pixels for `role`.
     double fontSize(TextRole role) const
     {
@@ -403,22 +511,11 @@ unittest
 unittest
 {
     import std.algorithm : max, min;
-    import std.math : pow;
-
-    static double luminance(Color color)
-    {
-        static double linear(double c)
-        {
-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
-        }
-
-        return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b);
-    }
 
     static double contrast(Color a, Color b)
     {
-        const double x = luminance(a);
-        const double y = luminance(b);
+        const double x = a.luminance;
+        const double y = b.luminance;
         return (max(x, y) + 0.05) / (min(x, y) + 0.05);
     }
 
@@ -429,7 +526,7 @@ unittest
         assert(preset.name !in names);
         names[preset.name] = true;
         const c = preset.colors;
-        assert(preset.isDark == (luminance(c.background) < 0.18), preset.name);
+        assert(preset.isDark == c.isDark, preset.name);
         foreach (surface; [c.background, c.surface, c.surfaceVariant])
         {
             assert(contrast(c.onSurface, surface) >= 7, preset.name);
@@ -439,6 +536,8 @@ unittest
         {
             assert(contrast(c.primary, surface) >= 3, preset.name);
             assert(contrast(c.error, surface) >= 3, preset.name);
+            assert(contrast(c.success, surface) >= 3, preset.name);
+            assert(contrast(c.warning, surface) >= 3, preset.name);
         }
         // The original dark scheme predates the 4.5 target for filled buttons.
         const double filled = preset.name == "Dark" ? 2.8 : 4.5;
@@ -446,4 +545,21 @@ unittest
         assert(contrast(c.onError, c.error) >= filled, preset.name);
     }
     assert(names.length == 10);
+
+    // Derived colors can be overridden.
+    auto scheme = ColorScheme.light();
+    assert(!scheme.isDark && scheme.raised == scheme.surface);
+    assert(ColorScheme.dark().raised != ColorScheme.dark().surface);
+    assert(scheme.focusRing == scheme.primary);
+    assert(scheme.hoverTint.a > 0 && scheme.pressedTint.a > scheme.hoverTint.a);
+    scheme.hover = scheme.pressed = scheme.focus = Color.red;
+    assert(scheme.hoverTint == Color.red && scheme.pressedTint == Color.red
+            && scheme.focusRing == Color.red);
+
+    // Higher surfaces cast larger shadows.
+    Theme theme;
+    theme.colors = scheme;
+    assert(theme.shadow(Elevation.none).blur == 0);
+    assert(theme.shadow(Elevation.low).blur < theme.shadow(Elevation.medium).blur);
+    assert(theme.shadow(Elevation.medium).blur < theme.shadow(Elevation.high).blur);
 }

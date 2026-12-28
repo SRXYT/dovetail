@@ -42,6 +42,26 @@ struct Color
         return Color(r, g, b, alpha);
     }
 
+    /// Blends toward `other` by `amount` (0 keeps this color, 1 gives `other`).
+    Color mix(Color other, double amount) const
+    {
+        return Color(r + (other.r - r) * amount, g + (other.g - g) * amount,
+                b + (other.b - b) * amount, a + (other.a - a) * amount);
+    }
+
+    /// Relative luminance of the opaque color, from 0 (black) to 1 (white).
+    double luminance() const
+    {
+        import std.math : pow;
+
+        static double linear(double c)
+        {
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    }
+
     /// Returns the premultiplied-alpha form of this color.
     Color premultiplied() const
     {
@@ -124,6 +144,10 @@ struct Paint
 
 unittest
 {
+    assert(Color.black.mix(Color.white, 0.5) == Color(0.5, 0.5, 0.5, 1));
+    assert(Color.black.mix(Color.white, 0) == Color.black);
+    assert(Color.black.luminance == 0 && Color.white.luminance > 0.999);
+
     // Defaults.
     const black = Color();
     assert(black.r == 0 && black.g == 0 && black.b == 0 && black.a == 1);

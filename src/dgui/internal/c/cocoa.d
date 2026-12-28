@@ -119,3 +119,10 @@ bool isDoublePress()
     return event !is null && send!ulong(event, "type") == leftMouseDown
         && send!ptrdiff_t(event, "clickCount") == 2;
 }
+
+/// True when the user enabled "Reduce motion" in the accessibility settings.
+bool reducesMotion()
+{
+    auto workspace = send!(void*)(objc_getClass("NSWorkspace"), "sharedWorkspace");
+    return workspace !is null && send!bool(workspace, "accessibilityDisplayShouldReduceMotion");
+}

@@ -1587,7 +1587,7 @@ final class GpuRenderer : Renderer
         const float[4] vs = [v0, v0, v1, v1];
         Vertex base;
         base.mode = 2;
-        fillColorVertex(base, Color(1, 1, 1, 1));
+        fillColorVertex(base, Color(1, 1, 1, command.paint.color.a));
         Vertex[4] corners;
         foreach (i; 0 .. 4)
         {

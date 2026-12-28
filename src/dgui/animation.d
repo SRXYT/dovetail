@@ -198,6 +198,80 @@ final class AnimationController
     }
 }
 
+/**
+ * A value that glides to a new target whenever the target changes, such as a
+ * switch thumb. The first target is shown at once unless a start value is
+ * given. Time comes from the caller; elements use `UiRuntime.transition`.
+ */
+struct Transition
+{
+    private double _from = 0;
+    private double _to = 0;
+    private double _start = 0;
+    private double _end = 0;
+    private bool _started;
+
+    /// Creates a transition that already shows `initial`.
+    this(double initial) @safe
+    {
+        jump(initial);
+    }
+
+    /// Shows `value` without animating.
+    void jump(double value) @safe
+    {
+        _from = _to = value;
+        _start = _end = 0;
+        _started = true;
+    }
+
+    /// Value to show at time `now` while heading for `target`, reached
+    /// `seconds` after it was first requested.
+    double step(double target, double now, double seconds, Easing easing = Easing.easeOutCubic) @safe
+    {
+        if (!_started || !(seconds > 0))
+        {
+            jump(target);
+            return target;
+        }
+        if (target != _to)
+        {
+            _from = valueAt(now, easing);
+            _to = target;
+            _start = now;
+            _end = now + seconds;
+        }
+        return valueAt(now, easing);
+    }
+
+    /// True while the value has not reached its target at time `now`.
+    bool isMoving(double now) const @safe
+    {
+        return now < _end;
+    }
+
+    private double valueAt(double now, Easing easing) const @safe
+    {
+        return isMoving(now) ? lerp(_from, _to, applyEasing(easing,
+                (now - _start) / (_end - _start))) : _to;
+    }
+}
+
+unittest
+{
+    Transition t;
+    assert(t.step(5, 0, 1) == 5, "the first target is shown at once");
+    assert(t.step(7, 1, 1, Easing.linear) == 5 && t.isMoving(1));
+    assert(t.step(7, 1.5, 1, Easing.linear) == 6);
+    // Turning around continues from the shown value.
+    assert(t.step(5, 1.5, 1, Easing.linear) == 6);
+    assert(t.step(5, 2, 1, Easing.linear) == 5.5);
+    assert(t.step(5, 2.5, 1, Easing.linear) == 5 && !t.isMoving(2.5));
+    assert(t.step(9, 3, 0) == 9, "no duration means no animation");
+    auto from = Transition(0);
+    assert(from.step(1, 0, 1) == 0);
+}
+
 unittest
 {
     // Easing endpoints and symmetry.

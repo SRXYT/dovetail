@@ -14,18 +14,19 @@
 module dgui.ui;
 
 import core.time : MonoTime;
-import dgui.animation : AnimationController;
+import dgui.animation : AnimationController, Easing, Transition;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
     PointerButton, PointerPhase, TextInputEvent, WheelEvent;
-import dgui.geometry : Constraints, Rect, Size, Vec2;
+import dgui.geometry : Constraints, Mat2D, Rect, Size, Vec2;
 import dgui.layout : LayoutNode;
 import dgui.platform : CursorShape, Platform, SystemTheme, TitleBarMetrics, TitleBarStyle;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
-import dgui.render.displaylist : DisplayList;
+import dgui.render.displaylist : Command, DisplayList;
 import dgui.render.renderer : Renderer;
 import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
+import std.algorithm : max, min;
 import std.format : format;
 
 /// Semantic role exposed to the accessibility tree.
@@ -452,11 +453,14 @@ abstract class Element
         cast(void) hovered;
     }
 
-    /**
-     * Cursor shape requested when `point` (logical pixels) is over this
-     * element. The runtime walks from the hit target up until a shape other
-     * than `CursorShape.arrow` is found.
-     */
+    /// Called when the pointer moves over this element without a button being
+    /// held. Return true when the visuals changed.
+    bool onHoverMoved(Vec2 point)
+    {
+        cast(void) point;
+        return false;
+    }
+
     /// Semantic role for accessibility traversal.
     @property SemanticRole semanticRole() const
     {
@@ -524,6 +528,37 @@ abstract class RenderElement : Element
     @property override Rect bounds() const
     {
         return _layoutNode !is null ? _layoutNode.bounds : Rect.init;
+    }
+
+    private Transition _hoverTransition;
+
+    /// How strongly hover visuals show, fading between 0 and 1.
+    protected double hoverAmount()
+    {
+        return runtime.transition(_hoverTransition, hovered ? 1 : 0, runtime.theme.motionFast);
+    }
+
+    /// True when this element is focused and the user navigates by keyboard.
+    protected @property bool showsFocus()
+    {
+        return runtime !is null && runtime.focusVisible && runtime.focus.focused is this;
+    }
+
+    /// Paints the hover tint over `rect`, fading in and out.
+    protected void paintHover(ref DisplayList list, Theme theme, Rect rect, double radius)
+    {
+        const double amount = hoverAmount;
+        const Color tint = theme.colors.hoverTint;
+        if (amount > 0)
+            list.fillRoundedRect(rect, radius, Paint.solid(tint.withAlpha(tint.a * amount)));
+    }
+
+    /// Paints the shared keyboard focus ring around `rect` when needed.
+    protected void paintFocusRing(ref DisplayList list, Theme theme, Rect rect, double radius)
+    {
+        if (showsFocus)
+            list.strokeRoundedRect(Rect(rect.x - 3, rect.y - 3, rect.width + 6,
+                    rect.height + 6), radius + 3, Paint.solid(theme.colors.focusRing), 2);
     }
 
     /// Default hit test: inside bounds, then children in reverse paint order.
@@ -853,6 +888,41 @@ enum OverlayPlacement
     aboveAnchor,
 }
 
+/// Space between the window edge and overlays placed there, and between
+/// stacked overlays.
+private enum double overlayEdgeGap = 8;
+
+private bool isAtTop(OverlayPlacement placement) @safe pure nothrow @nogc
+{
+    return placement == OverlayPlacement.topLeft
+        || placement == OverlayPlacement.topCenter || placement == OverlayPlacement.topRight;
+}
+
+private bool isAtBottom(OverlayPlacement placement) @safe pure nothrow @nogc
+{
+    return placement == OverlayPlacement.bottomLeft
+        || placement == OverlayPlacement.bottomCenter || placement == OverlayPlacement.bottomRight;
+}
+
+private bool isFullHeight(OverlayPlacement placement) @safe pure nothrow @nogc
+{
+    return placement == OverlayPlacement.leftFullHeight
+        || placement == OverlayPlacement.rightFullHeight;
+}
+
+/// How an overlay appears and disappears.
+enum OverlayMotion
+{
+    /// Shown and hidden at once.
+    none,
+    /// Fades.
+    fade,
+    /// Fades while gliding a few pixels into place.
+    rise,
+    /// Slides in from the edge it is attached to.
+    slide,
+}
+
 /// Configuration for an overlay shown through `UiRuntime.showOverlay`.
 struct OverlaySpec
 {
@@ -870,8 +940,16 @@ struct OverlaySpec
     Rect anchor;
     /// Horizontal offset added for anchored placements.
     double offsetX = 0;
-    /// Vertical offset added for anchored placements.
+    /// Vertical offset added for anchored placements. For placements at the
+    /// top or bottom edge it moves the overlay away from that edge.
     double offsetY = 0;
+    /// Smallest distance from the window edges; larger content is shrunk.
+    /// Full-height placements ignore it.
+    double margin = 0;
+    /// Overlays that share an edge placement pile up instead of overlapping.
+    bool stacked = false;
+    /// How the overlay appears and disappears.
+    OverlayMotion motion = OverlayMotion.fade;
     /// When true pointer hit testing passes through to elements below.
     bool passthrough = false;
     /// When true focus moves to the first focusable overlay element on open.
@@ -894,6 +972,12 @@ final class OverlayHandle
     private bool _focusSaved;
     private Element _savedFocus;
     private Rect _bounds;
+    // From 0 (hidden) to 1 (fully shown).
+    private Transition _shown = Transition(0);
+    // Distance from the edge while stacked on other overlays.
+    private Transition _shift;
+    // Last frame of the content, for fading out after the element is gone.
+    private Command[] _painted;
 
     package(dgui) this(UiRuntime runtime, Widget widget, OverlaySpec spec)
     {
@@ -970,6 +1054,15 @@ final class UiRuntime
     private bool _debugOverlay;
     private Theme _theme;
     private OverlayHandle[] _overlays;
+    // Closed overlays that are still fading out.
+    private OverlayHandle[] _leaving;
+    private double _clock = 0;
+    // Earliest time on `_clock` at which an element asked to be repainted.
+    private double _nextFrame = double.infinity;
+    private bool _focusVisible;
+    private bool _reducedMotion;
+    // Whether the application chose the value, so the system setting is ignored.
+    private bool _reducedMotionSet;
     private Element[] _hoverChain;
     private CursorShape _cursorShape = CursorShape.arrow;
     private string delegate() _clipboardRead;
@@ -1018,6 +1111,7 @@ final class UiRuntime
         this.viewportSize = viewportSize;
         // Attached first so that the initial build sees the window.
         _platform = platform;
+        _reducedMotion = platform is null || platform.reducedMotion();
         focus = new FocusTree(this);
         root = createRoot(rootWidget);
         markNeedsPump();
@@ -1048,6 +1142,66 @@ final class UiRuntime
             component.markDirty();
         foreach (child; element.directChildren())
             markComponentsDirty(child);
+    }
+
+    /**
+     * True when transitions jump to their final state. Follows the system
+     * setting until assigned; without a platform (as in tests) it is on.
+     */
+    @property bool reducedMotion() const
+    {
+        return _reducedMotion;
+    }
+
+    /// Overrides the system setting for reduced motion.
+    @property void reducedMotion(bool value)
+    {
+        _reducedMotionSet = true;
+        _reducedMotion = value;
+        markNeedsPump();
+    }
+
+    /// True while the user navigates with the keyboard, which is when focus
+    /// rings are shown. Pressing a pointer button turns it off.
+    @property bool focusVisible() const
+    {
+        return _focusVisible;
+    }
+
+    private void setFocusVisible(bool value)
+    {
+        if (_focusVisible != value)
+        {
+            _focusVisible = value;
+            markNeedsPump();
+        }
+    }
+
+    /**
+     * Value of `transition` for this frame while it heads for `target`. Call
+     * it from an element's `paint`; frames follow until the target is reached.
+     */
+    double transition(ref Transition transition, double target, double seconds,
+            Easing easing = Easing.easeOutCubic)
+    {
+        const double value = transition.step(target, _clock, _reducedMotion ? 0 : seconds, easing);
+        if (transition.isMoving(_clock))
+            requestFrameAt(_clock);
+        return value;
+    }
+
+    /// Seconds of animation time since the runtime started.
+    @property double clock() const
+    {
+        return _clock;
+    }
+
+    /// Repaints once `clock` reaches `time`. Call it from an element's `paint`
+    /// for visuals that keep changing; it only lasts until the next frame.
+    void requestFrameAt(double time)
+    {
+        if (time < _nextFrame)
+            _nextFrame = time;
     }
 
     /// True when a pump/frame is needed.
@@ -1094,6 +1248,7 @@ final class UiRuntime
         flushDirtyComponents();
         // Cleared before layout so requests made from here on are kept.
         _needsPump = false;
+        _nextFrame = double.infinity;
         scope (failure)
             _needsPump = true;
         _displayList.clear();
@@ -1409,6 +1564,13 @@ final class UiRuntime
         }
         handle._open = false;
         _overlays = _overlays[0 .. found] ~ _overlays[found + 1 .. $];
+        if (!_reducedMotion && handle._spec.motion != OverlayMotion.none
+                && handle._painted.length > 0)
+        {
+            // The element goes away now; its last frame fades out.
+            handle._shown.jump(1);
+            _leaving ~= handle;
+        }
         if (handle._element !is null)
         {
             if (_pointerCapture !is null)
@@ -1529,7 +1691,7 @@ final class UiRuntime
         foreach (controller; _transientAnimations)
             if (controller.isAnimating)
                 return true;
-        return false;
+        return _nextFrame < double.infinity;
     }
 
     /**
@@ -1540,7 +1702,8 @@ final class UiRuntime
     {
         if (!(dtSeconds > 0))
             return;
-        bool ticked;
+        _clock += dtSeconds;
+        bool ticked = _clock >= _nextFrame;
         foreach (controller; _animations ~ _transientAnimations)
         {
             if (controller.isAnimating)
@@ -1636,6 +1799,8 @@ final class UiRuntime
     {
         auto overlays = _overlays;
         _overlays = null;
+        _leaving = null;
+        _nextFrame = double.infinity;
         foreach_reverse (handle; overlays)
         {
             handle._open = false;
@@ -1712,110 +1877,183 @@ final class UiRuntime
                 Paint.solid(Color(1, 1, 1, 0.95f)));
     }
 
+    /// Lays out and paints open overlays from bottom to top, then those that
+    /// are still fading out.
     private void layoutAndPaintOverlays()
     {
-        const double margin = 8;
-        const double viewW = viewportSize.width;
-        const double viewH = viewportSize.height;
+        // Space already taken by stacked overlays at each edge.
+        double topStack = 0;
+        double bottomStack = 0;
         foreach (handle; _overlays)
         {
             if (!handle._open || handle._element is null)
                 continue;
             const spec = handle._spec;
-            if (spec.modal && spec.dimBarrier)
-                _displayList.fillRect(Rect(0, 0, viewW, viewH), Paint.solid(Color(0, 0, 0, 0.45f)));
+            const double shown = transition(handle._shown, 1,
+                    spec.motion == OverlayMotion.none ? 0 : theme.motion);
+            paintBarrier(spec, shown);
             auto node = handle._element.buildLayout();
             if (node is null)
             {
                 handle._bounds = Rect.init;
                 continue;
             }
-            Rect rect;
-            if (spec.placement == OverlayPlacement.leftFullHeight
-                    || spec.placement == OverlayPlacement.rightFullHeight)
-            {
-                const size = node.measure(Constraints(0, viewW, viewH, viewH));
-                const double width = size.width > 0 ? size.width : viewW;
-                rect = spec.placement == OverlayPlacement.leftFullHeight ? Rect(0,
-                        0, width, viewH) : Rect(viewW - width, 0, width, viewH);
-                node.arrange(rect);
-            }
+            if (isFullHeight(spec.placement))
+                handle._bounds = fullHeightRect(node, spec.placement);
             else
-            {
-                const size = node.measure(Constraints.loose(Size(viewW, viewH)));
-                double x, y;
-                final switch (spec.placement)
-                {
-                case OverlayPlacement.center:
-                    x = (viewW - size.width) / 2;
-                    y = (viewH - size.height) / 2;
-                    break;
-                case OverlayPlacement.topLeft:
-                    x = margin;
-                    y = margin;
-                    break;
-                case OverlayPlacement.topRight:
-                    x = viewW - size.width - margin;
-                    y = margin;
-                    break;
-                case OverlayPlacement.bottomLeft:
-                    x = margin;
-                    y = viewH - size.height - margin;
-                    break;
-                case OverlayPlacement.bottomRight:
-                    x = viewW - size.width - margin;
-                    y = viewH - size.height - margin;
-                    break;
-                case OverlayPlacement.topCenter:
-                    x = (viewW - size.width) / 2;
-                    y = margin;
-                    break;
-                case OverlayPlacement.bottomCenter:
-                    x = (viewW - size.width) / 2;
-                    y = viewH - size.height - margin;
-                    break;
-                case OverlayPlacement.atAnchor:
-                    x = spec.anchor.x + spec.offsetX;
-                    y = spec.anchor.y + spec.offsetY;
-                    break;
-                case OverlayPlacement.belowAnchor:
-                    {
-                        x = spec.anchor.x + spec.offsetX;
-                        const double below = spec.anchor.y + spec.anchor.height + spec.offsetY;
-                        const double above = spec.anchor.y - size.height - spec.offsetY;
-                        y = below;
-                        if (below + size.height > viewH && above >= 0)
-                            y = above;
-                    }
-                    break;
-                case OverlayPlacement.aboveAnchor:
-                    {
-                        x = spec.anchor.x + spec.offsetX;
-                        const double above = spec.anchor.y - size.height - spec.offsetY;
-                        const double below = spec.anchor.y + spec.anchor.height + spec.offsetY;
-                        y = above;
-                        if (above < 0 && below + size.height <= viewH)
-                            y = below;
-                    }
-                    break;
-                case OverlayPlacement.leftFullHeight:
-                case OverlayPlacement.rightFullHeight:
-                    assert(false);
-                }
-                if (x > viewW - size.width)
-                    x = viewW - size.width;
-                if (y > viewH - size.height)
-                    y = viewH - size.height;
-                if (x < 0)
-                    x = 0;
-                if (y < 0)
-                    y = 0;
-                rect = Rect(x, y, size.width, size.height);
-                node.arrange(rect);
-            }
-            handle._bounds = rect;
+                handle._bounds = floatingRect(handle, node,
+                        isAtTop(spec.placement) ? topStack : bottomStack);
+            node.arrange(handle._bounds);
+
+            const size_t first = _displayList.length;
+            beginOverlay(handle, shown);
             handle._element.paint(_displayList, theme);
+            endOverlay();
+            // Closing removes the element at once; this copy is what fades out.
+            handle._painted = _reducedMotion ? null : _displayList.slice(first,
+                    _displayList.length);
         }
+        paintLeavingOverlays();
+    }
+
+    /// Measures an overlay that fills the window's height at its left or right edge.
+    private Rect fullHeightRect(LayoutNode node, OverlayPlacement placement)
+    {
+        const view = viewportSize;
+        const size = node.measure(Constraints(0, view.width, view.height, view.height));
+        const double width = size.width > 0 ? size.width : view.width;
+        const double x = placement == OverlayPlacement.leftFullHeight ? 0 : view.width - width;
+        return Rect(x, 0, width, view.height);
+    }
+
+    /// Measures and places any other overlay, keeping it inside the window.
+    /// `stack` is the space taken at its edge; a stacked overlay adds its own.
+    private Rect floatingRect(OverlayHandle handle, LayoutNode node, ref double stack)
+    {
+        const spec = handle._spec;
+        const view = viewportSize;
+        const size = node.measure(Constraints.loose(Size(max(0,
+                view.width - 2 * spec.margin), max(0, view.height - 2 * spec.margin))));
+        Vec2 position = overlayPosition(spec, size);
+        if (isAtTop(spec.placement) || isAtBottom(spec.placement))
+        {
+            double inset = spec.offsetY;
+            if (spec.stacked)
+            {
+                // Glides when an overlay below it in the stack goes away.
+                inset += transition(handle._shift, stack, theme.motion);
+                stack += size.height + overlayEdgeGap;
+            }
+            position.y += isAtTop(spec.placement) ? inset : -inset;
+        }
+        // The left and top edges win when the content is too large.
+        return Rect(max(spec.margin, min(position.x,
+                view.width - size.width - spec.margin)), max(spec.margin, min(position.y,
+                view.height - size.height - spec.margin)), size.width, size.height);
+    }
+
+    /// Top-left corner that `spec.placement` asks for, before edge offsets,
+    /// stacking and clamping to the window.
+    private Vec2 overlayPosition(const OverlaySpec spec, Size size)
+    {
+        const double centerX = (viewportSize.width - size.width) / 2;
+        const double right = viewportSize.width - size.width - overlayEdgeGap;
+        const double bottom = viewportSize.height - size.height - overlayEdgeGap;
+        const double anchorX = spec.anchor.x + spec.offsetX;
+        const double above = spec.anchor.y - size.height - spec.offsetY;
+        const double below = spec.anchor.y + spec.anchor.height + spec.offsetY;
+        const bool fitsAbove = above >= 0;
+        const bool fitsBelow = below + size.height <= viewportSize.height;
+        final switch (spec.placement)
+        {
+        case OverlayPlacement.center:
+            return Vec2(centerX, (viewportSize.height - size.height) / 2);
+        case OverlayPlacement.topLeft:
+            return Vec2(overlayEdgeGap, overlayEdgeGap);
+        case OverlayPlacement.topCenter:
+            return Vec2(centerX, overlayEdgeGap);
+        case OverlayPlacement.topRight:
+            return Vec2(right, overlayEdgeGap);
+        case OverlayPlacement.bottomLeft:
+            return Vec2(overlayEdgeGap, bottom);
+        case OverlayPlacement.bottomCenter:
+            return Vec2(centerX, bottom);
+        case OverlayPlacement.bottomRight:
+            return Vec2(right, bottom);
+        case OverlayPlacement.atAnchor:
+            return Vec2(anchorX, spec.anchor.y + spec.offsetY);
+            // Anchored overlays flip to the other side only when they fit there.
+        case OverlayPlacement.belowAnchor:
+            return Vec2(anchorX, !fitsBelow
+                    && fitsAbove ? above : below);
+        case OverlayPlacement.aboveAnchor:
+            return Vec2(anchorX, !fitsAbove
+                    && fitsBelow ? below : above);
+        case OverlayPlacement.leftFullHeight:
+        case OverlayPlacement.rightFullHeight:
+            assert(false, "dgui.ui: full-height overlays have no floating position");
+        }
+    }
+
+    /// Fades out the last picture of closed overlays and forgets finished ones.
+    private void paintLeavingOverlays()
+    {
+        OverlayHandle[] leaving;
+        foreach (handle; _leaving)
+        {
+            const double shown = transition(handle._shown, 0, theme.motionFast);
+            if (!(shown > 0))
+                continue;
+            leaving ~= handle;
+            paintBarrier(handle._spec, shown);
+            beginOverlay(handle, shown);
+            _displayList.append(handle._painted);
+            endOverlay();
+        }
+        _leaving = leaving;
+    }
+
+    /// Darkens everything below a modal overlay.
+    private void paintBarrier(const OverlaySpec spec, double shown)
+    {
+        if (spec.modal && spec.dimBarrier)
+            _displayList.fillRect(Rect(0, 0, viewportSize.width,
+                    viewportSize.height), Paint.solid(Color(0, 0, 0, 0.45f * shown)));
+    }
+
+    /// Applies the movement and opacity of an overlay that is `shown` (0 to 1).
+    /// Must be matched by `endOverlay`.
+    private void beginOverlay(OverlayHandle handle, double shown)
+    {
+        enum double riseDistance = 8;
+        const spec = handle._spec;
+        const double hidden = 1 - shown;
+        Vec2 shift = Vec2(0, 0);
+        final switch (spec.motion)
+        {
+        case OverlayMotion.none:
+        case OverlayMotion.fade:
+            break;
+        case OverlayMotion.slide:
+            shift.x = (spec.placement == OverlayPlacement.rightFullHeight
+                    ? 1 : -1) * handle._bounds.width * hidden;
+            break;
+        case OverlayMotion.rise:
+            // Menus come out of their anchor; those at the top edge drop down.
+            const bool upwards = spec.placement == OverlayPlacement.center
+                || isAtBottom(spec.placement) || handle._bounds.y < spec.anchor.y;
+            shift.y = (upwards ? riseDistance : -riseDistance) * hidden;
+            break;
+        }
+        _displayList.pushTransform(Mat2D.translation(shift.x, shift.y));
+        _displayList.pushOpacity(spec.motion == OverlayMotion.slide ? 1 : shown);
+    }
+
+    /// Ends the drawing state of `beginOverlay`.
+    private void endOverlay()
+    {
+        _displayList.popOpacity();
+        _displayList.popTransform();
     }
 
     private void routePointerDown(Element target, PointerEvent ev)
@@ -1860,6 +2098,7 @@ final class UiRuntime
             return;
         if (ev.phase == PointerPhase.down)
         {
+            setFocusVisible(false);
             _wheelTarget = null;
             updateHover(ev.position);
             foreach_reverse (handle; _overlays)
@@ -1985,6 +2224,8 @@ final class UiRuntime
     /// Dispatches a key event. Tab / Shift+Tab performs focus traversal.
     void dispatchKey(KeyEvent ev)
     {
+        if (ev.action != KeyAction.release && isNavigationKey(ev.key))
+            setFocusVisible(true);
         if (ev.action != KeyAction.release)
         {
             foreach (entry; _shortcuts)
@@ -2025,6 +2266,26 @@ final class UiRuntime
                 ev);
         if (handled)
             markNeedsPump();
+    }
+
+    /// Keys that move the focus or operate the focused element.
+    private static bool isNavigationKey(Key key) @safe
+    {
+        switch (key)
+        {
+        case Key.tab:
+        case Key.up:
+        case Key.down:
+        case Key.left:
+        case Key.right:
+        case Key.home:
+        case Key.end:
+        case Key.enter:
+        case Key.space:
+            return true;
+        default:
+            return false;
+        }
     }
 
     /// False when an open modal overlay covers `element`.
@@ -2069,6 +2330,9 @@ final class UiRuntime
             focus.clearFocus();
             return;
         }
+        // The setting may have changed while another window was active.
+        if (!_reducedMotionSet && _platform !is null)
+            _reducedMotion = _platform.reducedMotion();
         auto saved = _windowFocus;
         _windowFocus = null;
         if (saved is null || !saved.mounted || focus.focused !is null)
@@ -2148,6 +2412,8 @@ final class UiRuntime
         foreach (item; chain)
         {
             if (item.setHovered(true))
+                changed = true;
+            if (item.onHoverMoved(position))
                 changed = true;
         }
         _hoverChain = chain;

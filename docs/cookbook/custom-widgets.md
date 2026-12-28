@@ -74,7 +74,9 @@ Rules and limits:
 
 `fillRect`, `strokeRect`, `fillRoundedRect`, `strokeRoundedRect`,
 `pushClipRect`/`popClip`, `pushTransform(Mat2D)`/`popTransform`,
-`drawImage`, and `drawText(ShapedText, origin, paint)`. Paints can be solid
+`pushOpacity`/`popOpacity`, `drawShadow`, `strokePath`, `drawImage`, and
+`drawText(ShapedText, origin, paint)`. `drawIcon` from `dgui.icons` adds a
+vector icon, and `theme.shadow(Elevation.medium)` gives a matching shadow. Paints can be solid
 colors or linear gradients (`Paint.linearGradient`). Text is shaped through
 `dgui.text.shapeText(theme.textStyle(TextRole.body), "text", maxWidth)`.
 
