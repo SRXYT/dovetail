@@ -66,15 +66,14 @@ newer ([why LDC](docs/decisions/0003-toolchain-baseline.md)).
 
 ```sh
 brew install ldc dub sdl3 cairo freetype harfbuzz
-git clone https://github.com/SRXYT/dovetail.git
 ```
 
-Dovetail is not on the DUB registry yet, so point your `dub.json` at the clone:
+Create an application and add Dovetail to it:
 
-```json
-"dependencies": {
-    "dovetail": { "path": "../dovetail" }
-}
+```sh
+dub init myapp --non-interactive
+cd myapp
+dub add dovetail
 ```
 
 Paste the example above into `source/app.d` and run
@@ -83,19 +82,27 @@ fuller starting point.
 
 ### GPU rendering
 
-Dovetail draws with Cairo by default. To add the wgpu renderer, install its
-library once by running `./scripts/fetch-wgpu.sh` in the Dovetail folder, select
-the configuration in your `dub.json`, and pass `"wgpu"` to `runApp`:
+Dovetail draws with Cairo by default. To add the wgpu renderer, select
+its configuration in your `dub.json` and pass `"wgpu"` to `runApp`:
 
 ```json
 "subConfigurations": { "dovetail": "wgpu" }
 ```
 
-## Examples
-
-The examples include both renderers, so run `./scripts/fetch-wgpu.sh` first:
+Then install its library once:
 
 ```sh
+bash ~/.dub/packages/dovetail/0.1.0/dovetail/scripts/fetch-wgpu.sh
+```
+
+## Examples
+
+To run the examples, clone the repository. They include both renderers:
+
+```sh
+git clone https://github.com/SRXYT/dovetail.git
+cd dovetail
+./scripts/fetch-wgpu.sh
 cd examples/showcase
 dub run --compiler=ldc2 -- --backend=wgpu
 ```

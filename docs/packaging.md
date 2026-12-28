@@ -2,8 +2,7 @@
 
 ## Project scaffold
 
-Copy `templates/basic-app/` next to your checkout, adjust the relative `dovetail`
-path in `dub.json` (or use a published package once available), then build:
+Copy `templates/basic-app/`, then build:
 
 ```sh
 dub build -b release --compiler=ldc2

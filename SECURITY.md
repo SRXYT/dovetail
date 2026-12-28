@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Dovetail is pre-1.0 and has no released versions yet. Once releases exist, only
-the latest release on `main` will receive security fixes.
+Dovetail is pre-1.0. Only the latest release receives security fixes.
 
 ## Reporting a vulnerability
 
