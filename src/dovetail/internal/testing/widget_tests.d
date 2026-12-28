@@ -1,5 +1,5 @@
 /**
- * Headless widget and UI-runtime tests (M5) driven through `dovetail.testing`.
+ * Headless widget and UI-runtime tests driven through `dovetail.testing`.
  *
  * These tests are compiled only in unittest builds and require
  * `tests/fonts/DejaVuSans.ttf` from the repository root.

@@ -8,7 +8,7 @@
  * consume shaped glyphs (never raw strings) and ask the face to rasterize
  * individual glyphs into coverage bitmaps.
  *
- * M4 line breaking is greedy word wrapping on ASCII spaces with hard breaks
+ * Line breaking is greedy word wrapping on ASCII spaces with hard breaks
  * inside over-long words and explicit `\n` newlines; full Unicode line-break
  * rules (UAX #14) are out of scope for 0.1. Text is shaped left-to-right with
  * HarfBuzz's default script/direction guessing.

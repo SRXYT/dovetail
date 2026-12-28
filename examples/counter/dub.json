@@ -1,6 +1,6 @@
 {
 	"name": "counter",
-	"description": "M5 counter example: declarative component, signals, buttons, theme.",
+	"description": "Counter example: declarative component, signals, buttons, theme.",
 	"authors": ["Liam Pegus"],
 	"license": "MIT",
 	"targetType": "executable",

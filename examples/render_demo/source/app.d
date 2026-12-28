@@ -97,13 +97,13 @@ int main(string[] args)
     auto font = FontFace.load(fontPath);
 
     // Shape every static text run once; only geometry animates per frame.
-    const ShapedText title = shapeText(TextStyle.make(font, 44), "dovetail");
+    const ShapedText title = shapeText(TextStyle.make(font, 44), "Dovetail");
     const ShapedText subtitle = shapeText(TextStyle.make(font, 15),
-            "M4 renderer demo — Cairo · FreeType · HarfBuzz");
+            "Renderer demo — Cairo · FreeType · HarfBuzz");
     const ShapedText caption = shapeText(TextStyle.make(font, 11),
             "display list · logical pixels · DPR-aware · vsync presentation");
     const ShapedText footer = shapeText(TextStyle.make(font, 11),
-            "software rasterization, native presentation — GPU backend lands in M6");
+            "software rasterization, native presentation");
     const string[] chipLabels = [
         "Shapes & clips", "Gradients & images", "Shaped text"
     ];

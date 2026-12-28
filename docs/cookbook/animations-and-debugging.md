@@ -1,6 +1,6 @@
 # Cookbook: animations, debugging, images and the GPU backend
 
-Patterns below are exercised by the M5/M6 test suite
+Patterns below are exercised by the test suite
 (`widget_tests.d`, `animation.d`, `image.d`, `gpu_tests.d`).
 
 ## 1. Animating with `AnimationController`

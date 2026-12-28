@@ -1,5 +1,5 @@
 /**
- * M5 counter example.
+ * Counter example.
  *
  * Shows a declarative Dovetail app: a `Component` whose persistent state holds a
  * `Signal!int`, built from theme-aware widgets. Clicking +/−/Reset (or focusing a button and

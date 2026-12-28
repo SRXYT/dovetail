@@ -589,7 +589,7 @@ private final class ShowcaseApp : Component
         const colors = theme.colors;
         return new Column([
             new Row([
-                new Avatar("DG", 40, colors.primary, colors.onPrimary),
+                new Avatar("Dt", 40, colors.primary, colors.onPrimary),
                 new SizedBox(10, 0),
                 new Column([
                     new Label("dovetail", TextRole.heading),
@@ -619,12 +619,12 @@ private final class ShowcaseApp : Component
         menuButton.icon = IconName.menu;
         return new Row([
             menuButton, new SizedBox(10, 0),
-            new Avatar("DG", 44, colors.primary, colors.onPrimary),
+            new Avatar("Dt", 44, colors.primary, colors.onPrimary),
             new SizedBox(12, 0),
             new Expanded(new Column([
                 new Row([
                     boldLabel("Dovetail showcase", TextRole.heading),
-                    new Padding(new Badge("M7", colors.primary,
+                    new Padding(new Badge("Preview", colors.primary,
                             colors.onPrimary, "version-badge"), Insets(8, 6, 0, 0)),
 
 

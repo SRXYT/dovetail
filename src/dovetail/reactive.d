@@ -4,7 +4,7 @@
  *
  * Threading contract: reactive state is single-threaded. A signal and every
  * computed or listener that observes it must be created and used on the same
- * thread (the UI thread, once the UI runtime lands in M5).
+ * thread (the UI thread).
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT

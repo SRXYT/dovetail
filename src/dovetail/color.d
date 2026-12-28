@@ -103,7 +103,7 @@ struct GradientStop
 /**
  * Describes how a shape is filled, stroked, or text is drawn.
  *
- * M4 supports solid colors and linear gradients. Gradient endpoints are in
+ * Supports solid colors and linear gradients. Gradient endpoints are in
  * the same logical coordinate space as the shape being painted. Stops must be
  * ordered by offset and contain at least two entries for gradients.
  */

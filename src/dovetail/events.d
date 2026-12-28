@@ -2,8 +2,7 @@
  * Input and focus event types delivered to widgets.
  *
  * All positions and deltas are in logical pixels relative to the window's
- * content area. Platform layers translate native events into these types
- * (M3).
+ * content area. Platform layers translate native events into these types.
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT

@@ -1,7 +1,7 @@
 # Cookbook: extended widgets, overlays, lists, and pickers
 
 All patterns below are exercised by `src/dovetail/internal/testing/advanced_tests.d`
-and the rebuilt `examples/showcase`.
+and `examples/showcase`.
 
 ## Form controls
 

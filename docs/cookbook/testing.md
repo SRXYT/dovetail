@@ -169,7 +169,7 @@ commit them with the code change:
 The suite renders `tests/golden/widgets.png` covering the built-in widgets
 and the custom `Swatch` widget.
 
-## 5. What the M5 tests cover
+## 5. What the framework tests cover
 
 `src/dovetail/internal/testing/widget_tests.d` tests every shipped widget and the
 runtime headlessly:

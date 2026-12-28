@@ -108,8 +108,7 @@ enum StackFit
 /**
  * Pluggable text measurement used by {@link TextBlock}.
  *
- * The full text subsystem (M4) replaces this placeholder with shaped text
- * layout; layout nodes only depend on this interface.
+ * Layout nodes depend only on this interface, not on the text subsystem.
  */
 interface TextMeasurer
 {
@@ -977,7 +976,7 @@ final class Stack : LayoutNode
  * The child is measured with an unbounded main axis and laid out at its full
  * content size, shifted by the clamped {@link scrollOffset} along the scroll
  * axis. The viewport fills any bounded axis and shrink-wraps an unbounded one.
- * Clipping is the renderer/runtime's responsibility (from M4/M5); after
+ * Clipping is the renderer/runtime's responsibility; after
  * `measure`, `scrollOffset` is clamped against the scrollable extent in
  * `_clampedOffset` and `scrollOffset` itself is left untouched.
  */
@@ -1055,8 +1054,7 @@ final class Scroll : LayoutNode
 /**
  * A layout leaf that measures a string through a {@link TextMeasurer}.
  *
- * Placeholder until the full shaped-text subsystem lands in M4; layout code
- * only relies on `TextMeasurer`.
+ * It relies only on `TextMeasurer`; applications use `Label` instead.
  */
 final class TextBlock : LayoutNode
 {

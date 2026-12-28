@@ -1,5 +1,5 @@
 /**
- * M0 hello-window spike.
+ * Hello window, drawn with SDL3 and Cairo directly.
  *
  * Opens an SDL3 window and presents a Cairo-rendered frame each iteration.
  * Its job is to prove the Tier 1 toolchain end to end: LDC + ImportC
@@ -232,7 +232,7 @@ int main(string[] args)
         cairo_fill(cr);
         cairo_pattern_destroy(disc);
 
-        // Placeholder content bars under the ring (text arrives in M4).
+        // Placeholder content bars under the ring.
         const double barW = cw * 0.42;
         const double barH = 7 * scale;
         const double barX = mx - barW * 0.5;
