@@ -27,7 +27,7 @@ import dgui.internal.c.sdl;
 import dgui.platform.sdl : SdlPlatform;
 import dgui.render.displaylist : Command, CommandKind, DisplayList;
 import dgui.render.renderer : LiveResizeRenderer, Renderer, RenderException;
-import dgui.text : FontFace, GlyphBitmap, ShapedText;
+import dgui.text : FontFace, GlyphBitmap;
 import std.math : PI, round;
 import std.string : fromStringz, toStringz;
 

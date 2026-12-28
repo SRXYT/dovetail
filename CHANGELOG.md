@@ -146,6 +146,16 @@ and this project adheres to
   `UiRuntime.theme`, debug overlay toggle, and `--backend=cairo|wgpu`,
   `--debug`, `--light` flags.
 
+### Changed (module structure)
+
+- `dgui.controls` is split into `dgui.lists`, `dgui.navigation`, `dgui.forms`
+  and `dgui.textarea`, and `TextField` moved to `dgui.textfield`. The old
+  modules re-export them, so no import has to change.
+- `TextField` and `TextArea` share a `TextInput` base class and one editing
+  implementation. `TextArea` wraps only edited paragraphs again, shapes only
+  visible lines, scrolls with the wheel, takes Page Up/Down and a
+  `controller`, and turns pasted `\r\n` into `\n`.
+
 ### Fixed (window resizing)
 
 - Content is laid out and drawn while the user drags a window edge, instead of

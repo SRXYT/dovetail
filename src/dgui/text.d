@@ -18,7 +18,6 @@
  */
 module dgui.text;
 
-import dgui.geometry : Size;
 import dgui.internal.c.freetype;
 import dgui.internal.c.harfbuzz;
 import std.file : exists;

@@ -112,14 +112,20 @@ signal change -> invalidate component -> schedule frame (dirty flag, vsync)
 | `dgui.titlebar`                 | `TitleBar` window drag area, `WindowControls` | Done |
 | `dgui.platform.sdl`             | SDL3 window, event loop, input, clipboard, cursors | Done (M3) |
 | `dgui.ui`                       | Widgets, components, elements, reconciliation, `UiRuntime` (+ overlay layer, hover/cursor/clipboard), `FocusTree`, `CustomWidget` protocol | Done (M5/M6/post-M6) |
-| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `TextField` (selection/clipboard/obscure/validation), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |
+| `dgui.widgets`                  | Layout wrappers + `Label`, `Button`, `Checkbox` (+validation captions), `ProgressBar`, `Divider`, `Container`, `ScrollView`/`ScrollController`, `Spacer`, `Wrap`/`Grid`/`ConstrainedBox`/`AspectRatio` | Done (M5/post-M6) |
 | `dgui.theme`                    | Color schemes, typography, spacing/radius tokens | Done (M5) |
 | `dgui.testing`                  | `WidgetTester`, synthetic events, queries, golden assertions | Done (M5) |
 | `dgui.app`                      | `App` event loop, `runApp`, `RendererRegistry` (`cairo`, `wgpu`), debug overlay flag | Done (M5/M6) |
 | `dgui.animation`                | `Easing`, `AnimationController`, `Transition`, `applyEasing` | Done (M6) |
 | `dgui.image`                    | `Image`, `decodeImage`, `loadImage` (PNG/JPEG/BMP via stb_image shim) | Done (M6) |
 | `dgui.render.gpu`               | GPU renderer backend (wgpu-native, Metal first)  | Done (M6) |
-| `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Scrollbar`, `ListView`, `GridView`, `Table`, `SplitPane`, `TabBar`, `PageView`, `FormController`/`Form`, `TextArea` | Done (post-M6) |
+| `dgui.controls`                 | `Slider`, `Switch`, `Radio`/`RadioGroup`, `Chip`, `Badge`, `Avatar`, `Card`, `ImageView`, `Icon`, `ListTile`, `ExpansionTile`, `SpinBox`, `Shortcut`, `Semantics`; re-exports the four modules below | Done (post-M6) |
+| `dgui.lists`                    | `Scrollbar` and virtualized `ListView`, `GridView`, `Table` | Done |
+| `dgui.navigation`               | `SplitPane`, `TabBar`, `PageView` | Done |
+| `dgui.forms`                    | Validators, `FormController`, `Form` | Done |
+| `dgui.textarea`                 | `TextArea` and its cached line layout | Done |
+| `dgui.textfield`                | `TextField`, re-exported by `dgui.widgets` | Done |
+| `dgui.editing`                  | `TextInput` base and shared editing: selection, undo, clipboard, IME, input box | Done |
 | `dgui.overlays`                 | `Dialog`/`AlertDialog`, `Drawer`, `Tooltip`, `Toast`, `PopupMenu`, `DropdownButton`, `SearchBox`, `ContextMenuRegion` | Done (post-M6) |
 | `dgui.icons`                    | `IconName`, `drawIcon`, `drawSpinner`: stroked vector icons | Done |
 | `dgui.menus`                    | `Menu`, `MenuRow`, `PopupMenuItem`, `showMenu`: rows shared by every menu | Done |

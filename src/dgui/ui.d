@@ -17,9 +17,9 @@ import core.time : MonoTime;
 import dgui.animation : AnimationController, Easing, Transition;
 import dgui.color : Color, Paint;
 import dgui.events : Key, KeyAction, KeyEvent, Modifiers, PointerEvent,
-    PointerButton, PointerPhase, TextInputEvent, WheelEvent;
+    PointerButton, PointerPhase, WheelEvent;
 import dgui.geometry : Constraints, Mat2D, Rect, Size, Vec2;
-import dgui.layout : LayoutNode;
+import dgui.layout : LayoutNode, SizedBoxNode = SizedBox;
 import dgui.platform : CursorShape, Platform, SystemTheme, TitleBarMetrics, TitleBarStyle;
 import dgui.reactive : ReactiveObserver, ReactiveSource, trackReads;
 import dgui.render.displaylist : Command, DisplayList;
@@ -580,6 +580,68 @@ abstract class RenderElement : Element
     }
 }
 
+/// Element with one child from its widget. By default it takes the layout and
+/// look of the child.
+package(dgui) abstract class SingleChildElement : RenderElement
+{
+    /// The mounted child.
+    protected Element _child;
+
+    this(Widget widget)
+    {
+        super(widget);
+    }
+
+    /// The child that the current widget describes.
+    protected abstract Widget childWidget();
+
+    override void mount(UiRuntime runtime, Element parent)
+    {
+        super.mount(runtime, parent);
+        _child = runtime.mountChild(childWidget(), this);
+    }
+
+    override void update(Widget newWidget)
+    {
+        super.update(newWidget);
+        _child = runtime.reconcileChild(_child, childWidget(), this);
+    }
+
+    override void unmount()
+    {
+        if (_child !is null)
+        {
+            _child.unmount();
+            _child = null;
+        }
+        super.unmount();
+    }
+
+    override Element[] directChildren()
+    {
+        return _child !is null ? [_child] : null;
+    }
+
+    override void paint(ref DisplayList list, Theme theme)
+    {
+        if (_child !is null)
+            _child.paint(list, theme);
+    }
+
+    override LayoutNode buildLayout()
+    {
+        _layoutNode = childLayout();
+        return _layoutNode;
+    }
+
+    /// Layout of the child, or an empty box when it has none.
+    protected final LayoutNode childLayout()
+    {
+        auto node = _child !is null ? _child.buildLayout() : null;
+        return node !is null ? node : new SizedBoxNode(0, 0);
+    }
+}
+
 private final class CustomWidgetNode : LayoutNode
 {
     private CustomWidgetElement _owner;
@@ -1046,10 +1108,13 @@ final class UiRuntime
 
     private DisplayList _displayList;
     private ComponentElement[] _dirtyComponents;
+    // Element that receives the pointer until the button is released.
     private Element _pointerCapture;
     private PointerButton _captureButton;
+    // Element to focus again when the window becomes active.
     private Element _windowFocus;
     private AnimationController[] _animations;
+    // Animations that are dropped once they finish.
     private AnimationController[] _transientAnimations;
     private bool _debugOverlay;
     private Theme _theme;
@@ -1063,15 +1128,19 @@ final class UiRuntime
     private bool _reducedMotion;
     // Whether the application chose the value, so the system setting is ignored.
     private bool _reducedMotionSet;
+    // Hovered element and its ancestors.
     private Element[] _hoverChain;
     private CursorShape _cursorShape = CursorShape.arrow;
     private string delegate() _clipboardRead;
     private void delegate(string) _clipboardWrite;
+    // Clipboard contents when no platform provides one, as in tests.
     private string _fallbackClipboard = "";
     private bool _hasPointer;
     private Vec2 _lastPointer = Vec2(0, 0);
+    // Element that keeps receiving the wheel during one scroll gesture.
     private Element _wheelTarget;
     private MonoTime _wheelLastTime;
+
     private struct ShortcutEntry
     {
         int id;

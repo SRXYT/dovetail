@@ -13,7 +13,7 @@ import dgui.icons : drawIcon, IconName;
 import dgui.layout : LayoutNode;
 import dgui.platform : CursorShape;
 import dgui.render.displaylist : DisplayList;
-import dgui.text : ShapedText, shapeText;
+import dgui.text : shapeText;
 import dgui.theme : TextRole, Theme;
 import dgui.ui : Element, RenderElement, UiRuntime, Widget;
 import std.datetime.systime : Clock;
@@ -208,10 +208,11 @@ private final class DatePickerNode : LayoutNode
 
 private final class DatePickerElement : RenderElement
 {
+    // Month on display, which need not be that of the selected date.
     private int _viewYear;
     private int _viewMonth;
+    // Selected date when the month last followed it.
     private CalendarDate _lastValue;
-
     private Vec2 _pointer = nowhere;
 
     this(DatePicker widget)
@@ -360,22 +361,10 @@ private final class DatePickerElement : RenderElement
             next = addDays(next, 7);
             break;
         case Key.pageUp:
-            _viewMonth--;
-            if (_viewMonth < 1)
-            {
-                _viewMonth = 12;
-                _viewYear--;
-            }
-            requestPump();
+            shiftMonth(-1);
             return true;
         case Key.pageDown:
-            _viewMonth++;
-            if (_viewMonth > 12)
-            {
-                _viewMonth = 1;
-                _viewYear++;
-            }
-            requestPump();
+            shiftMonth(1);
             return true;
         default:
             return false;

@@ -30,7 +30,8 @@ import dgui.layout : LayoutNode;
 import dgui.platform : TitleBarStyle;
 import dgui.render.displaylist : DisplayList;
 import dgui.theme : Theme;
-import dgui.ui : BuildContext, Component, Element, RenderElement, SemanticRole, UiRuntime, Widget;
+import dgui.ui : BuildContext, Component, Element, RenderElement, SemanticRole,
+    SingleChildElement, Widget;
 import dgui.widgets : CrossAxisAlignment, MainAxisAlignment, MainAxisSize, Row, SizedBox;
 import std.math : PI;
 
@@ -77,10 +78,8 @@ final class TitleBar : Widget
     }
 }
 
-private final class TitleBarElement : RenderElement
+private final class TitleBarElement : SingleChildElement
 {
-    private Element _child;
-
     this(TitleBar widget)
     {
         super(widget);
@@ -91,31 +90,9 @@ private final class TitleBarElement : RenderElement
         return cast(TitleBar) widget;
     }
 
-    override void mount(UiRuntime runtime, Element parent)
+    override protected Widget childWidget()
     {
-        super.mount(runtime, parent);
-        _child = runtime.mountChild(bar.child, this);
-    }
-
-    override void update(Widget newWidget)
-    {
-        super.update(newWidget);
-        _child = runtime.reconcileChild(_child, bar.child, this);
-    }
-
-    override void unmount()
-    {
-        if (_child !is null)
-        {
-            _child.unmount();
-            _child = null;
-        }
-        super.unmount();
-    }
-
-    override Element[] directChildren()
-    {
-        return _child !is null ? [_child] : null;
+        return bar.child;
     }
 
     @property override bool isWindowDragArea() const

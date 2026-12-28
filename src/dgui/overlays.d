@@ -20,8 +20,8 @@ import dgui.platform : CursorShape, TitleBarStyle;
 import dgui.render.displaylist : DisplayList;
 import dgui.text : FontWeight, ShapedText, shapeText;
 import dgui.theme : Elevation, TextRole, Theme;
-import dgui.ui : CustomWidget, Element, OverlayHandle, OverlayMotion,
-    OverlayPlacement, OverlaySpec, RenderElement, UiRuntime, Widget;
+import dgui.ui : CustomWidget, Element, OverlayHandle, OverlayMotion, OverlayPlacement,
+    OverlaySpec, RenderElement, SingleChildElement, UiRuntime, Widget;
 import dgui.widgets : Button, ButtonSize, ButtonStyle, Column, ConstrainedBox,
     Label, Row, SizedBox, Surface, TextField;
 
@@ -413,9 +413,8 @@ final class Tooltip : Widget
     }
 }
 
-private final class TooltipElement : RenderElement
+private final class TooltipElement : SingleChildElement
 {
-    private Element _child;
     private OverlayHandle _handle;
 
     this(Tooltip widget)
@@ -432,16 +431,14 @@ private final class TooltipElement : RenderElement
                 runtime.theme.radiusSmall, Elevation.medium);
     }
 
-    override void mount(UiRuntime runtime, Element parent)
+    override protected Widget childWidget()
     {
-        super.mount(runtime, parent);
-        _child = runtime.mountChild((cast(Tooltip) widget).child, this);
+        return (cast(Tooltip) widget).child;
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        _child = runtime.reconcileChild(_child, (cast(Tooltip) widget).child, this);
         if (_handle !is null && _handle.isOpen)
             _handle.update(tipContent());
     }
@@ -453,26 +450,7 @@ private final class TooltipElement : RenderElement
             _handle.close();
             _handle = null;
         }
-        if (_child !is null)
-        {
-            _child.unmount();
-            _child = null;
-        }
         super.unmount();
-    }
-
-    override Element[] directChildren()
-    {
-        return _child !is null ? [_child] : null;
-    }
-
-    override LayoutNode buildLayout()
-    {
-        auto node = _child !is null ? _child.buildLayout() : null;
-        if (node is null)
-            node = new layout.SizedBox(0, 0);
-        _layoutNode = node;
-        return _layoutNode;
     }
 
     override void onHoverChanged(bool hoveredValue)
@@ -498,12 +476,6 @@ private final class TooltipElement : RenderElement
             _handle.close();
             _handle = null;
         }
-    }
-
-    override void paint(ref DisplayList list, Theme theme)
-    {
-        if (_child !is null)
-            _child.paint(list, theme);
     }
 }
 
@@ -1171,9 +1143,8 @@ final class ContextMenuRegion : Widget
     }
 }
 
-private final class ContextMenuRegionElement : RenderElement
+private final class ContextMenuRegionElement : SingleChildElement
 {
-    private Element _child;
     private OverlayHandle _handle;
 
     this(ContextMenuRegion widget)
@@ -1181,16 +1152,14 @@ private final class ContextMenuRegionElement : RenderElement
         super(widget);
     }
 
-    override void mount(UiRuntime runtime, Element parent)
+    override protected Widget childWidget()
     {
-        super.mount(runtime, parent);
-        _child = runtime.mountChild((cast(ContextMenuRegion) widget).child, this);
+        return (cast(ContextMenuRegion) widget).child;
     }
 
     override void update(Widget newWidget)
     {
         super.update(newWidget);
-        _child = runtime.reconcileChild(_child, (cast(ContextMenuRegion) widget).child, this);
         if (_handle !is null && _handle.isOpen)
         {
             _handle.close();
@@ -1205,32 +1174,7 @@ private final class ContextMenuRegionElement : RenderElement
             _handle.close();
             _handle = null;
         }
-        if (_child !is null)
-        {
-            _child.unmount();
-            _child = null;
-        }
         super.unmount();
-    }
-
-    override Element[] directChildren()
-    {
-        return _child !is null ? [_child] : null;
-    }
-
-    override LayoutNode buildLayout()
-    {
-        auto node = _child !is null ? _child.buildLayout() : null;
-        if (node is null)
-            node = new layout.SizedBox(0, 0);
-        _layoutNode = node;
-        return _layoutNode;
-    }
-
-    override void paint(ref DisplayList list, Theme theme)
-    {
-        if (_child !is null)
-            _child.paint(list, theme);
     }
 
     override bool onPointerDown(PointerEvent ev)

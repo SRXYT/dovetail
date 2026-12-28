@@ -171,6 +171,9 @@ fully responsible for everything they submit.
 
 ## Extended widget, overlay, and interaction rules (post-M6)
 
+- Text inputs share `EditableElement` in `dgui.editing`; put anything that does
+  not depend on layout there. Elements with one child extend
+  `SingleChildElement`.
 - New modules `dgui.controls`, `dgui.overlays`, `dgui.pickers` have explicit
   layering rules in `architecture.d`; controls may use widgets/ui/image/
   platform/animation/reactive/render, overlays may use widgets/ui/platform

@@ -235,10 +235,12 @@ version (unittest)
                 "dgui.geometry", "dgui.color", "dgui.events", "dgui.reactive",
                 "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets",
                 "dgui.testing", "dgui.app", "dgui.animation", "dgui.image",
-                "dgui.controls", "dgui.overlays", "dgui.pickers", "dgui.resources",
-                "dgui.titlebar", "dgui.platform", "dgui.render.displaylist",
-                "dgui.render.renderer", "dgui.feedback", "dgui.icons",
-                "dgui.menus"
+                "dgui.controls", "dgui.overlays", "dgui.pickers",
+                "dgui.resources", "dgui.titlebar", "dgui.platform",
+                "dgui.render.displaylist", "dgui.render.renderer",
+                "dgui.feedback", "dgui.icons", "dgui.menus", "dgui.editing",
+                "dgui.forms", "dgui.lists", "dgui.navigation", "dgui.textarea",
+                "dgui.textfield"
             ];
         case "dgui.geometry":
             return [];
@@ -274,12 +276,45 @@ version (unittest)
                 "dgui.layout", "dgui.platform", "dgui.render.displaylist",
                 "dgui.text", "dgui.theme", "dgui.ui"
             ];
+        case "dgui.editing":
+            return [
+                "dgui.color", "dgui.events", "dgui.geometry", "dgui.menus",
+                "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui"
+            ];
+        case "dgui.textfield":
+            return [
+                "dgui.color", "dgui.editing", "dgui.events", "dgui.geometry",
+                "dgui.icons", "dgui.layout", "dgui.platform",
+                "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui"
+            ];
+        case "dgui.textarea":
+            return [
+                "dgui.color", "dgui.editing", "dgui.events", "dgui.geometry",
+                "dgui.layout", "dgui.platform", "dgui.render.displaylist",
+                "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets"
+            ];
+        case "dgui.lists":
+            return [
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.icons", "dgui.layout", "dgui.platform",
+                "dgui.render.displaylist", "dgui.text", "dgui.theme", "dgui.ui",
+                "dgui.widgets"
+            ];
+        case "dgui.navigation":
+            return [
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.layout", "dgui.platform", "dgui.render.displaylist",
+                "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets"
+            ];
+        case "dgui.forms":
+            return ["dgui.ui"];
         case "dgui.controls":
             return [
-                "dgui.icons", "dgui.menus", "dgui.animation", "dgui.color",
-                "dgui.events", "dgui.geometry", "dgui.image", "dgui.layout",
-                "dgui.platform", "dgui.reactive", "dgui.render.displaylist",
-                "dgui.text", "dgui.theme", "dgui.ui", "dgui.widgets"
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.forms",
+                "dgui.geometry", "dgui.icons", "dgui.image", "dgui.layout",
+                "dgui.lists", "dgui.menus", "dgui.navigation", "dgui.platform",
+                "dgui.render.displaylist", "dgui.text", "dgui.textarea",
+                "dgui.theme", "dgui.ui", "dgui.widgets"
             ];
         case "dgui.overlays":
             return [
@@ -309,10 +344,10 @@ version (unittest)
             ];
         case "dgui.widgets":
             return [
-                "dgui.icons", "dgui.menus", "dgui.animation", "dgui.color",
-                "dgui.events", "dgui.geometry", "dgui.layout", "dgui.platform",
+                "dgui.animation", "dgui.color", "dgui.events", "dgui.geometry",
+                "dgui.icons", "dgui.layout", "dgui.menus", "dgui.platform",
                 "dgui.reactive", "dgui.render.displaylist", "dgui.text",
-                "dgui.theme", "dgui.ui"
+                "dgui.textfield", "dgui.theme", "dgui.ui"
             ];
         case "dgui.testing":
             return [

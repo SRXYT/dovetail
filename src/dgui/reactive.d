@@ -11,6 +11,9 @@
  */
 module dgui.reactive;
 
+import std.algorithm : canFind, filter;
+import std.array : array;
+
 /**
  * Handle to a signal listener registration.
  *
@@ -73,6 +76,30 @@ package(dgui) interface ReactiveSource
     void detachObserver(ReactiveObserver observer);
 }
 
+/// Observers of one source, each registered at most once.
+private struct ObserverList
+{
+    private ReactiveObserver[] _observers;
+
+    void add(ReactiveObserver observer)
+    {
+        if (observer !is null && !_observers.canFind!((a, b) => a is b)(observer))
+            _observers ~= observer;
+    }
+
+    void remove(ReactiveObserver observer)
+    {
+        _observers = _observers.filter!(existing => existing !is observer).array;
+    }
+
+    void notify()
+    {
+        // A copy, so that observers may come and go while being notified.
+        foreach (observer; _observers.dup)
+            observer.sourceChanged();
+    }
+}
+
 // Module-level reactive state. D module variables are thread-local, matching
 // the single-thread contract above.
 private ReactiveObserver _currentObserver;
@@ -100,7 +127,7 @@ final class Signal(T) : ReactiveSource
     private T _value;
     private T _notifiedValue;
     private uint _version;
-    private ReactiveObserver[] _observers;
+    private ObserverList _observers;
     private ListenerEntry[] _listeners;
     private ulong _nextListenerId = 1;
     private bool _pending;
@@ -187,27 +214,13 @@ final class Signal(T) : ReactiveSource
     /// ignored.
     void attachObserver(ReactiveObserver observer)
     {
-        if (observer is null)
-            return;
-        foreach (existing; _observers)
-        {
-            if (existing is observer)
-                return;
-        }
-        _observers ~= observer;
+        _observers.add(observer);
     }
 
     /// `ReactiveSource`: removes an observer. Unknown observers are ignored.
     void detachObserver(ReactiveObserver observer)
     {
-        foreach (i, existing; _observers)
-        {
-            if (existing is observer)
-            {
-                _observers = _observers[0 .. i] ~ _observers[i + 1 .. $];
-                return;
-            }
-        }
+        _observers.remove(observer);
     }
 
     private void removeListener(ulong id)
@@ -237,8 +250,7 @@ final class Signal(T) : ReactiveSource
 
         // Iterate over snapshots so observers/listeners may mutate
         // registrations while being notified.
-        foreach (observer; _observers.dup)
-            observer.sourceChanged();
+        _observers.notify();
         foreach (entry; _listeners.dup)
             entry.callback(_value);
     }
@@ -264,7 +276,7 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
     private bool _evaluating;
     private ReactiveSource[] _sources;
     private ReactiveSource[] _collected;
-    private ReactiveObserver[] _observers;
+    private ObserverList _observers;
 
     /// Creates a computed value from `evaluate`. Nothing is evaluated until
     /// `value` is first read.
@@ -294,8 +306,7 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
         if (!_dirty)
         {
             _dirty = true;
-            foreach (observer; _observers.dup)
-                observer.sourceChanged();
+            _observers.notify();
         }
     }
 
@@ -313,27 +324,13 @@ final class Computed(T) : ReactiveSource, ReactiveObserver
     /// `ReactiveSource`: registers a dependent observer.
     void attachObserver(ReactiveObserver observer)
     {
-        if (observer is null)
-            return;
-        foreach (existing; _observers)
-        {
-            if (existing is observer)
-                return;
-        }
-        _observers ~= observer;
+        _observers.add(observer);
     }
 
     /// `ReactiveSource`: removes a dependent observer.
     void detachObserver(ReactiveObserver observer)
     {
-        foreach (i, existing; _observers)
-        {
-            if (existing is observer)
-            {
-                _observers = _observers[0 .. i] ~ _observers[i + 1 .. $];
-                return;
-            }
-        }
+        _observers.remove(observer);
     }
 
     private void recompute()

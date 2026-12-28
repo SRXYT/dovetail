@@ -13,7 +13,7 @@
 module dgui.platform.sdl;
 
 import dgui.events : FocusEvent, FocusPhase, Key, KeyAction, KeyEvent, Modifiers,
-    PointerButton, PointerEvent, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
+    PointerButton, PointerPhase, TextEditingEvent, TextInputEvent, WheelEvent;
 import dgui.geometry : Size, Vec2;
 import dgui.internal.c.sdl;
 import dgui.platform : CursorShape, DragAreaTest, RedrawHandler, Platform, PlatformEvent,

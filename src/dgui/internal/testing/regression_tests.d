@@ -14,7 +14,9 @@ version (unittest)
     import dgui.render.cairo : CairoRenderer;
     import dgui.testing : WidgetTester;
     import core.time : Duration, hours;
+    import std.algorithm : canFind;
     import std.conv : to;
+    import std.format : format;
 
     /// Component whose `build` is supplied by the test.
     private final class Host : Component
@@ -580,4 +582,35 @@ unittest
     renderer.onFrame = () @trusted { app.runtime.quit(); };
     app.run();
     assert(renderer.frames.length == 4 && !renderer.live);
+}
+
+unittest
+{
+    // A text area scrolls with the wheel and returns to the caret on input.
+    string text;
+    foreach (i; 0 .. 50)
+        text ~= format("line %d\n", i);
+    auto scroll = new ScrollController();
+    auto tester = WidgetTester(testTheme(), Size(300, 200));
+    string changed;
+    auto area = new TextArea(text, "", (string value) { changed = value; }, "area", 96, 150);
+    area.controller = scroll;
+    tester.pumpWidget(area);
+    assert(scroll.offset == scroll.maxOffset && scroll.maxOffset > 0, "the caret is at the end");
+    tester.wheel(Vec2(50, 50), Vec2(0, -100));
+    tester.pump();
+    assert(scroll.offset == scroll.maxOffset - 100);
+    tester.tap(Vec2(20, 20));
+    const double before = scroll.offset;
+    tester.pressKey(Key.pageUp);
+    tester.pump();
+    assert(scroll.offset < before);
+    tester.wheel(Vec2(50, 50), Vec2(0, 1000));
+    tester.pump();
+    assert(scroll.offset == scroll.maxOffset);
+    tester.runtime.setClipboardText("a\r\nb\rc");
+    tester.pressKey(Key.v, Modifiers(false, false, false, true));
+    tester.pump();
+    assert(changed.canFind("a\nb\nc") && !changed.canFind('\r'));
+    assert(scroll.offset < before, "the caret is visible again");
 }
