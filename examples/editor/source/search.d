@@ -6,7 +6,7 @@
  */
 module search;
 
-import dgui : TextRange;
+import dovetail : TextRange;
 import std.algorithm : max;
 import std.array : appender;
 import std.uni : toLower;

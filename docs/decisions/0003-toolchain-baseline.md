@@ -5,7 +5,7 @@
 
 ## Context
 
-Tier 1 for dgui 0.1 is macOS arm64. The framework needs a D compiler that
+Tier 1 for Dovetail 0.1 is macOS arm64. The framework needs a D compiler that
 produces native arm64 binaries, links against Homebrew's arm64 SDL3/Cairo
 libraries, and supports ImportC for the C headers.
 

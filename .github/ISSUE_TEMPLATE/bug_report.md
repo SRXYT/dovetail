@@ -11,7 +11,7 @@ A clear description of the bug.
 ## Environment
 
 - OS and version (Tier 1 is macOS arm64):
-- dgui commit/version:
+- Dovetail commit/version:
 - Compiler (`ldc2 --version | head -1`):
 - System library versions (`pkg-config --modversion sdl3 cairo`):
 

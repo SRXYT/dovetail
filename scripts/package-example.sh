@@ -34,11 +34,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>dgui $NAME</string>
+    <string>Dovetail $NAME</string>
     <key>CFBundleExecutable</key>
     <string>$EXAMPLE</string>
     <key>CFBundleIdentifier</key>
-    <string>com.dgui.$EXAMPLE</string>
+    <string>com.dovetail.$EXAMPLE</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

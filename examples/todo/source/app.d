@@ -11,7 +11,7 @@
  */
 module app;
 
-import dgui;
+import dovetail;
 import std.conv : to;
 import std.file : exists;
 import std.stdio : stderr, writeln;
@@ -166,7 +166,7 @@ int main(string[] args)
         return 1;
     }
     auto font = FontFace.load(fontPath);
-    runApp(new TodoApp(), Theme.dark(font), WindowSpec("dgui — todo", 640,
+    runApp(new TodoApp(), Theme.dark(font), WindowSpec("Dovetail — todo", 640,
             520), backend, true, showDebug);
     return 0;
 }

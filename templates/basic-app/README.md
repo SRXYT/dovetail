@@ -1,6 +1,6 @@
-# dgui basic app template
+# Dovetail basic app template
 
-Copy this directory into your project, update the `dgui` path in `dub.json`,
+Copy this directory into your project, update the `dovetail` path in `dub.json`,
 then run `dub run --compiler=ldc2`.
 
 It demonstrates a `Component` with reactive state, bold typography via

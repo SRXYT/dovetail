@@ -13,14 +13,14 @@ headlessly in CI.
 
 ## Decision
 
-Implement the platform boundary as a `dgui.platform.Platform` interface with
+Implement the platform boundary as a `dovetail.platform.Platform` interface with
 two implementations:
 
-- **`SdlPlatform`** (`dgui.platform.sdl`) — production Tier 1 backend using
-  system SDL3 through `dgui.internal.c.sdl` (ImportC). SDL video is initialised
+- **`SdlPlatform`** (`dovetail.platform.sdl`) — production Tier 1 backend using
+  system SDL3 through `dovetail.internal.c.sdl` (ImportC). SDL video is initialised
   on `open` and shut down on `close`; the window requests resizable and
   high-pixel-density flags.
-- **`HeadlessPlatform`** (`dgui.platform`) — deterministic in-memory double
+- **`HeadlessPlatform`** (`dovetail.platform`) — deterministic in-memory double
   used by framework tests: configurable initial DPR, `pushEvent`, `resize`
   (updates logical/physical metrics and queues a `resized` event), in-memory
   clipboard and cursor tracking; `waitEvents` never blocks.
@@ -37,7 +37,7 @@ two implementations:
   user) is negated so `WheelEvent.delta.y` stays positive-down.
 - Keyboard events map non-text keys (Escape, Enter/keypad Enter, Tab,
   Backspace, Delete, Insert, Home, End, Page Up/Down, arrows, Space, F1–F12)
-  to `dgui.events.Key`. Unrecognised keys (printable characters) arrive via
+  to `dovetail.events.Key`. Unrecognised keys (printable characters) arrive via
   `SDL_EVENT_TEXT_INPUT`, mapped to `TextInputEvent` UTF-8. `repeat` maps to
   `KeyAction.repeat`; modifiers map from SDL's `SDL_Keymod` bits.
 - `SDL_EVENT_WINDOW_RESIZED`, `PIXEL_SIZE_CHANGED`, and
@@ -65,7 +65,7 @@ renderer presentation (vsync, from M4) to pace frames.
 
 `SdlPlatform` methods implement the `@safe` `Platform` interface as
 `@trusted`, confining all SDL pointer/union access to this single backend.
-The SDL window pointer is available only through a `package(dgui)` accessor
+The SDL window pointer is available only through a `package(dovetail)` accessor
 (`sdlWindow`) for renderer backends and tests; it is not public API.
 
 ## Consequences

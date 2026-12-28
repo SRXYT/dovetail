@@ -1,11 +1,11 @@
-# ADR 0002 — C bindings via ImportC inside `dgui.internal.c`
+# ADR 0002 — C bindings via ImportC inside `dovetail.internal.c`
 
 - Status: Accepted
 - Date: 2026-12-24
 
 ## Context
 
-dgui depends on four C libraries on macOS arm64: SDL3 (windowing/input),
+Dovetail depends on four C libraries on macOS arm64: SDL3 (windowing/input),
 Cairo (2D rendering), and later FreeType and HarfBuzz (text). We need to call
 them from D while keeping the public API free of C types and keeping
 maintenance and licensing simple.
@@ -30,10 +30,10 @@ Options considered:
 Use **ImportC** in dedicated internal binding modules:
 
 ```
-src/dgui/internal/c/sdl.d      -> public import SDL3.SDL;
-src/dgui/internal/c/cairo.d    -> public import cairo;
-src/dgui/internal/c/freetype.d -> public import freetype;   (M4)
-src/dgui/internal/c/harfbuzz.d -> public import hb;         (M4)
+src/dovetail/internal/c/sdl.d      -> public import SDL3.SDL;
+src/dovetail/internal/c/cairo.d    -> public import cairo;
+src/dovetail/internal/c/freetype.d -> public import freetype;   (M4)
+src/dovetail/internal/c/harfbuzz.d -> public import hb;         (M4)
 ```
 
 Build flags live in the root `dub.json`:
@@ -62,13 +62,13 @@ rendered 60+ animated frames via Cairo, and exited cleanly.
 - **Token-pasting macros:** `SDL_WINDOW_RESIZABLE` expands through
   `SDL_UINT64_C(...)` which ImportC cannot fold in expression position.
   Mirror such values as documented D enum constants in the binding module
-  (e.g. `dguiWindowResizable`, `dguiWindowHighPixelDensity`) and keep a
+  (e.g. `dovetailWindowResizable`, `dovetailWindowHighPixelDensity`) and keep a
   comment naming the original macro.
 - **`size_t` alias collision:** importing SDL brings C `size_t` into scope,
   shadowing D's. Internal code casts through `ulong`/`ptrdiff_t` rather than
   using a bare `size_t`.
-- **Quarantine:** only `dgui.internal.*` and renderer/platform backends may
-  import `dgui.internal.c.*`. Public API never exposes C types, pointers, or
+- **Quarantine:** only `dovetail.internal.*` and renderer/platform backends may
+  import `dovetail.internal.c.*`. Public API never exposes C types, pointers, or
   aliases.
 
 ## Consequences

@@ -1,4 +1,4 @@
-# dgui roadmap
+# Dovetail roadmap
 
 Milestones are sequential; each one must satisfy its acceptance criteria
 before the next begins. Every milestone's **Definition of Done** also
@@ -13,7 +13,7 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 | **M2** | Layout engine: constraints, Row/Column, Stack, Padding, Align, SizedBox, Scroll; text-measure interface | **Complete** |
 | **M3** | Platform layer: SDL3 window, event loop, HiDPI, input, clipboard, cursors, frame scheduler | **Complete** |
 | **M4** | Renderer MVP: Cairo backend, FreeType/HarfBuzz text, golden-image pipeline | **Complete** |
-| **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dgui.testing`, public custom-widget/paint API | **Complete** |
+| **M5** | UI runtime: components, reconciliation, focus, theme, core widgets, `dovetail.testing`, public custom-widget/paint API | **Complete** |
 | **M6** | GPU backend (wgpu-native), animations, images, accessibility/IME, polish | **Complete** |
 | **Post-M6** | Extended widgets/views, overlays, virtual lists, pickers, rich text editing, demo dashboard | **Complete** |
 | **Post-M6 app essentials** | FontBook/weights, global shortcuts, window/close controls, system theme, native file dialogs/drop, resources, undo/redo, soft wrap, image cleanup, atlas reset, packaging template | **Complete** |
@@ -22,12 +22,12 @@ behavior changes, clean format/lint/CI, and a changelog entry.
 
 - [x] Install and verify toolchain (LDC 1.43.0, dub 1.43.0, SDL3 3.4.22,
       Cairo 1.18.6) on macOS arm64.
-- [x] Decide binding strategy: ImportC inside `dgui.internal.c.*`
+- [x] Decide binding strategy: ImportC inside `dovetail.internal.c.*`
       ([ADR 0002](decisions/0002-importc-binding-strategy.md)).
 - [x] Choose license: MIT © 2026 Liam Pegus
       ([ADR 0001](decisions/0001-license-mit.md)).
 - [x] Record toolchain baseline ([ADR 0003](decisions/0003-toolchain-baseline.md)).
-- [x] Repository scaffold: `dub.json`, `src/dgui`, `examples/hello`,
+- [x] Repository scaffold: `dub.json`, `src/dovetail`, `examples/hello`,
       `.gitignore`, `.editorconfig`.
 - [x] `examples/hello` opens an SDL3 window, renders with Cairo, exits
       cleanly after `--frames=N`; verified locally (1440x880 pixels at 2x DPR).
@@ -43,28 +43,28 @@ runs on macOS arm64; an AI or new contributor can read `README.md` and
 
 ## M1 — Core (headless) — Complete
 
-- [x] `dgui.geometry`: `Vec2`, `Size`, `Insets`, `Rect`, `Constraints` (tight,
+- [x] `dovetail.geometry`: `Vec2`, `Size`, `Insets`, `Rect`, `Constraints` (tight,
       loose, constrain, deflate) with boundary tests; 100% line coverage.
-- [x] `dgui.color`: `Color` (RGB8 conversion, alpha, premultiply) and `Paint`.
-- [x] `dgui.events`: pointer, wheel, key, text-input, and focus event types
+- [x] `dovetail.color`: `Color` (RGB8 conversion, alpha, premultiply) and `Paint`.
+- [x] `dovetail.events`: pointer, wheel, key, text-input, and focus event types
       plus `Modifiers`, `PointerButton`, `PointerPhase`, `Key`, `KeyAction`,
       `FocusPhase`.
-- [x] `dgui.reactive`: `Signal!T`, `Computed!T` (lazy, dynamic dependencies,
+- [x] `dovetail.reactive`: `Signal!T`, `Computed!T` (lazy, dynamic dependencies,
       chained computed values), `Subscription`, and `batch` with coalescing,
       nested batches, re-entrant updates, and exception safety.
-- [x] `dgui.render.displaylist`: `DisplayList` and `Command`/`CommandKind`
+- [x] `dovetail.render.displaylist`: `DisplayList` and `Command`/`CommandKind`
       (fill/stroke rects and rounded rects, clip push/pop, images).
-- [x] `dgui.render.renderer`: `Renderer` interface (`beginFrame`, `draw`,
+- [x] `dovetail.render.renderer`: `Renderer` interface (`beginFrame`, `draw`,
       `endFrame`) with a fake-backend contract test.
-- [x] Architecture tests (`dgui.internal.testing.architecture`) scanning
+- [x] Architecture tests (`dovetail.internal.testing.architecture`) scanning
       imports to enforce the layering table and C-interop quarantine.
 - [x] Coverage gate (`scripts/coverage.sh`, minimum 90%); measured **97.2%**
       total (geometry/color/events/display-list/renderer 100%, reactive 97.3%).
-- [x] `dgui` package re-exports the core API; Ddoc on every public symbol;
+- [x] `dovetail` package re-exports the core API; Ddoc on every public symbol;
       dscanner style checks clean.
 
 Notes: geometry, color, events, the display list, and the renderer interface
-use `@safe:` module attributes. `dgui.reactive` accepts arbitrary user
+use `@safe:` module attributes. `dovetail.reactive` accepts arbitrary user
 delegates (listeners/evaluators) and is deliberately not `@safe`-attributed
 yet; revisit in M5.
 
@@ -90,29 +90,29 @@ Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass.
       and constraint edge cases; layout coverage 98.8%.
 - [x] Layout microbenchmark (`bench/`): baseline ~582 nodes, 8.4 µs per
       measure+arrange pass in release LDC (see [docs/benchmarks.md](benchmarks.md)).
-- [x] Architecture rule and package re-export added for `dgui.layout`.
+- [x] Architecture rule and package re-export added for `dovetail.layout`.
 
 Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass (total
 coverage 97.9%).
 
 ## M3 — Platform — Complete
 
-- [x] `dgui.platform`: `Platform` interface, `WindowSpec`, `PlatformEvent` /
+- [x] `dovetail.platform`: `Platform` interface, `WindowSpec`, `PlatformEvent` /
       `PlatformEventKind`, `CursorShape`, `PlatformException`; re-exported from
-      `dgui`.
+      `dovetail`.
 - [x] `HeadlessPlatform`: deterministic in-memory platform for tests with
       initial DPR, `pushEvent`, `resize` (+ resized event), clipboard, cursor
       tracking, non-blocking `waitEvents`.
 - [x] `FrameScheduler`: coalescing on-demand frame requests plus continuous
       animation mode and rendered-frame counter.
-- [x] `SdlPlatform` (`dgui.platform.sdl`): SDL3 window lifecycle, logical vs
+- [x] `SdlPlatform` (`dovetail.platform.sdl`): SDL3 window lifecycle, logical vs
       physical size and DPR, coalesced resize events, pointer (move/down/up,
       buttons, clicks, mods), wheel (y-inverted), key mapping + modifiers +
       repeat, UTF-8 text input, focus, quit; clipboard; lazy cursor cache;
       `waitEvents`; text input started/stopped with the window. See
       [ADR 0004](decisions/0004-platform-backend-sdl3.md).
 - [x] SDL interop safety: `@safe` `Platform` interface implemented by
-      `@trusted` SDL methods; native window handle only via `package(dgui)`
+      `@trusted` SDL methods; native window handle only via `package(dovetail)`
       accessor; SDL imports only in the backend module.
 - [x] Tests: HeadlessPlatform + FrameScheduler unit tests; SdlPlatform
       integration tests run headlessly under SDL's dummy video driver and
@@ -129,14 +129,14 @@ only code importing SDL bindings.
 
 - [x] ImportC bindings for FreeType and HarfBuzz (with the project-owned
       `harfbuzz_shim.h` exposing `hb.h` + `hb-ot.h`).
-- [x] `dgui.text`: `FontFace.load`, shaping through HarfBuzz (`shapeText`),
+- [x] `dovetail.text`: `FontFace.load`, shaping through HarfBuzz (`shapeText`),
       FreeType glyph rasterization (`rasterizeGlyph` → `GlyphBitmap`),
       greedy word wrapping with hard breaks and `\n` handling, line metrics,
       `TextException`. Tested with the bundled DejaVu Sans test font.
 - [x] Display-list extensions: `Mat2D` transforms (`pushTransform` /
       `popTransform`), linear-gradient `Paint`, `drawText` with shaped glyph
       runs, `drawImage`.
-- [x] `CairoRenderer` (`dgui.render.cairo`): anti-aliased fills, rounded
+- [x] `CairoRenderer` (`dovetail.render.cairo`): anti-aliased fills, rounded
       rects, strokes, gradients, clips, transforms, images (padded patterns),
       cached A8 glyph masks; offscreen image mode and on-screen SDL3 texture
       presentation with vsync; `savePng`, `RenderException` error handling.
@@ -148,7 +148,7 @@ only code importing SDL bindings.
       tests for shape/image and text/HiDPI scenes; Cairo on-screen integration
       test under the SDL dummy driver. Coverage: total **95.2%**, Cairo
       backend 88.2%, text 91.4%.
-- [x] `examples/render_demo`: animated on-screen dgui-rendered scene (shapes,
+- [x] `examples/render_demo`: animated on-screen dovetail-rendered scene (shapes,
       gradients, shaped text, transforms, clip) via SDL3.
 - [x] Render microbenchmark recorded: **2.81 ms/frame** for 300 frames at
       1280x720 physical pixels @2x with gradients + shaped text (see
@@ -160,7 +160,7 @@ and golden tests pass; `examples/render_demo` presents real frames on macOS.
 
 ## M5 — UI runtime and public extension API — Complete
 
-- [x] `dgui.ui`: declarative `Widget` descriptions, `Component` +
+- [x] `dovetail.ui`: declarative `Widget` descriptions, `Component` +
       `BuildContext`, persistent `Element` tree, reconciliation by runtime
       type/key (positional for unkeyed siblings; keyed matching and reorder),
       `ComponentElement` reactive dependency tracking via `trackReads`
@@ -169,24 +169,24 @@ and golden tests pass; `examples/render_demo` presents real frames on macOS.
       `FocusTree` (Tab/Shift+Tab wrap traversal, focus callbacks, unmount
       cleanup), pointer capture dispatch, wheel bubbling, key/text event
       routing. See [ADR 0006](decisions/0006-ui-runtime-widgets-and-testing.md).
-- [x] `dgui.theme`: `ColorScheme.dark()` / `.light()`, `TextRole`, typography
+- [x] `dovetail.theme`: `ColorScheme.dark()` / `.light()`, `TextRole`, typography
       sizes, spacing/radius/control-height tokens, `Theme.textStyle`.
-- [x] `dgui.widgets`: `Row`, `Column`, `Padding`, `Align`, `Expanded`,
+- [x] `dovetail.widgets`: `Row`, `Column`, `Padding`, `Align`, `Expanded`,
       `SizedBox`, `Stack`, `ScrollView` + `ScrollController`, `Container`,
       `Divider`, `ProgressBar`, `Label`, `Button` (primary/secondary/disabled,
       pointer + Enter/Space, focus ring), `Checkbox` (controlled, pointer +
       Space, drawn check mark), `TextField` (controlled, placeholder, caret,
       focus border, Backspace/Delete/arrows/Home/End at UTF-8 boundaries).
 - [x] Public extension API: `CustomWidget` (`measure` / `arrange` / `paint`)
-      and experimental `dgui.app.RendererRegistry` for named custom renderer
+      and experimental `dovetail.app.RendererRegistry` for named custom renderer
       backends (`Renderer` interface now includes idempotent `close()`).
-- [x] `dgui.testing`: `WidgetTester` (offscreen runtime + Cairo renderer;
+- [x] `dovetail.testing`: `WidgetTester` (offscreen runtime + Cairo renderer;
       `pumpWidget`, `pump`, `resize`, `pointerDown/Move/Up`, `tap`, `tapWidget`,
       `wheel`, `keyDown/keyUp/pressKey`, `typeText`, `findElement`,
       `requireElement`, `findAll`, `boundsOf`, `focusedWidget`, `runtime`,
       `root`, `expectGolden`, `framePixels`, `framePixelSize`). Golden helper
       compiled into the library for public golden assertions.
-- [x] `dgui.app`: `App` on-demand event loop (`Platform` + `Renderer`
+- [x] `dovetail.app`: `App` on-demand event loop (`Platform` + `Renderer`
       injection) and `runApp` convenience with `SdlPlatform` + registry.
 - [x] Tests: `widget_tests.d` covers every shipped widget, all M5 layout
       widgets, custom widget hooks, dirty-subtree rebuilds (including
@@ -204,15 +204,15 @@ and golden tests pass; `examples/render_demo` presents real frames on macOS.
 Acceptance: `./scripts/check.sh` and `./scripts/coverage.sh` pass; counter and
 todo examples run and are covered by the same widget/event paths as the
 widget tests; every shipped widget has headless tests; cookbook pages cover
-`dgui.testing` and custom widgets.
+`dovetail.testing` and custom widgets.
 
 ## M6 — GPU backend and polish — Complete
 
-- [x] **wgpu-native v29.0.1.1 backend** (`dgui.render.gpu.GpuRenderer`):
+- [x] **wgpu-native v29.0.1.1 backend** (`dovetail.render.gpu.GpuRenderer`):
       vendored `webgpu.h`/`wgpu.h` under `third_party/wgpu-native/include`,
       pinned SHA-256 dylib fetch (`scripts/fetch-wgpu.sh`, installed locally
       and into the Homebrew lib dir), ImportC wrapper
-      `dgui.internal.c.wgpu`, `RendererRegistry` names `"cairo"` and `"wgpu"`.
+      `dovetail.internal.c.wgpu`, `RendererRegistry` names `"cairo"` and `"wgpu"`.
 - [x] Single WGSL pipeline for shapes/text/images: SDF rounded rectangles and
       strokes with derivative-based AA, linear gradients up to 4 stops,
       physical-resolution FreeType glyph atlas (2048² R8Unorm, 1px padding,
@@ -228,14 +228,14 @@ widget tests; every shipped widget has headless tests; cookbook pages cover
       budget): `shapes` 0.82% pixels >8 max diff 50; `text` 0%; `text_hidpi`
       0% (max diff 4–5); `widgets` 0.11% (max diff 33). Cairo `drawImage`
       `srcRect` origin bug found via parity and fixed; `shapes.png` updated.
-- [x] **Animations** (`dgui.animation`): `Easing` (`linear`, `easeInCubic`,
+- [x] **Animations** (`dovetail.animation`): `Easing` (`linear`, `easeInCubic`,
       `easeOutCubic`, `easeInOutCubic`), `AnimationController` (reactive
       `Signal!double value`, `forward`/`reverse`/`stop`/`reset`/`jumpTo`/
       `tick`, `onCompleted`); `UiRuntime.animate`/`animationsActive`/
       `advanceAnimations`; `App` dt-driven ticks and continuous rendering only
       while active; `WidgetTester.pump(elapsedSeconds)` deterministic ticking.
-- [x] **PNG/JPEG/BMP decoding** (`dgui.image`): vendored `stb_image.h` + C shim
-      compiled once by `scripts/build-stb.sh` into `libdgui_stb.a`; `Image`,
+- [x] **PNG/JPEG/BMP decoding** (`dovetail.image`): vendored `stb_image.h` + C shim
+      compiled once by `scripts/build-stb.sh` into `libdovetail_stb.a`; `Image`,
       `ImageException`, `decodeImage`, `loadImage`; decoded PNG round-trips
       through the GPU backend and matches the `text` golden.
 - [x] **Debug overlay/inspector**: `UiRuntime.setDebugOverlay` paints a

@@ -23,12 +23,12 @@ present into SDL3 windows, and run the M5 examples at feature parity.
   and installs the headers into `/opt/homebrew/include/webgpu/` so path-
   dependency examples resolve the absolute include path configured in
   `dub.json`. `scripts/check.sh` runs it automatically (idempotent).
-- `dgui.internal.c.wgpu` is the ImportC wrapper (`public import webgpu; public
+- `dovetail.internal.c.wgpu` is the ImportC wrapper (`public import webgpu; public
   import wgpu;`). The library links `wgpu_native`.
 - `RendererRegistry` registers `"cairo"` and `"wgpu"`; examples accept
   `--backend=cairo|wgpu` and `--debug`.
 
-### Renderer architecture (`dgui.render.gpu.GpuRenderer`)
+### Renderer architecture (`dovetail.render.gpu.GpuRenderer`)
 
 - **One WGSL pipeline** serves shapes, glyphs, and images, with a shared
   texture+sampler bind-group layout and one dynamic vertex buffer. This keeps
@@ -102,21 +102,21 @@ With both fixes, the GPU backend passes the same golden suite:
 All are within the documented golden tolerance (8/255 per channel, 1% pixel
 budget); `text` and `text_hidpi` are effectively exact.
 
-### Image decoding (`dgui.image`)
+### Image decoding (`dovetail.image`)
 
 - `stb_image.h` is vendored (public domain/MIT) under
-  `src/dgui/internal/c/stb_image.h` with a project C shim
+  `src/dovetail/internal/c/stb_image.h` with a project C shim
   `stb_image_impl.c` (`STBI_ONLY_PNG/JPEG/BMP`, memory decode only).
 - ImportC failed on stb's system-header pulls (`arm_vector_types.h` Clang
   builtins), so `scripts/build-stb.sh` compiles the C shim once into
-  `libdgui_stb.a` (gitignored under `third_party/stb/`, installed into the
-  Homebrew lib dir) and `dgui.internal.c.stb_image` declares the three C entry
+  `libdovetail_stb.a` (gitignored under `third_party/stb/`, installed into the
+  Homebrew lib dir) and `dovetail.internal.c.stb_image` declares the three C entry
   points. `check.sh` runs the script; it is incremental.
-- Public `dgui.image`: `Image { int width; int height; ubyte[] rgba; Size size; }`,
+- Public `dovetail.image`: `Image { int width; int height; ubyte[] rgba; Size size; }`,
   `ImageException`, `decodeImage(const(ubyte)[])`, `loadImage(path)`. Decoded
   images pass straight to `renderer.addImage(img.width, img.height, img.rgba)`.
 
-### Animations (`dgui.animation`)
+### Animations (`dovetail.animation`)
 
 - `Easing` (`linear`, `easeInCubic`, `easeOutCubic`, `easeInOutCubic`) and
   `applyEasing`.
@@ -135,7 +135,7 @@ budget); `text` and `text_hidpi` are effectively exact.
 ### Debug overlay/inspector
 
 - `UiRuntime.setDebugOverlay(bool)` paints a compact summary panel after the
-  widget tree: `dgui debug · N elements · M component builds · K commands`
+  widget tree: `dovetail debug · N elements · M component builds · K commands`
   (rounded dark background, border, theme caption text). Toggleable at runtime.
 - `UiRuntime.describeTree()` returns an indented dump of widget types, keys and
   arranged bounds; `componentBuilds()` and `elementCount()` expose stats.

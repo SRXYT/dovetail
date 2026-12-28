@@ -1,4 +1,4 @@
-# dgui
+# Dovetail
 
 A modern declarative GUI framework for the D programming language — native
 performance, fast iteration, and an ergonomic, testable API.
@@ -54,7 +54,7 @@ using plain `dub run`/`dub build` on a fresh checkout.
 ```sh
 dub test --compiler=ldc2        # run the test suite
 ./scripts/coverage.sh           # tests + line-coverage gate (>= 90%)
-dub build --compiler=ldc2       # build the dgui library
+dub build --compiler=ldc2       # build the Dovetail library
 cd examples/hello && dub run --compiler=ldc2 -- --frames=120
 cd examples/events && dub run --compiler=ldc2    # event-log demo (Esc quits)
 cd examples/render_demo && dub run --compiler=ldc2   # animated M4 scene
@@ -76,12 +76,12 @@ Esc) to exit.
 
 | Path                    | Contents                                         |
 | ----------------------- | ------------------------------------------------ |
-| `src/dgui/package.d`    | Public API entry point (re-exports the core)     |
-| `src/dgui/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, menus, icons, feedback, pickers, resources, testing, app, animation, image |
-| `src/dgui/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
+| `src/dovetail/package.d`    | Public API entry point (re-exports the core)     |
+| `src/dovetail/*.d`          | Core modules: geometry, color, events, reactive, layout, text, theme, ui, widgets, controls, overlays, menus, icons, feedback, pickers, resources, testing, app, animation, image |
+| `src/dovetail/render/`      | Display list, renderer interface, Cairo + wgpu GPU backends |
 | `third_party/wgpu-native/` | Vendored wgpu-native headers/licenses (dylib fetched by script) |
 | `scripts/fetch-wgpu.sh`, `scripts/build-stb.sh` | Pinned GPU library fetch + stb_image shim build |
-| `src/dgui/platform/`    | `Platform` interface, `HeadlessPlatform`, SDL3 backend |
+| `src/dovetail/platform/`    | `Platform` interface, `HeadlessPlatform`, SDL3 backend |
 | `examples/events/`      | M3 event-log demo (pointer, key, text, focus, DPR) |
 | `examples/render_demo/` | M4 animated Cairo + FreeType + HarfBuzz scene    |
 | `examples/counter/`, `examples/todo/` | M5 declarative apps               |
@@ -92,7 +92,7 @@ Esc) to exit.
 | `bench/`                | Layout and render microbenchmarks                |
 | `templates/basic-app/`  | Starter application template (shortcuts, dialogs, resources) |
 | `docs/screenshots/`     | Captured showcase screenshots                    |
-| `src/dgui/internal/c/`  | ImportC bindings to system C libraries (internal) |
+| `src/dovetail/internal/c/`  | ImportC bindings to system C libraries (internal) |
 | `examples/hello/`       | M0 hello-window spike                            |
 | `docs/architecture.md`  | Module map, data flow, and design rules          |
 | `docs/roadmap.md`       | Milestones and acceptance criteria               |
@@ -110,7 +110,7 @@ This runs the format check (`scripts/format.sh --check`),
 `dscanner --styleCheck`, `dub test` (unit, golden-image and headless widget
 tests), the library build, and every example build (`hello`, `events`,
 `render_demo`, `counter`, `todo`, `showcase`).
-Set `DGUI_SMOKE=1` to also launch the hello window for three frames. CI runs
+Set `DOVETAIL_SMOKE=1` to also launch the hello window for three frames. CI runs
 the same gates on macOS with LDC.
 
 ## Documentation
@@ -120,7 +120,7 @@ the same gates on macOS with LDC.
 - [Benchmarks](docs/benchmarks.md)
 - [Contributing](CONTRIBUTING.md)
 - [AI-assisted development rules](docs/ai-rules.md)
-- [Cookbook: testing with `dgui.testing`](docs/cookbook/testing.md)
+- [Cookbook: testing with `dovetail.testing`](docs/cookbook/testing.md)
 - [Cookbook: custom widgets & renderer backends](docs/cookbook/custom-widgets.md)
 - [Cookbook: animations, images, debug and the GPU backend](docs/cookbook/animations-and-debugging.md)
 - [Cookbook: extended widgets, overlays, lists, and pickers](docs/cookbook/widgets-and-overlays.md)

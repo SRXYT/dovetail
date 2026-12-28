@@ -11,8 +11,8 @@ drive it with `forward()`/`reverse()`. Values flow through the reactive
 `Signal!double value`, so the component rebuilds automatically each frame.
 
 ```d
-import dgui;
-import dgui.animation : AnimationController, Easing;
+import dovetail;
+import dovetail.animation : AnimationController, Easing;
 
 final class AnimatedHost : Component
 {
@@ -103,11 +103,11 @@ and for inspecting reconciliation results.
 
 ## 3. Loading images
 
-Decode PNG/JPEG/BMP bytes with `dgui.image` (stb_image), then register the
+Decode PNG/JPEG/BMP bytes with `dovetail.image` (stb_image), then register the
 pixels with the active renderer:
 
 ```d
-import dgui.image : loadImage;
+import dovetail.image : loadImage;
 
 auto image = loadImage("assets/logo.png"); // RGBA8, straight alpha
 // With a renderer instance (CairoRenderer or GpuRenderer):
@@ -151,7 +151,7 @@ One-time setup (also run automatically by `scripts/check.sh`):
 
 ```sh
 ./scripts/fetch-wgpu.sh   # downloads pinned wgpu-native dylib, verifies sha256
-./scripts/build-stb.sh    # compiles vendored stb_image shim into libdgui_stb.a
+./scripts/build-stb.sh    # compiles vendored stb_image shim into libdovetail_stb.a
 ```
 
 Notes and limits:

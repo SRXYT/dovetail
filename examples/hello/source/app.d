@@ -14,14 +14,14 @@
  */
 module app;
 
-import dgui.internal.c.cairo;
-import dgui.internal.c.sdl;
+import dovetail.internal.c.cairo;
+import dovetail.internal.c.sdl;
 import std.conv : to;
 import std.math : PI, sin;
 import std.stdio : stderr, writeln;
 import std.string : startsWith, toStringz;
 
-private enum string windowTitle = "dgui — hello";
+private enum string windowTitle = "Dovetail — hello";
 private enum int initialWidth = 720;
 private enum int initialHeight = 440;
 
@@ -55,7 +55,7 @@ int main(string[] args)
         SDL_Quit();
 
     auto window = SDL_CreateWindow(toStringz(windowTitle), initialWidth,
-            initialHeight, dguiWindowResizable | dguiWindowHighPixelDensity);
+            initialHeight, dovetailWindowResizable | dovetailWindowHighPixelDensity);
     if (window is null)
     {
         stderr.writeln("SDL_CreateWindow failed: ", SDL_GetError());

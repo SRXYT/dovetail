@@ -5,7 +5,7 @@
 
 ## Context
 
-dgui is a library meant for other programmers to build desktop applications
+Dovetail is a library meant for other programmers to build desktop applications
 with. The license must be permissive enough for closed-source and open-source
 adoption, easy to understand, and compatible with links against system C
 libraries (SDL3, Cairo, FreeType, HarfBuzz).
@@ -24,7 +24,7 @@ Options considered:
 
 ## Decision
 
-dgui is released under the **MIT License**, copyright © 2026 **Liam Pegus**.
+Dovetail is released under the **MIT License**, copyright © 2026 **Liam Pegus**.
 
 - Every source file starts with:
   ```d

@@ -1,6 +1,6 @@
 # Cookbook: custom widgets and custom renderer backends
 
-dgui offers two extension levels:
+Dovetail offers two extension levels:
 
 1. **`CustomWidget`** — a leaf widget with direct `measure`, `arrange`, and
    `paint` hooks. Best for custom drawing (swatches, charts, gauges, canvas
@@ -9,12 +9,12 @@ dgui offers two extension levels:
    reusable interactive controls, pages, and layouts.
 
 Both are public protocol; this page's examples mirror code exercised by
-`src/dgui/internal/testing/widget_tests.d`.
+`src/dovetail/internal/testing/widget_tests.d`.
 
 ## 1. `CustomWidget`: measure, arrange, paint
 
 ```d
-import dgui;
+import dovetail;
 
 final class Swatch : CustomWidget
 {
@@ -75,10 +75,10 @@ Rules and limits:
 `fillRect`, `strokeRect`, `fillRoundedRect`, `strokeRoundedRect`,
 `pushClipRect`/`popClip`, `pushTransform(Mat2D)`/`popTransform`,
 `pushOpacity`/`popOpacity`, `drawShadow`, `strokePath`, `drawImage`, and
-`drawText(ShapedText, origin, paint)`. `drawIcon` from `dgui.icons` adds a
+`drawText(ShapedText, origin, paint)`. `drawIcon` from `dovetail.icons` adds a
 vector icon, and `theme.shadow(Elevation.medium)` gives a matching shadow. Paints can be solid
 colors or linear gradients (`Paint.linearGradient`). Text is shaped through
-`dgui.text.shapeText(theme.textStyle(TextRole.body), "text", maxWidth)`.
+`dovetail.text.shapeText(theme.textStyle(TextRole.body), "text", maxWidth)`.
 
 ## 2. `Component`: compose and hold state
 
@@ -161,13 +161,13 @@ Component rules:
 
 ## 3. Custom renderer backends (experimental registration API)
 
-Any renderer implementing `dgui.render.renderer.Renderer` can be hosted by
-`dgui.app.App`; `runApp` selects backends by name through
-`dgui.app.RendererRegistry` (marked experimental, `"cairo"` is built in):
+Any renderer implementing `dovetail.render.renderer.Renderer` can be hosted by
+`dovetail.app.App`; `runApp` selects backends by name through
+`dovetail.app.RendererRegistry` (marked experimental, `"cairo"` is built in):
 
 ```d
-import dgui;
-import dgui.app : RendererRegistry;
+import dovetail;
+import dovetail.app : RendererRegistry;
 
 final class MyRenderer : Renderer
 {
@@ -182,7 +182,7 @@ RendererRegistry.register("my-backend",
     (SdlPlatform platform, bool vsync) => new MyRenderer(platform, vsync));
 
 runApp(new Badge(), Theme.dark(font),
-    WindowSpec("dgui — custom backend", 520, 320), "my-backend");
+    WindowSpec("dovetail — custom backend", 520, 320), "my-backend");
 ```
 
 For tests or custom platforms you can bypass the registry and construct

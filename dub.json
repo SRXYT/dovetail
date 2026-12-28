@@ -1,11 +1,11 @@
 {
-	"name": "dgui",
+	"name": "dovetail",
 	"description": "A modern declarative GUI framework for D.",
 	"authors": ["Liam Pegus"],
 	"copyright": "Copyright © 2026 Liam Pegus",
 	"license": "MIT",
 	"targetType": "library",
-	"targetName": "dgui",
+	"targetName": "dovetail",
 	"sourcePaths": ["src"],
 	"importPaths": ["src"],
 	"dflags-ldc": [
@@ -19,5 +19,5 @@
 		"-P-I/opt/homebrew/include/webgpu",
 		"-L-L/opt/homebrew/lib"
 	],
-	"libs": ["SDL3", "cairo", "freetype", "harfbuzz", "wgpu_native", "dgui_stb"]
+	"libs": ["SDL3", "cairo", "freetype", "harfbuzz", "wgpu_native", "dovetail_stb"]
 }

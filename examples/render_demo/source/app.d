@@ -1,5 +1,5 @@
 /**
- * Renderer demo: an animated scene rendered by the dgui display list through
+ * Renderer demo: an animated scene rendered by the Dovetail display list through
  * either the Cairo reference backend or the wgpu-native GPU backend, and
  * presented in an SDL3 window.
  *
@@ -17,16 +17,16 @@
 module app;
 
 import core.time : MonoTime;
-import dgui.color : Color, GradientStop, Paint;
-import dgui.events : Key;
-import dgui.geometry : Mat2D, Rect, Size, Vec2;
-import dgui.platform : PlatformEvent, PlatformEventKind, WindowSpec;
-import dgui.platform.sdl : SdlPlatform;
-import dgui.render.cairo : CairoRenderer;
-import dgui.render.displaylist : DisplayList;
-import dgui.render.gpu : GpuRenderer;
-import dgui.render.renderer : Renderer;
-import dgui.text : FontFace, ShapedText, TextStyle, shapeText;
+import dovetail.color : Color, GradientStop, Paint;
+import dovetail.events : Key;
+import dovetail.geometry : Mat2D, Rect, Size, Vec2;
+import dovetail.platform : PlatformEvent, PlatformEventKind, WindowSpec;
+import dovetail.platform.sdl : SdlPlatform;
+import dovetail.render.cairo : CairoRenderer;
+import dovetail.render.displaylist : DisplayList;
+import dovetail.render.gpu : GpuRenderer;
+import dovetail.render.renderer : Renderer;
+import dovetail.text : FontFace, ShapedText, TextStyle, shapeText;
 import std.conv : to;
 import std.file : exists;
 import std.math : PI, cos, sin;
@@ -97,7 +97,7 @@ int main(string[] args)
     auto font = FontFace.load(fontPath);
 
     // Shape every static text run once; only geometry animates per frame.
-    const ShapedText title = shapeText(TextStyle.make(font, 44), "dgui");
+    const ShapedText title = shapeText(TextStyle.make(font, 44), "dovetail");
     const ShapedText subtitle = shapeText(TextStyle.make(font, 15),
             "M4 renderer demo — Cairo · FreeType · HarfBuzz");
     const ShapedText caption = shapeText(TextStyle.make(font, 11),
@@ -233,7 +233,7 @@ int main(string[] args)
     }
 
     auto platform = new SdlPlatform();
-    auto spec = WindowSpec("dgui — GPU render demo", width, height);
+    auto spec = WindowSpec("Dovetail — GPU render demo", width, height);
     if (backend == "wgpu")
         spec.metal = true;
     platform.open(spec);

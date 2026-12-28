@@ -6,7 +6,7 @@
  */
 module document;
 
-import dgui : ScrollController, Signal, TextController, TextSelection;
+import dovetail : ScrollController, Signal, TextController, TextSelection;
 import std.algorithm : canFind, startsWith;
 import std.array : replace;
 import std.file : read, write;

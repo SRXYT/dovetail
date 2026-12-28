@@ -10,7 +10,7 @@ What are you trying to do, and what gets in the way today?
 
 ## Proposed API / behavior
 
-Show how you would like the code to look, if you can. Remember that dgui is
+Show how you would like the code to look, if you can. Remember that Dovetail is
 declarative and values a small, documented public API.
 
 ## Alternatives considered

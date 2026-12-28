@@ -17,9 +17,9 @@
 module app;
 
 import core.time : MonoTime, msecs;
-import dgui.events : FocusPhase, Key, KeyAction, Modifiers, PointerPhase;
-import dgui.platform : PlatformEvent, PlatformEventKind, WindowSpec;
-import dgui.platform.sdl : SdlPlatform;
+import dovetail.events : FocusPhase, Key, KeyAction, Modifiers, PointerPhase;
+import dovetail.platform : PlatformEvent, PlatformEventKind, WindowSpec;
+import dovetail.platform.sdl : SdlPlatform;
 import std.conv : to;
 import std.stdio : stderr, writeln;
 import std.string : startsWith;
@@ -110,7 +110,7 @@ int main(string[] args)
     auto platform = new SdlPlatform();
     try
     {
-        platform.open(WindowSpec("dgui — events", 720, 440));
+        platform.open(WindowSpec("Dovetail — events", 720, 440));
     }
     catch (Exception error)
     {

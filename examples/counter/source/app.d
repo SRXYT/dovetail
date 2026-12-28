@@ -1,7 +1,7 @@
 /**
  * M5 counter example.
  *
- * Shows a declarative dgui app: a `Component` whose persistent state holds a
+ * Shows a declarative Dovetail app: a `Component` whose persistent state holds a
  * `Signal!int`, built from theme-aware widgets. Clicking +/−/Reset (or focusing a button and
  * pressing Enter/Space) updates the signal; only the component rebuilds on
  * the next frame.
@@ -12,7 +12,7 @@
  */
 module app;
 
-import dgui;
+import dovetail;
 import std.conv : to;
 import std.file : exists;
 import std.stdio : stderr, writeln;
@@ -94,7 +94,7 @@ int main(string[] args)
         return 1;
     }
     auto font = FontFace.load(fontPath);
-    runApp(new CounterApp(), Theme.dark(font), WindowSpec("dgui — counter",
-            520, 380), backend, true, showDebug);
+    runApp(new CounterApp(), Theme.dark(font),
+            WindowSpec("Dovetail — counter", 520, 380), backend, true, showDebug);
     return 0;
 }

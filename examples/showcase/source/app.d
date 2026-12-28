@@ -1,5 +1,5 @@
 /**
- * Interactive dgui showcase: every built-in widget and view, animations,
+ * Interactive Dovetail showcase: every built-in widget and view, animations,
  * custom widgets, images, virtualized lists/table, tabs/pages, split panes,
  * overlays (dialogs, drawer, tooltips, toasts, menus/dropdowns, context
  * menus), date/time pickers, theme switching, debug overlay, and both
@@ -18,7 +18,7 @@
  */
 module app;
 
-import dgui;
+import dovetail;
 import std.algorithm : filter, find, map, sort, SwapStrategy;
 import std.array : array;
 import std.file : exists;
@@ -592,7 +592,7 @@ private final class ShowcaseApp : Component
                 new Avatar("DG", 40, colors.primary, colors.onPrimary),
                 new SizedBox(10, 0),
                 new Column([
-                    new Label("dgui", TextRole.heading),
+                    new Label("dovetail", TextRole.heading),
                     new Label("Widget showcase", TextRole.caption),
                 ], 0, MainAxisAlignment.start, CrossAxisAlignment.start,
                 MainAxisSize.min),
@@ -623,7 +623,7 @@ private final class ShowcaseApp : Component
             new SizedBox(12, 0),
             new Expanded(new Column([
                 new Row([
-                    boldLabel("dgui showcase", TextRole.heading),
+                    boldLabel("Dovetail showcase", TextRole.heading),
                     new Padding(new Badge("M7", colors.primary,
                             colors.onPrimary, "version-badge"), Insets(8, 6, 0, 0)),
 
@@ -1140,7 +1140,7 @@ int main(string[] args)
     else
         theme = Theme.dark(font);
     theme = theme.withColors(matches[0].colors);
-    auto window = WindowSpec("dgui — widget showcase", 1160, 820);
+    auto window = WindowSpec("Dovetail — widget showcase", 1160, 820);
     window.minWidth = 940;
     window.minHeight = 560;
     window.titleBar = titleBar;

@@ -1,10 +1,10 @@
 /**
- * Minimal dgui application template: system font, shortcuts, file dialog,
+ * Minimal Dovetail application template: system font, shortcuts, file dialog,
  * close confirmation, title updates and resource lookup.
  */
 module app;
 
-import dgui;
+import dovetail;
 import std.format : format;
 
 /// State kept across rebuilds by `BuildContext.state`.
