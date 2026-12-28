@@ -1,5 +1,5 @@
 /**
- * wgpu-native GPU backend tests (M6): parity with Cairo golden images plus
+ * wgpu-native GPU backend tests: parity with Cairo golden images plus
  * offscreen lifecycle/error edge cases.
  *
  * Copyright (c) 2026 Liam Pegus

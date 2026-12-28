@@ -20,6 +20,11 @@ root with `DejaVuSans.ttf` and `shapes.png` in `Contents/Resources`.
 `scripts/package-editor.sh` does the same for the text editor. Both call
 `scripts/package-example.sh`.
 
+> **These bundles run only on a Mac that has the Homebrew libraries.** To give an
+> application to someone else, bundle the libraries as described below, then
+> sign and notarize it.
+
+A bundle is laid out like this:
 
 ```
 MyApp.app/
@@ -44,7 +49,7 @@ MyApp.app/
   copy required dylibs into `Contents/Frameworks` and adjust the rpath or use
   `install_name_tool`, or ship with `--backend=cairo` (still linked to
   `libdovetail_stb.a` statically and SDL3/Cairo from Homebrew).
-- Code signing/notarization is outside dovetail; use `codesign` as usual.
+- Code signing/notarization is outside Dovetail; use `codesign` as usual.
 
 ## Window, lifecycle, and files
 
@@ -60,7 +65,3 @@ MyApp.app/
 - Global shortcuts: `new Shortcut(Key.s, Modifiers(false, false, false, true),
   action, "save")` or `runtime.registerShortcut` / `unregisterShortcut`.
 - `runtime.systemTheme()` and `onSystemThemeChanged` expose OS appearance.
-
-## Screenshot
-
-![Showcase on wgpu](screenshots/showcase-wgpu.png)

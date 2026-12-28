@@ -19,7 +19,7 @@ good documentation, and long-term maintainability.
 
 ```sh
 brew install ldc dub sdl3 cairo freetype harfbuzz dfmt dscanner
-git clone <repository-url> dovetail && cd dovetail
+git clone https://github.com/SRXYT/dovetail.git && cd dovetail
 ./scripts/check.sh
 ```
 
@@ -51,11 +51,11 @@ window for three frames.
 - **Lint:** `dscanner --styleCheck src examples` must be clean.
 - **Warnings are errors** (`-w` is enabled for the library and examples).
 - **Attributes:** pure-D modules start with `@safe:`; layout and render hot
-  paths are `@nogc` where the roadmap requires. Keep unsafe code (C interop)
+  paths are `@nogc`. Keep unsafe code (C interop)
   inside `dovetail.internal.c.*`, `dovetail.platform.*`, and renderer backends.
 - **Module dependencies:** follow the layering rules in
   [docs/architecture.md](docs/architecture.md). Architecture tests enforce
-  them from M1.
+  them.
 - **C interop:** use the ImportC modules under `src/dovetail/internal/c/`; never
   add third-party D binding packages (see
   [ADR 0002](docs/decisions/0002-importc-binding-strategy.md)), never expose
@@ -76,14 +76,14 @@ Every change needs tests appropriate to its risk:
 - New pure-D logic: `unittest` blocks in the module (or an adjacent test
   module) covering normal, boundary, and error cases.
 - Layout/widget behavior: exact rect assertions and headless widget tests
-  (from M5 via `dovetail.testing`).
-- Rendering: golden-image tests with documented tolerance and the
-  `--update-goldens` workflow (from M4).
+  through `dovetail.testing`.
+- Rendering: golden-image tests with documented tolerance; update the
+  images with `scripts/update-goldens.sh`.
 - Bug fixes: a regression test that fails before the fix and passes after.
 - Tests must be deterministic: no wall-clock sleeps, no unseeded randomness,
   no dependence on a visible window or display server.
 
-Coverage is tracked from M1. New code is expected to keep the core/layout/
+`scripts/coverage.sh` requires 90% line coverage. New code is expected to keep the core/layout/
 reactive modules at high coverage (target ≥ 90% lines); reviewers may ask for
 tests when a branch is uncovered.
 

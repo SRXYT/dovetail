@@ -91,9 +91,9 @@ fully responsible for everything they submit.
   without the change.
 - Tests must be deterministic and must not require a visible window, display
   server, network, or wall-clock sleeps. Use the headless platform/fake clock
-  (from M1/M3 onward) and synthetic events from `dovetail.testing` (M5).
+  and synthetic events from `dovetail.testing`.
 - Golden images live under `tests/golden/` and are updated only through the
-  documented `--update-goldens` tool; never hand-edit them.
+  documented `scripts/update-goldens.sh`; never hand-edit them.
 - Do not weaken or delete an existing test to make a change pass.
 - Run `dub test --compiler=ldc2` after each change, and `./scripts/check.sh`
   before finishing.
@@ -104,7 +104,7 @@ fully responsible for everything they submit.
   useful, a runnable `---` example block.
 - Update the relevant docs in the same change:
   - `docs/architecture.md` for structure/data-flow changes,
-  - `docs/roadmap.md` status/checkboxes at milestone ends,
+  - `docs/roadmap.md` when a planned item is done,
   - `docs/decisions/NNNN-*.md` for significant decisions,
   - cookbook/guide pages for user-facing behavior,
   - `CHANGELOG.md` under `[Unreleased]` for every user-visible change.
@@ -127,7 +127,7 @@ fully responsible for everything they submit.
   `std.range`, `static if`, `mixin`, `__traits`; prefer simple templates and
   `unittest` blocks over clever one-liners.
 
-## M6 GPU, animation, image, and debug rules
+## GPU, animation, image, and debug rules
 
 - `dovetail.render.gpu` implements the same `Renderer` contract as Cairo. Keep
   all wgpu/ImportC calls inside that backend (and its `dovetail.internal.c.wgpu`
@@ -169,7 +169,7 @@ fully responsible for everything they submit.
 - Loop-closure capture (see UI rules) applies to animations/callbacks in
   lists too: bind per-row values through a helper method call.
 
-## Extended widget, overlay, and interaction rules (post-M6)
+## Extended widget, overlay, and interaction rules
 
 - Text shown in more than one place or menu needs a `TextController`, kept with
   the text (ADR 0014). `examples/editor` shows how.

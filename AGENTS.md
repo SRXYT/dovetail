@@ -41,7 +41,7 @@ third-party D packages.
   to new D files.
 - Update `CHANGELOG.md` (`[Unreleased]`), the relevant docs, and an ADR in
   `docs/decisions/` for significant design decisions.
-- Milestones M0–M6 plus the post-M6 extended widgets/overlays pass are complete; next work is accessibility/IME and other roadmap follow-ups (see `docs/roadmap.md`).
+- `docs/roadmap.md` lists what comes next; `docs/milestones.md` is history.
 - Adding a new public module requires a layering rule in
   `src/dovetail/internal/testing/architecture.d`.
 - Golden images live in `tests/golden/`; never hand-edit them. Run
@@ -54,7 +54,7 @@ third-party D packages.
   physical DPR size into a 2048 R8 atlas; gradients cap at 4 stops. Window
   mode must bind `wgpuDeviceGetNativeMetalDevice` to SDL's CAMetalLayer via
   `objc_msgSend("setDevice:")` and retry occluded surface frames.
-- M6 plumbing: `scripts/fetch-wgpu.sh` (pinned wgpu-native v29, SHA-256
+- Native libraries: `scripts/fetch-wgpu.sh` (pinned wgpu-native v29, SHA-256
   verified) and `scripts/build-stb.sh` (compiles vendored stb_image shim) are
   called by `check.sh`; run them before manual `dub build`. New native deps
   need THIRD_PARTY_LICENSES + ADR updates.
@@ -106,7 +106,7 @@ third-party D packages.
 
 - `src/dovetail/package.d` — public API entry point
 - `src/dovetail/internal/c/` — ImportC bindings (internal)
-- `examples/hello/` — M0 SDL3 + Cairo spike
+- `examples/hello/` — SDL3 and Cairo used directly
 - `src/dovetail/theme.d`, `ui.d`, `widgets.d`, `testing.d`, `app.d`, `animation.d`,
   `image.d`, `render/gpu.d` — UI runtime, widgets, testing, animations, images,
   GPU backend

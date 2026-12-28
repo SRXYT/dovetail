@@ -1,7 +1,7 @@
 /**
- * M5 todo example.
+ * Todo example.
  *
- * Exercises the M5 widget set together: controlled TextField + Add button,
+ * Exercises several widgets together: controlled TextField + Add button,
  * keyed list reconciliation, Checkbox completion toggles, Delete buttons,
  * ScrollView for long lists, and theme tokens.
  *
@@ -132,9 +132,8 @@ private final class TodoApp : Component
 
         ], 10, MainAxisAlignment.start, CrossAxisAlignment.center, MainAxisSize.max), new Divider(1, Color(0, 0,
                 0, 0)), new Expanded(new ScrollView(listContent, Axis.vertical, null, "list")),
-            new Label("M5 widgets · controlled TextField · keyed list · ScrollView",
-                    TextRole.caption),], 10, MainAxisAlignment.start,
-            CrossAxisAlignment.stretch, MainAxisSize.max), Insets.all(24));
+            new Label("controlled TextField · keyed list · ScrollView", TextRole.caption),], 10,
+            MainAxisAlignment.start, CrossAxisAlignment.stretch, MainAxisSize.max), Insets.all(24));
     }
 }
 

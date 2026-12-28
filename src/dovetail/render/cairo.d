@@ -1,5 +1,5 @@
 /**
- * Cairo software-rendering backend (M4 reference renderer).
+ * Cairo software-rendering backend (reference renderer).
  *
  * `CairoRenderer` implements {@link dovetail.render.renderer.Renderer} in two
  * modes:
@@ -8,12 +8,11 @@
  *   surface; used by golden-image tests and `savePng`.
  * - **On screen** (`new CairoRenderer(platform)`): renders into an image
  *   buffer and presents it through an SDL3 streaming texture in the platform
- *   window (Cairo CPU rasterization + SDL presentation, matching the M0
- *   hello spike).
+ *   window (Cairo CPU rasterization + SDL presentation).
  *
  * The display list is executed in logical pixels; `beginFrame` applies the
  * device pixel ratio as a Cairo scale so physical output stays sharp. Cairo
- * is the reference implementation the M6 GPU backend must match.
+ * is the reference implementation the GPU backend must match.
  *
  * Copyright (c) 2026 Liam Pegus
  * SPDX-License-Identifier: MIT

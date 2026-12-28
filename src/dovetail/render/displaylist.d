@@ -64,7 +64,7 @@ enum CommandKind
  * Clip and transform pushes must be properly nested (a pop restores the most
  * recent push of either kind) and balanced within one `Renderer.draw` call.
  * Paint may be a solid color or a linear gradient; text uses the paint's
- * solid `color` (gradient text paints are treated as solid in M4).
+ * solid `color` (gradient text paints are treated as solid).
  */
 struct Command
 {

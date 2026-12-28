@@ -30,9 +30,9 @@ In scope:
 - memory-safety bugs in Dovetail code, including `@safe` guarantee violations,
 - bugs in the C interop layer (`dovetail.internal.c.*`) that could lead to memory
   corruption or undefined behavior,
-- once parsers are added (image decoding, font loading, text input), crashes,
-  hangs, or memory corruption triggered by untrusted input,
-- vulnerabilities in the build, packaging, or documentation site.
+- crashes, hangs or memory corruption triggered by untrusted input, such as
+  images, fonts or text,
+- vulnerabilities in the build, or packaging scripts.
 
 Out of scope:
 

@@ -1,5 +1,5 @@
 /**
- * M3 event-log demo.
+ * Event log.
  *
  * Opens a native window through `SdlPlatform` and prints every translated
  * platform event (pointer, wheel, key, text input, focus), plus logical,

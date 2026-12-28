@@ -1,6 +1,6 @@
 {
 	"name": "render_demo",
-	"description": "M4 renderer demo: Cairo + FreeType + HarfBuzz rendered scene on screen.",
+	"description": "Renderer demo: Cairo + FreeType + HarfBuzz rendered scene on screen.",
 	"authors": ["Liam Pegus"],
 	"license": "MIT",
 	"targetType": "executable",

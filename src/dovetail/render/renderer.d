@@ -1,8 +1,7 @@
 /**
  * The renderer interface implemented by rendering backends.
  *
- * A backend (Cairo for the M4 reference implementation, wgpu-native for the
- * M6 GPU implementation) consumes {@link DisplayList} recordings and paints
+ * A backend (Cairo as the reference, wgpu-native for the GPU) consumes {@link DisplayList} recordings and paints
  * them to a surface.
  *
  * Copyright (c) 2026 Liam Pegus

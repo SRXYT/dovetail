@@ -17,6 +17,6 @@ declarative and values a small, documented public API.
 
 ## Scope check
 
-- Which roadmap milestone does this fit (see `docs/roadmap.md`)?
+- Is it already on the roadmap (`docs/roadmap.md`)?
 - Is this for the framework itself or a userland/widget concern?
 - Does it require an ADR or a change to the architecture?

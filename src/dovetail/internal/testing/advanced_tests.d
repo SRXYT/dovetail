@@ -1,5 +1,5 @@
 /**
- * Tests for post-M6 controls, overlays, pickers, lists, layout, text editing,
+ * Tests for controls, overlays, pickers, lists, layout, text editing,
  * hover/cursor handling and form validation.
  *
  * Copyright (c) 2026 Liam Pegus

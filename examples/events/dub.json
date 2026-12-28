@@ -1,6 +1,6 @@
 {
 	"name": "events",
-	"description": "M3 event-log demo: prints translated platform events and DPR changes.",
+	"description": "Event log: prints translated platform events and DPR changes.",
 	"authors": ["Liam Pegus"],
 	"license": "MIT",
 	"targetType": "executable",
